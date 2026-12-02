@@ -10,10 +10,7 @@ export default function LoginPage() {
   return (
     <div className="auth-shell">
       <div className="auth-card">
-        <h1>Prisijungti</h1>
-        <p className="muted" style={{ marginBottom: 22 }}>
-          Pastatų priežiūros administravimo sistema
-        </p>
+        <h1 style={{ marginBottom: 22 }}>Prisijungti</h1>
 
         {state.error && <div className="auth-error">{state.error}</div>}
 
@@ -38,7 +35,7 @@ export default function LoginPage() {
         </form>
 
         <div className="auth-foot">
-          Neturite paskyros? <Link href="/register">Registruoti įmonę</Link>
+          Neturite paskyros? <Link href="/register">Registruotis</Link>
         </div>
       </div>
     </div>
