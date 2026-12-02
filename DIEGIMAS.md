@@ -1,0 +1,193 @@
+# Diegimas serveryje: kaip veikia `./scripts/update.sh`
+
+Šis dokumentas aprašo, kaip „Pastatai." atnaujinama serveryje. Principas
+tas pats, kaip „Komunalinių sąskaitų sistemoje" — vienintelis skirtumas:
+čia duomenų bazė yra atskiras PostgreSQL konteineris, ne SQLite failas.
+
+## Trumpai
+
+**Iš GitHub parsiunčiamas ne Docker image'as, o kodas.** Image'as
+sukuriamas (build'inamas) pačiame serveryje.
+
+```
+Kūrėjas / Claude                GitHub                     Serveris (/opt/pastatai)
+────────────────                ──────                     ───────────────────────
+pakeitimai → git push  ──────►  šaka  ──── git pull ──────►  kodas
+                                                              │
+                                                              ▼
+                                                  docker compose up -d --build
+                                                              │  (image'as sukuriamas čia,
+                                                              │   pagal Dockerfile)
+                                                              ▼
+                                                  naujas konteineris (app)
+                                                              │  docker-entrypoint.sh:
+                                                              │  1. prisma migrate deploy
+                                                              │  2. npm run start
+                                                              ▼
+                                                  programa veikia :3000
+                                                  (DB — atskiras `db` konteineris,
+                                                   duomenys Docker tome `db_data`)
+```
+
+Nėra jokio image'ų registro (Docker Hub, GHCR) ir jokio GitHub Actions
+žingsnio. Serveriui reikia tik `git`, `docker` ir prieigos prie repozitorijos
+(ji privati — žr. „Pirmas įdiegimas" žemiau).
+
+## Kas vyksta paleidus `./scripts/update.sh`
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+BRANCH="claude/dreamy-gauss-fjyzh8"
+HEALTH_URL="http://localhost:3000/api/health"
+
+git pull --ff-only origin "$BRANCH"               # 1. parsiunčiamas naujausias kodas
+docker compose up -d --build --remove-orphans     # 2. image'as + konteineris
+
+docker image prune -af                             # 3. ištrinami seni image'ai
+docker builder prune -af                            #    ir build cache
+
+df -h /                                             # 4. kiek liko vietos diske
+curl -fsS "$HEALTH_URL" || echo "Sveikatos patikra nepavyko — žr. docker compose logs app"
+```
+
+1. **`git pull --ff-only origin "$BRANCH"`** – parsiunčia naujausią kodą iš
+   nurodytos šakos. `--ff-only` reiškia: jei serveryje kas nors buvo
+   pakeista ranka ir kodas išsiskyrė su GitHub, komanda sustoja, o ne bando
+   sujungti. Kai projektas pereis į `main`, pakeiskite `BRANCH` reikšmę šiame
+   skripte.
+2. **`docker compose up -d --build`** – pagal `Dockerfile` sukuria naują
+   image'ą su ką tik parsiųstu kodu ir paleidžia naują `app` konteinerį
+   vietoj seno. `db` konteineris (PostgreSQL) toliau veikia nepertraukiamai —
+   atnaujinamas tik `app`. `--remove-orphans` pašalina konteinerius, kurių
+   nebėra `docker-compose.yml`.
+3. **`docker image prune -af` ir `docker builder prune -af`** – kiekvienas
+   build'as palieka seną image'ą ir tarpinius sluoksnius. Be šio žingsnio
+   serverio diskas per kelias savaites užsipildo. Duomenų bazės tai neliečia
+   (žr. „Kur gyvena duomenys").
+4. **`df -h /` ir `/api/health`** – parodo laisvą vietą ir patikrina, ar
+   programa atsakė bei pasiekė duomenų bazę (`SELECT 1`).
+
+## Failai, kurie tai padaro
+
+| Failas | Vaidmuo |
+|---|---|
+| `scripts/update.sh` | Vienas atnaujinimo veiksmas (žr. aukščiau). |
+| `docker-compose.yml` | Du servisai: `db` (PostgreSQL) ir `app`; portas, `.env`, `db_data` tomas. |
+| `Dockerfile` | Kaip sukurti `app` image'ą: `npm ci`, `prisma generate`, `npm run build`. |
+| `docker-entrypoint.sh` | Kiekvieną kartą paleidžiant `app` konteinerį, pirma pritaiko DB migracijas. |
+| `.dockerignore` | Ko nekopijuoti į image'ą (`.env`, `node_modules`, `.git`…). |
+| `.env` (tik serveryje) | Slaptažodžiai ir raktai. Niekada nekeliamas į GitHub. |
+| `src/app/api/health/route.ts` | Sveikatos patikra: `SELECT 1` į DB. |
+
+### `Dockerfile` – keturi etapai (multi-stage)
+
+1. `base` – Node 22 (Debian `bookworm-slim`).
+2. `deps` – `npm ci` (priklausomybės pagal `package-lock.json`). Kol
+   `package.json`/`package-lock.json` nesikeičia, Docker šį sluoksnį paima iš
+   cache, tad build'as greitesnis.
+3. `builder` – nukopijuoja kodą, `prisma generate`, `npm run build`.
+4. `runner` – galutinis image'as: visas `/app` iš `builder` + `docker-entrypoint.sh`.
+
+### `docker-entrypoint.sh` – migracijos automatiškai
+
+```sh
+#!/bin/sh
+set -e
+npx prisma migrate deploy   # pritaiko naujas migracijas (jei yra)
+exec "$@"                   # tada paleidžia serverį (CMD iš Dockerfile: npm run start)
+```
+
+Todėl duomenų bazės pakeitimai (naujos lentelės, stulpeliai) pritaikomi patys
+— rankiniu būdu nieko leisti nereikia. Jei migracija nepavyksta, konteineris
+nepasileidžia – tai matysite `docker compose logs app`.
+
+## Kur gyvena duomenys
+
+```yaml
+volumes:
+  - db_data:/var/lib/postgresql/data
+```
+
+`db_data` yra Docker tomas, ne `app` image'o dalis. Todėl perkuriant `app`
+konteinerį ir valant senus image'us (`prune`) duomenys bazėje **nedingsta** —
+jie priklauso `db` konteineriui, kuris per atnaujinimą net nesustoja.
+
+## Pirmas įdiegimas naujame serveryje (LXC / VPS)
+
+```bash
+# 1. Docker ir git (Debian/Ubuntu)
+curl -fsSL https://get.docker.com | sh
+apt-get install -y git
+```
+
+Repozitorija **privati**, tad serveriui reikia prieigos. Naudojamas tas pats
+būdas kaip ir kituose projektuose — **deploy key** (tik skaitymui):
+
+```bash
+ssh-keygen -t ed25519 -C "pastatai-server" -f ~/.ssh/pastatai_deploy -N ""
+cat ~/.ssh/pastatai_deploy.pub
+```
+
+Nukopijuokite išvestį ir įdėkite: GitHub → `viskasvietoje/pastatu_prieziura`
+→ Settings → Deploy keys → Add deploy key (palikite „Allow write access"
+**neįjungtą** — pakanka skaitymo).
+
+```bash
+cat >> ~/.ssh/config <<'EOF'
+Host github-pastatai
+  HostName github.com
+  User git
+  IdentityFile ~/.ssh/pastatai_deploy
+  IdentitiesOnly yes
+EOF
+```
+
+```bash
+git clone github-pastatai:viskasvietoje/pastatu_prieziura.git /opt/pastatai
+cd /opt/pastatai
+git checkout claude/dreamy-gauss-fjyzh8
+```
+
+```bash
+# 3. Slaptažodžiai
+cp .env.example .env
+nano .env                       # AUTH_SECRET (openssl rand -base64 32),
+                                 # NEXTAUTH_URL, POSTGRES_PASSWORD
+```
+
+```bash
+# 4. Paleidimas (tas pats skriptas kaip atnaujinimui)
+./scripts/update.sh
+```
+
+Pirmą kartą `db` konteineriui užtrunka kelias sekundes pasiruošti
+(`healthcheck`), tada `app` palaukia ir prisijungia — tai normalu.
+
+## Kasdienės komandos serveryje
+
+```bash
+./scripts/update.sh                 # atnaujinti į naujausią šaką
+docker compose logs -f app          # žiūrėti žurnalą gyvai
+docker compose ps                   # ar konteineriai veikia
+docker compose restart app          # perkrauti be perkūrimo
+docker system df                    # kiek vietos užima Docker
+```
+
+## Jei kas nepavyko
+
+- **`git pull` atsisako („Not possible to fast-forward")** – serveryje kas
+  nors pakeista ranka. `git status` parodys ką; jei pakeitimai nereikalingi:
+  `git reset --hard origin/<šaka>` (ištrins vietinius pakeitimus!).
+- **Build'as nepavyksta** – senas konteineris toliau veikia, niekas nesugenda.
+  Klaida matoma `update.sh` išvestyje.
+- **Konteineris nepasileidžia po build'o** – dažniausiai migracijos klaida
+  arba `db` dar nepasiekiamas: `docker compose logs app`.
+- **„no space left on device"** – `docker system prune -af` ir
+  `docker builder prune -af`; patikrinti `df -h /`.
+- **Grįžti prie ankstesnės versijos** – `git log --oneline` (rasti commit'ą),
+  `git checkout <commit>`, `docker compose up -d --build`. Pastaba: DB
+  migracijos atgal neatšaukiamos, todėl grįžti saugu tik tol, kol nauja
+  versija neįdiegė migracijų, kurių senasis kodas nesupranta.

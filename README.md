@@ -60,25 +60,17 @@ Prisijungimo duomenys po `db:seed`:
 Naują organizaciją (savo klientą) galima susikurti ir per `/register` puslapį
 — tai pilnas „susikurk paskyrą" SaaS registracijos srautas.
 
-## Diegimas savame serveryje (VPS + Docker)
+## Diegimas savame serveryje (VPS/LXC + Docker)
 
-```bash
-cp .env.example .env
-# įrašykite stiprų AUTH_SECRET (openssl rand -base64 32),
-# tikrą NEXTAUTH_URL (https://jusu-domenas.lt) ir POSTGRES_PASSWORD
+Pilnas diegimo ir atnaujinimo procesas (git pull + build serveryje,
+`scripts/update.sh`, privataus repo prieiga per deploy key) aprašytas
+atskirai: [`DIEGIMAS.md`](./DIEGIMAS.md).
 
-docker compose up -d --build
-```
-
-`docker-compose.yml` paleidžia tris servisus:
-
-1. **`db`** — `postgres:17-alpine`, duomenys laikomi Docker tome `db_data`.
-2. **`migrate`** — vienkartinis konteineris, paleidžia `prisma migrate deploy`
-   prieš pradedant programą (automatiškai pritaiko naujas migracijas).
-3. **`app`** — Next.js programa „standalone" režime (minimalus runtime image).
-
-Pirmą kartą paleidus, duomenų bazė bus tuščia — susikurkite pirmą organizaciją
-per `https://jusu-domenas.lt/register`.
+Trumpai: `docker-compose.yml` paleidžia du servisus — `db`
+(`postgres:17-alpine`, duomenys Docker tome `db_data`) ir `app` (Next.js
+programa; prieš paleidimą `docker-entrypoint.sh` automatiškai pritaiko
+`prisma migrate deploy`). Pirmą kartą paleidus, duomenų bazė bus tuščia —
+susikurkite pirmą organizaciją per `https://jusu-domenas.lt/register`.
 
 ### Atsarginės kopijos
 
