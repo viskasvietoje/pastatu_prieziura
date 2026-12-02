@@ -104,10 +104,16 @@ model Unit {
   buildingId String
   building   Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
 
-  number String // "14", "1A" ...
+  number String // "14", "1A" ... (Buto nr. - the number tenants actually use)
   floor  Int
   area   Float
   type   UnitType @default(RESIDENTIAL)
+
+  /// Legal/registry metadata, as it comes from the developer's CSV export.
+  projectNumber  String? // Buto projektinis nr.
+  registryNumber String? // Registro nr.
+  uniqueNumber   String? // Unikalus nr.
+  meterNumber    String? // Skaitliuko nr.
 
   responsiblePersonId String?
   responsiblePerson   User?   @relation("ResponsiblePerson", fields: [responsiblePersonId], references: [id])

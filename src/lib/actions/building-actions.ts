@@ -71,6 +71,55 @@ export async function createBuildingAction(
   return { success: true };
 }
 
+export async function updateBuildingAction(
+  buildingId: string,
+  _prev: ActionResult,
+  formData: FormData
+): Promise<ActionResult> {
+  const user = await requireUser();
+  if (!user.permissions.canManageUnits) {
+    return { error: "Neturite teisės redaguoti objektų." };
+  }
+
+  const building = await prisma.building.findFirst({
+    where: { id: buildingId, organizationId: user.organizationId },
+  });
+  if (!building) {
+    return { error: "Objektas nerastas." };
+  }
+
+  const name = String(formData.get("name") ?? "").trim();
+  const address = String(formData.get("address") ?? "").trim();
+  const city = String(formData.get("city") ?? "").trim();
+
+  if (!name || !address || !city) {
+    return { error: "Prašome užpildyti visus laukus." };
+  }
+
+  const logo = await readLogoDataUrl(formData);
+  if (!logo.ok) {
+    return { error: logo.error };
+  }
+
+  const removeLogo = formData.get("removeLogo") === "on";
+
+  await prisma.building.update({
+    where: { id: buildingId },
+    data: {
+      name,
+      address,
+      city,
+      logoDataUrl: logo.dataUrl ?? (removeLogo ? null : undefined),
+    },
+  });
+
+  revalidatePath("/app/objects");
+  revalidatePath("/app");
+  revalidatePath(`/app/objects/${buildingId}/rooms`);
+  revalidatePath(`/app/objects/${buildingId}/readings`);
+  return { success: true };
+}
+
 export async function deleteBuildingAction(buildingId: string): Promise<ActionResult> {
   const user = await requireUser();
   if (!user.permissions.canManageUnits) {

@@ -4,6 +4,7 @@ import { requireBuilding } from "@/lib/building-guard";
 import { prisma } from "@/lib/prisma";
 import { BuildingHeader } from "@/components/building-header";
 import { NewUnitForm } from "./new-unit-form";
+import { ImportUnitsForm } from "./import-units-form";
 
 export default async function RoomsPage({
   params,
@@ -42,7 +43,10 @@ export default async function RoomsPage({
           <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
             <span className="muted">{units.length} patalpos</span>
             {user.permissions.canManageUnits && (
-              <NewUnitForm buildingId={buildingId} people={people} />
+              <>
+                <ImportUnitsForm buildingId={buildingId} />
+                <NewUnitForm buildingId={buildingId} people={people} />
+              </>
             )}
           </div>
         </div>
@@ -60,6 +64,7 @@ export default async function RoomsPage({
                   <th>Tipas</th>
                   <th>Aukštas</th>
                   <th>Plotas</th>
+                  <th>Skaitliuko nr.</th>
                   <th>Atsakingas asmuo</th>
                 </tr>
               </thead>
@@ -72,6 +77,7 @@ export default async function RoomsPage({
                     <td>{u.type === "COMMERCIAL" ? "Komercinė" : "Gyvenamoji"}</td>
                     <td>{u.floor}</td>
                     <td>{u.area.toFixed(1)} m²</td>
+                    <td>{u.meterNumber ?? <span className="muted">—</span>}</td>
                     <td>{u.responsiblePerson?.name ?? <span className="muted">—</span>}</td>
                   </tr>
                 ))}

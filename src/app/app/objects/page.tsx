@@ -4,6 +4,7 @@ import { buildingWhere } from "@/lib/scope";
 import { ObjectsIcon } from "@/components/icons";
 import { NewBuildingForm } from "./new-building-form";
 import { DeleteBuildingButton } from "./delete-building-button";
+import { EditBuildingForm } from "./edit-building-form";
 
 export default async function ObjectsPage() {
   const user = await requireUser();
@@ -36,7 +37,10 @@ export default async function ObjectsPage() {
                   aria-label={`Atidaryti ${b.name}`}
                 />
                 {user.permissions.canManageUnits && (
-                  <DeleteBuildingButton buildingId={b.id} name={b.name} />
+                  <>
+                    <EditBuildingForm building={b} />
+                    <DeleteBuildingButton buildingId={b.id} name={b.name} />
+                  </>
                 )}
                 {b.logoDataUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
