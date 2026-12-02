@@ -13,22 +13,11 @@ export default function RegisterPage() {
   return (
     <div className="auth-shell">
       <div className="auth-card">
-        <h1>Registruoti įmonę</h1>
-        <p className="muted" style={{ marginBottom: 22 }}>
-          Susikurkite naują darbo erdvę ir administratoriaus paskyrą
-        </p>
+        <h1 style={{ marginBottom: 22 }}>Registruotis</h1>
 
         {state.error && <div className="auth-error">{state.error}</div>}
 
         <form action={formAction}>
-          <div className="auth-field">
-            <label htmlFor="companyName">Įmonės / organizacijos pavadinimas</label>
-            <input id="companyName" name="companyName" type="text" required />
-          </div>
-          <div className="auth-field">
-            <label htmlFor="name">Jūsų vardas, pavardė</label>
-            <input id="name" name="name" type="text" required autoComplete="name" />
-          </div>
           <div className="auth-field">
             <label htmlFor="email">El. paštas</label>
             <input id="email" name="email" type="email" required autoComplete="email" />

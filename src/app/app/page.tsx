@@ -76,9 +76,14 @@ export default async function OverviewPage() {
 
         {stats.map((b) => (
           <div className="obj" key={b.id}>
-            <div className="objicon">
-              <ObjectsIcon />
-            </div>
+            {b.logoDataUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={b.logoDataUrl} alt="" className="objicon" style={{ objectFit: "contain" }} />
+            ) : (
+              <div className="objicon">
+                <ObjectsIcon />
+              </div>
+            )}
             <div className="grow">
               <strong>{b.name}</strong>
               <div className="muted">

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireUser } from "@/lib/current-user";
 import { requireBuilding } from "@/lib/building-guard";
 import { prisma } from "@/lib/prisma";
+import { BuildingHeader } from "@/components/building-header";
 import { NewUnitForm } from "./new-unit-form";
 
 export default async function RoomsPage({
@@ -28,10 +29,12 @@ export default async function RoomsPage({
 
   return (
     <>
-      <h1>Patalpos ir butai</h1>
-      <div className="muted">
-        {building.name} · {building.address}, {building.city} · Patalpų registras
-      </div>
+      <BuildingHeader
+        eyebrow="Patalpos ir butai"
+        name={building.name}
+        logoDataUrl={building.logoDataUrl}
+        subtitle={`${building.address}, ${building.city}`}
+      />
 
       <div className="panel spaced">
         <div className="panel-title">

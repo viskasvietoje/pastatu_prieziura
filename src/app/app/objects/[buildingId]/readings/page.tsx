@@ -3,6 +3,7 @@ import { requireBuilding } from "@/lib/building-guard";
 import { prisma } from "@/lib/prisma";
 import { buildingWhere, currentYearMonth } from "@/lib/scope";
 import { BuildingSwitcher } from "@/components/building-switcher";
+import { BuildingHeader } from "@/components/building-header";
 import { ReadingsGrid, type UnitRow } from "./readings-grid";
 
 function toFieldString(v: number | null | undefined) {
@@ -60,11 +61,21 @@ export default async function ReadingsPage({
 
   return (
     <>
-      <h1>Skaitiklių rodmenys</h1>
-      <div className="muted" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <span>
-          {building.name}, {building.city} · Mėnesinė apskaita
-        </span>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "flex-start",
+          justifyContent: "space-between",
+          gap: 16,
+          flexWrap: "wrap",
+        }}
+      >
+        <BuildingHeader
+          eyebrow="Skaitiklių rodmenys"
+          name={building.name}
+          logoDataUrl={building.logoDataUrl}
+          subtitle={building.city}
+        />
         {buildings.length > 1 && (
           <BuildingSwitcher buildings={buildings} currentId={buildingId} segment="readings" />
         )}

@@ -19,8 +19,13 @@ export function NewBuildingForm() {
 
   return (
     <>
-      <button className="btn primary" type="button" onClick={() => setOpen(true)}>
-        <PlusIcon /> Naujas objektas
+      <button
+        type="button"
+        className="object-card object-card-add"
+        onClick={() => setOpen(true)}
+      >
+        <PlusIcon />
+        <span className="object-card-name">Naujas objektas</span>
       </button>
 
       {open && (
@@ -35,26 +40,51 @@ export function NewBuildingForm() {
 
             {state.error && <div className="auth-error">{state.error}</div>}
 
-            <form action={formAction}>
-              <div className="auth-field">
-                <label htmlFor="name">Pastato pavadinimas</label>
-                <input id="name" name="name" type="text" required placeholder="Žalioji g. 12" />
-              </div>
-              <div className="auth-field">
-                <label htmlFor="address">Adresas</label>
-                <input id="address" name="address" type="text" required placeholder="Žalioji g. 12" />
-              </div>
-              <div className="auth-field">
-                <label htmlFor="city">Miestas</label>
-                <input id="city" name="city" type="text" required placeholder="Vilnius" />
-              </div>
-              <button type="submit" className="btn primary" style={{ width: "100%" }} disabled={pending}>
-                {pending ? "Kuriama…" : "Sukurti objektą"}
-              </button>
-            </form>
+            <BuildingForm formAction={formAction} pending={pending} />
           </div>
         </div>
       )}
     </>
+  );
+}
+
+function BuildingForm({
+  formAction,
+  pending,
+}: {
+  formAction: (formData: FormData) => void;
+  pending: boolean;
+}) {
+  const [logoName, setLogoName] = useState("");
+
+  return (
+    <form action={formAction}>
+      <div className="auth-field">
+        <label htmlFor="name">Pastato pavadinimas</label>
+        <input id="name" name="name" type="text" required placeholder="Žalioji g. 12" />
+      </div>
+      <div className="auth-field">
+        <label htmlFor="address">Adresas</label>
+        <input id="address" name="address" type="text" required placeholder="Žalioji g. 12" />
+      </div>
+      <div className="auth-field">
+        <label htmlFor="city">Miestas</label>
+        <input id="city" name="city" type="text" required placeholder="Vilnius" />
+      </div>
+      <div className="auth-field">
+        <label htmlFor="logo">Logo (neprivaloma, PNG/JPG/WEBP, iki 2 MB)</label>
+        <input
+          id="logo"
+          name="logo"
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          onChange={(e) => setLogoName(e.target.files?.[0]?.name ?? "")}
+        />
+        {logoName && <span className="muted">{logoName}</span>}
+      </div>
+      <button type="submit" className="btn primary" style={{ width: "100%" }} disabled={pending}>
+        {pending ? "Kuriama…" : "Sukurti objektą"}
+      </button>
+    </form>
   );
 }

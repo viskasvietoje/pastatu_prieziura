@@ -6,6 +6,26 @@ import { requireUser } from "@/lib/current-user";
 
 export type ActionResult = { error?: string; success?: boolean };
 
+const MAX_LOGO_BYTES = 2 * 1024 * 1024;
+const ALLOWED_LOGO_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+
+async function readLogoDataUrl(formData: FormData): Promise<
+  { ok: true; dataUrl: string | null } | { ok: false; error: string }
+> {
+  const file = formData.get("logo");
+  if (!(file instanceof File) || file.size === 0) {
+    return { ok: true, dataUrl: null };
+  }
+  if (!ALLOWED_LOGO_TYPES.has(file.type)) {
+    return { ok: false, error: "Logo turi būti PNG, JPG arba WEBP paveikslėlis." };
+  }
+  if (file.size > MAX_LOGO_BYTES) {
+    return { ok: false, error: "Logo failas per didelis (daugiausia 2 MB)." };
+  }
+  const bytes = Buffer.from(await file.arrayBuffer());
+  return { ok: true, dataUrl: `data:${file.type};base64,${bytes.toString("base64")}` };
+}
+
 export async function createBuildingAction(
   _prev: ActionResult,
   formData: FormData
@@ -23,8 +43,19 @@ export async function createBuildingAction(
     return { error: "Prašome užpildyti visus laukus." };
   }
 
+  const logo = await readLogoDataUrl(formData);
+  if (!logo.ok) {
+    return { error: logo.error };
+  }
+
   const building = await prisma.building.create({
-    data: { organizationId: user.organizationId, name, address, city },
+    data: {
+      organizationId: user.organizationId,
+      name,
+      address,
+      city,
+      logoDataUrl: logo.dataUrl,
+    },
   });
 
   // System-admin role sees every building implicitly; give the creator's own
@@ -34,6 +65,27 @@ export async function createBuildingAction(
       data: { userId: user.id, buildingId: building.id },
     });
   }
+
+  revalidatePath("/app/objects");
+  revalidatePath("/app");
+  return { success: true };
+}
+
+export async function deleteBuildingAction(buildingId: string): Promise<ActionResult> {
+  const user = await requireUser();
+  if (!user.permissions.canManageUnits) {
+    return { error: "Neturite teisės šalinti objektų." };
+  }
+
+  const building = await prisma.building.findFirst({
+    where: { id: buildingId, organizationId: user.organizationId },
+  });
+  if (!building) {
+    return { error: "Objektas nerastas." };
+  }
+
+  // Cascades: units, their meter readings, and building-access rows.
+  await prisma.building.delete({ where: { id: buildingId } });
 
   revalidatePath("/app/objects");
   revalidatePath("/app");

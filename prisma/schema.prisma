@@ -73,10 +73,13 @@ model Building {
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  name      String
-  address   String
-  city      String
-  createdAt DateTime @default(now())
+  name        String
+  address     String
+  city        String
+  /// Small logo image, stored inline as a "data:image/...;base64,..." URL — no
+  /// separate file storage needed for the handful of logos a building has.
+  logoDataUrl String?
+  createdAt   DateTime @default(now())
 
   units          Unit[]
   buildingAccess BuildingAccess[]

@@ -8,27 +8,27 @@ import { DEFAULT_ROLES, SYSTEM_ADMIN_ROLE_NAME } from "@/lib/permissions";
 export type RegisterResult = { error?: string };
 
 function slugify(name: string) {
-  return name
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 48) || "imone";
+  return (
+    name
+      .toLowerCase()
+      .normalize("NFKD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 48) || "paskyra"
+  );
 }
 
 export async function registerAction(
   _prev: RegisterResult,
   formData: FormData
 ): Promise<RegisterResult> {
-  const companyName = String(formData.get("companyName") ?? "").trim();
-  const name = String(formData.get("name") ?? "").trim();
   const email = String(formData.get("email") ?? "")
     .trim()
     .toLowerCase();
   const password = String(formData.get("password") ?? "");
 
-  if (!companyName || !name || !email || !password) {
+  if (!email || !password) {
     return { error: "Prašome užpildyti visus laukus." };
   }
   if (password.length < 8) {
@@ -40,7 +40,10 @@ export async function registerAction(
     return { error: "Vartotojas su šiuo el. paštu jau egzistuoja." };
   }
 
-  const baseSlug = slugify(companyName);
+  const localPart = email.split("@")[0] || "vartotojas";
+  const displayName = localPart.charAt(0).toUpperCase() + localPart.slice(1);
+
+  const baseSlug = slugify(displayName);
   let slug = baseSlug;
   let attempt = 0;
   while (await prisma.organization.findUnique({ where: { slug } })) {
@@ -52,7 +55,7 @@ export async function registerAction(
 
   await prisma.$transaction(async (tx) => {
     const organization = await tx.organization.create({
-      data: { name: companyName, slug },
+      data: { name: displayName, slug },
     });
 
     const roles = await Promise.all(
@@ -69,7 +72,7 @@ export async function registerAction(
       data: {
         organizationId: organization.id,
         roleId: adminRole.id,
-        name,
+        name: displayName,
         email,
         passwordHash,
       },
