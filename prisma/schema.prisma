@@ -115,7 +115,12 @@ model Unit {
   meterNumber    String? // Skaitliuko nr.
 
   occupancyStatus UnitOccupancyStatus @default(VACANT)
-  ownerName       String? // Savininkas: žmogaus vardas arba įmonės pavadinimas
+
+  /// Savininkas: fizinis asmuo arba įmonė; įmonės rekvizitai aktualūs sąskaitoms.
+  ownerName        String?
+  ownerType        UnitOwnerType @default(INDIVIDUAL)
+  ownerCompanyCode String? // Įmonės kodas
+  ownerVatCode     String? // PVM mokėtojo kodas
 
   createdAt DateTime @default(now())
 
@@ -127,6 +132,11 @@ model Unit {
 enum UnitType {
   RESIDENTIAL // gyvenamoji
   COMMERCIAL // komercinė
+}
+
+enum UnitOwnerType {
+  INDIVIDUAL // fizinis asmuo
+  COMPANY // juridinis asmuo
 }
 
 enum UnitOccupancyStatus {

@@ -5,6 +5,7 @@ import { createUnitAction } from "@/lib/actions/unit-actions";
 import type { ActionResult } from "@/lib/actions/building-actions";
 import { CloseIcon, PlusIcon } from "@/components/icons";
 import { StatusPicker } from "@/components/status-picker";
+import { OwnerFields } from "@/components/owner-fields";
 
 export function NewUnitForm({ buildingId }: { buildingId: string }) {
   const [open, setOpen] = useState(false);
@@ -62,10 +63,7 @@ export function NewUnitForm({ buildingId }: { buildingId: string }) {
                 <label>Statusas</label>
                 <StatusPicker />
               </div>
-              <div className="auth-field">
-                <label htmlFor="ownerName">Savininkas</label>
-                <input id="ownerName" name="ownerName" type="text" placeholder="Vardas arba įmonė" />
-              </div>
+              <OwnerFields />
               <button type="submit" className="btn primary" style={{ width: "100%" }} disabled={pending}>
                 {pending ? "Kuriama…" : "Pridėti patalpą"}
               </button>

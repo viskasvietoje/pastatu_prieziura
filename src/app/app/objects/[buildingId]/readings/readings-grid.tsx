@@ -8,6 +8,7 @@ import { MONTHS_LT, type ReadingState } from "@/lib/readings";
 export type UnitRow = {
   id: string;
   number: string;
+  projectNumber: string | null;
   floor: number;
   area: number;
   coldWater: string;
@@ -198,7 +199,7 @@ export function ReadingsGrid({
                 return (
                   <tr key={u.id}>
                     <td>
-                      <strong>Butas {u.number.padStart(2, "0")}</strong>
+                      <strong>{u.projectNumber ?? u.number}</strong>
                       <div className="muted">{u.area.toFixed(1)} m²</div>
                     </td>
                     {FIELDS.map((f) => (

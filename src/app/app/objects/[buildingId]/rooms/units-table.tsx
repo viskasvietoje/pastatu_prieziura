@@ -13,6 +13,9 @@ export type UnitRow = {
   type: "RESIDENTIAL" | "COMMERCIAL";
   occupancyStatus: "VACANT" | "RENTED" | "SOLD";
   ownerName: string | null;
+  ownerType: "INDIVIDUAL" | "COMPANY";
+  ownerCompanyCode: string | null;
+  ownerVatCode: string | null;
   meterNumber: string | null;
   registryNumber: string | null;
   uniqueNumber: string | null;
@@ -31,15 +34,21 @@ const STATUS_LABEL: Record<UnitRow["occupancyStatus"], string> = {
 
 const STATUS_PILL: Record<UnitRow["occupancyStatus"], string> = {
   VACANT: "empty",
-  RENTED: "pending",
-  SOLD: "ok",
+  RENTED: "status-rented",
+  SOLD: "status-sold",
+};
+
+const ROW_CLASS: Record<UnitRow["occupancyStatus"], string> = {
+  VACANT: "",
+  RENTED: "row-rented",
+  SOLD: "row-sold",
 };
 
 type SortKey = "number" | "projectNumber" | "type" | "floor" | "area" | "meterNumber" | "occupancyStatus" | "ownerName";
 
 const COLUMNS: { key: SortKey; label: string }[] = [
-  { key: "number", label: "Adresas" },
   { key: "projectNumber", label: "Projektinis nr." },
+  { key: "number", label: "Adresas" },
   { key: "type", label: "Tipas" },
   { key: "floor", label: "Aukštas" },
   { key: "area", label: "Plotas" },
@@ -121,11 +130,11 @@ export function UnitsTable({
           </thead>
           <tbody>
             {sorted.map((u) => (
-              <tr key={u.id}>
+              <tr key={u.id} className={ROW_CLASS[u.occupancyStatus]}>
+                <td>{u.projectNumber ?? <span className="muted">—</span>}</td>
                 <td>
                   <strong>{u.number}</strong>
                 </td>
-                <td>{u.projectNumber ?? <span className="muted">—</span>}</td>
                 <td>{TYPE_LABEL[u.type]}</td>
                 <td>{u.floor}</td>
                 <td>{u.area.toFixed(1)} m²</td>

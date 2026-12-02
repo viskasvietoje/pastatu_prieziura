@@ -45,6 +45,7 @@ export default async function ReadingsPage({
     return {
       id: u.id,
       number: u.number,
+      projectNumber: u.projectNumber,
       floor: u.floor,
       area: u.area,
       coldWater: toFieldString(reading?.coldWater),
