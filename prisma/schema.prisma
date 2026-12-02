@@ -59,7 +59,6 @@ model User {
 
   buildingAccess    BuildingAccess[]
   submittedReadings MeterReading[]   @relation("SubmittedBy")
-  responsibleFor    Unit[]           @relation("ResponsiblePerson")
 }
 
 enum UserStatus {
@@ -115,8 +114,8 @@ model Unit {
   uniqueNumber   String? // Unikalus nr.
   meterNumber    String? // Skaitliuko nr.
 
-  responsiblePersonId String?
-  responsiblePerson   User?   @relation("ResponsiblePerson", fields: [responsiblePersonId], references: [id])
+  occupancyStatus UnitOccupancyStatus @default(VACANT)
+  ownerName       String? // Savininkas: žmogaus vardas arba įmonės pavadinimas
 
   createdAt DateTime @default(now())
 
@@ -128,6 +127,12 @@ model Unit {
 enum UnitType {
   RESIDENTIAL // gyvenamoji
   COMMERCIAL // komercinė
+}
+
+enum UnitOccupancyStatus {
+  VACANT // laisvas
+  RENTED // nuoma
+  SOLD // parduotas
 }
 
 /// One row per unit per calendar month. Cumulative meter values, as read

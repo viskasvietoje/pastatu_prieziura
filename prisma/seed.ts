@@ -85,7 +85,6 @@ async function main() {
           number: String(n),
           floor: Math.ceil(n / 2),
           area: 43 + n * 7.2,
-          responsiblePersonId: i === 0 ? responsible.id : null,
         },
       });
 

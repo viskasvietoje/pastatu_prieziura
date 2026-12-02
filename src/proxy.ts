@@ -17,7 +17,22 @@ export default auth((req) => {
     return NextResponse.redirect(new URL("/app", req.nextUrl.origin));
   }
 
-  return NextResponse.next();
+  const response = NextResponse.next();
+
+  // Remember the last building the user opened, so the generic "Patalpos" /
+  // "Rodmenys" sidebar links return to it instead of always defaulting to
+  // the first accessible building.
+  const buildingMatch = pathname.match(/^\/app\/objects\/([^/]+)\/(rooms|readings)/);
+  if (buildingMatch) {
+    response.cookies.set("lastBuildingId", buildingMatch[1], {
+      path: "/",
+      maxAge: 60 * 60 * 24 * 365,
+      httpOnly: true,
+      sameSite: "lax",
+    });
+  }
+
+  return response;
 });
 
 export const config = {

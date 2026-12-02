@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { BuildingHeader } from "@/components/building-header";
 import { NewUnitForm } from "./new-unit-form";
 import { ImportUnitsForm } from "./import-units-form";
+import { UnitsTable } from "./units-table";
 
 export default async function RoomsPage({
   params,
@@ -15,18 +16,10 @@ export default async function RoomsPage({
   const user = await requireUser();
   const building = await requireBuilding(user, buildingId);
 
-  const [units, people] = await Promise.all([
-    prisma.unit.findMany({
-      where: { buildingId },
-      include: { responsiblePerson: { select: { id: true, name: true } } },
-      orderBy: [{ floor: "asc" }, { number: "asc" }],
-    }),
-    prisma.user.findMany({
-      where: { organizationId: user.organizationId },
-      select: { id: true, name: true },
-      orderBy: { name: "asc" },
-    }),
-  ]);
+  const units = await prisma.unit.findMany({
+    where: { buildingId },
+    orderBy: [{ floor: "asc" }, { number: "asc" }],
+  });
 
   return (
     <>
@@ -45,7 +38,7 @@ export default async function RoomsPage({
             {user.permissions.canManageUnits && (
               <>
                 <ImportUnitsForm buildingId={buildingId} />
-                <NewUnitForm buildingId={buildingId} people={people} />
+                <NewUnitForm buildingId={buildingId} />
               </>
             )}
           </div>
@@ -56,34 +49,7 @@ export default async function RoomsPage({
             Šiame objekte dar nėra pridėtų patalpų.
           </div>
         ) : (
-          <div className="scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Patalpa</th>
-                  <th>Tipas</th>
-                  <th>Aukštas</th>
-                  <th>Plotas</th>
-                  <th>Skaitliuko nr.</th>
-                  <th>Atsakingas asmuo</th>
-                </tr>
-              </thead>
-              <tbody>
-                {units.map((u) => (
-                  <tr key={u.id}>
-                    <td>
-                      <strong>Nr. {u.number}</strong>
-                    </td>
-                    <td>{u.type === "COMMERCIAL" ? "Komercinė" : "Gyvenamoji"}</td>
-                    <td>{u.floor}</td>
-                    <td>{u.area.toFixed(1)} m²</td>
-                    <td>{u.meterNumber ?? <span className="muted">—</span>}</td>
-                    <td>{u.responsiblePerson?.name ?? <span className="muted">—</span>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <UnitsTable units={units} buildingId={buildingId} canManageUnits={user.permissions.canManageUnits} />
         )}
 
         <div className="foot">

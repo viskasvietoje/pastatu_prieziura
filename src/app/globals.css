@@ -129,6 +129,18 @@ input[type=checkbox]:disabled{cursor:not-allowed;opacity:.6}
 .building-header-eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:1.1px;color:#889bb5;font-weight:700}
 .building-header-name{font-size:24px;font-weight:700;margin:2px 0 2px;letter-spacing:-.5px}
 
+.status-picker{display:flex;gap:8px;flex-wrap:wrap}
+.status-bubble{display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:999px;border:1px solid #dbe1ea;font-size:13px;font-weight:600;color:#525a6e;cursor:pointer}
+.status-bubble input{margin:0;accent-color:currentColor}
+.status-bubble:has(input:checked){border-color:transparent}
+.status-bubble.vacant:has(input:checked){background:#eef1f6;color:#43546b}
+.status-bubble.rented:has(input:checked){background:#fff3dc;color:#a36512}
+.status-bubble.sold:has(input:checked){background:#e8f6ee;color:#267b50}
+
+.sort-btn{display:inline-flex;align-items:center;gap:4px;background:none;border:none;color:inherit;font:inherit;font-weight:650;padding:0;cursor:pointer;white-space:nowrap}
+.sort-btn svg{width:12px;height:12px;opacity:.55}
+.sort-btn.active svg{opacity:1;color:#326ff0}
+
 @media(max-width:850px){
   .sidebar{width:60px;padding:15px 7px}
   .brand{padding:0 3px 20px}

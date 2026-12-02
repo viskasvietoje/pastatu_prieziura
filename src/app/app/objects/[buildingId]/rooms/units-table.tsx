@@ -1,0 +1,162 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { EditIcon, SortIcon, SortUpIcon, SortDownIcon } from "@/components/icons";
+import { EditUnitForm } from "./edit-unit-form";
+
+export type UnitRow = {
+  id: string;
+  number: string;
+  projectNumber: string | null;
+  floor: number;
+  area: number;
+  type: "RESIDENTIAL" | "COMMERCIAL";
+  occupancyStatus: "VACANT" | "RENTED" | "SOLD";
+  ownerName: string | null;
+  meterNumber: string | null;
+  registryNumber: string | null;
+  uniqueNumber: string | null;
+};
+
+const TYPE_LABEL: Record<UnitRow["type"], string> = {
+  RESIDENTIAL: "Gyvenamoji",
+  COMMERCIAL: "Komercinė",
+};
+
+const STATUS_LABEL: Record<UnitRow["occupancyStatus"], string> = {
+  VACANT: "Laisvas",
+  RENTED: "Nuoma",
+  SOLD: "Parduotas",
+};
+
+const STATUS_PILL: Record<UnitRow["occupancyStatus"], string> = {
+  VACANT: "empty",
+  RENTED: "pending",
+  SOLD: "ok",
+};
+
+type SortKey = "number" | "projectNumber" | "type" | "floor" | "area" | "meterNumber" | "occupancyStatus" | "ownerName";
+
+const COLUMNS: { key: SortKey; label: string }[] = [
+  { key: "number", label: "Adresas" },
+  { key: "projectNumber", label: "Projektinis nr." },
+  { key: "type", label: "Tipas" },
+  { key: "floor", label: "Aukštas" },
+  { key: "area", label: "Plotas" },
+  { key: "meterNumber", label: "Skaitliuko nr." },
+  { key: "occupancyStatus", label: "Statusas" },
+  { key: "ownerName", label: "Savininkas" },
+];
+
+function sortValue(u: UnitRow, key: SortKey): string | number | null {
+  switch (key) {
+    case "type":
+      return TYPE_LABEL[u.type];
+    case "occupancyStatus":
+      return STATUS_LABEL[u.occupancyStatus];
+    default:
+      return u[key];
+  }
+}
+
+function compare(a: string | number | null, b: string | number | null, dir: 1 | -1): number {
+  if (a === null && b === null) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  if (typeof a === "number" && typeof b === "number") return (a - b) * dir;
+  return String(a).localeCompare(String(b), "lt", { numeric: true, sensitivity: "base" }) * dir;
+}
+
+export function UnitsTable({
+  units,
+  buildingId,
+  canManageUnits,
+}: {
+  units: UnitRow[];
+  buildingId: string;
+  canManageUnits: boolean;
+}) {
+  const [sortKey, setSortKey] = useState<SortKey>("projectNumber");
+  const [sortDir, setSortDir] = useState<1 | -1>(1);
+  const [editingUnit, setEditingUnit] = useState<UnitRow | null>(null);
+
+  const sorted = useMemo(
+    () => [...units].sort((a, b) => compare(sortValue(a, sortKey), sortValue(b, sortKey), sortDir)),
+    [units, sortKey, sortDir]
+  );
+
+  function toggleSort(key: SortKey) {
+    if (key === sortKey) {
+      setSortDir((d) => (d === 1 ? -1 : 1));
+    } else {
+      setSortKey(key);
+      setSortDir(1);
+    }
+  }
+
+  return (
+    <>
+      <div className="scroll">
+        <table>
+          <thead>
+            <tr>
+              {COLUMNS.map((col) => (
+                <th key={col.key}>
+                  <button
+                    type="button"
+                    className={`sort-btn ${sortKey === col.key ? "active" : ""}`}
+                    onClick={() => toggleSort(col.key)}
+                  >
+                    {col.label}
+                    {sortKey === col.key ? (
+                      sortDir === 1 ? <SortUpIcon /> : <SortDownIcon />
+                    ) : (
+                      <SortIcon />
+                    )}
+                  </button>
+                </th>
+              ))}
+              {canManageUnits && <th></th>}
+            </tr>
+          </thead>
+          <tbody>
+            {sorted.map((u) => (
+              <tr key={u.id}>
+                <td>
+                  <strong>{u.number}</strong>
+                </td>
+                <td>{u.projectNumber ?? <span className="muted">—</span>}</td>
+                <td>{TYPE_LABEL[u.type]}</td>
+                <td>{u.floor}</td>
+                <td>{u.area.toFixed(1)} m²</td>
+                <td>{u.meterNumber ?? <span className="muted">—</span>}</td>
+                <td>
+                  <span className={`pill ${STATUS_PILL[u.occupancyStatus]}`}>
+                    {STATUS_LABEL[u.occupancyStatus]}
+                  </span>
+                </td>
+                <td>{u.ownerName ?? <span className="muted">—</span>}</td>
+                {canManageUnits && (
+                  <td>
+                    <button
+                      type="button"
+                      className="link-btn"
+                      onClick={() => setEditingUnit(u)}
+                      aria-label={`Redaguoti patalpą ${u.number}`}
+                    >
+                      <EditIcon />
+                    </button>
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {editingUnit && (
+        <EditUnitForm unit={editingUnit} buildingId={buildingId} onClose={() => setEditingUnit(null)} />
+      )}
+    </>
+  );
+}

@@ -4,14 +4,9 @@ import { useActionState, useState } from "react";
 import { createUnitAction } from "@/lib/actions/unit-actions";
 import type { ActionResult } from "@/lib/actions/building-actions";
 import { CloseIcon, PlusIcon } from "@/components/icons";
+import { StatusPicker } from "@/components/status-picker";
 
-export function NewUnitForm({
-  buildingId,
-  people,
-}: {
-  buildingId: string;
-  people: { id: string; name: string }[];
-}) {
+export function NewUnitForm({ buildingId }: { buildingId: string }) {
   const [open, setOpen] = useState(false);
   const [state, formAction, pending] = useActionState<ActionResult, FormData>(
     createUnitAction,
@@ -45,7 +40,7 @@ export function NewUnitForm({
             <form action={formAction}>
               <input type="hidden" name="buildingId" value={buildingId} />
               <div className="auth-field">
-                <label htmlFor="number">Patalpos / buto numeris</label>
+                <label htmlFor="number">Adresas (buto nr.)</label>
                 <input id="number" name="number" type="text" required placeholder="14" />
               </div>
               <div className="auth-field">
@@ -64,15 +59,12 @@ export function NewUnitForm({
                 </select>
               </div>
               <div className="auth-field">
-                <label htmlFor="responsiblePersonId">Atsakingas asmuo</label>
-                <select id="responsiblePersonId" name="responsiblePersonId" defaultValue="">
-                  <option value="">— Nepriskirta —</option>
-                  {people.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
+                <label>Statusas</label>
+                <StatusPicker />
+              </div>
+              <div className="auth-field">
+                <label htmlFor="ownerName">Savininkas</label>
+                <input id="ownerName" name="ownerName" type="text" placeholder="Vardas arba įmonė" />
               </div>
               <button type="submit" className="btn primary" style={{ width: "100%" }} disabled={pending}>
                 {pending ? "Kuriama…" : "Pridėti patalpą"}
