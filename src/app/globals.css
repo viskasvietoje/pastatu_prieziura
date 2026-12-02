@@ -20,10 +20,9 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{ou
 .nav[disabled]:hover,.nav.disabled:hover{background:transparent;color:inherit}
 .profile{margin-top:auto;display:flex;align-items:center;gap:11px;border-top:1px solid #344155;padding:18px 5px 0}
 .avatar{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:#dce7ff;color:#315bad;font-weight:700;flex-shrink:0}
+.logout-btn{background:none;border:none;color:#7c89b5;font-size:12px;font-weight:600;padding:8px;margin-top:2px;text-align:left;width:100%;border-radius:8px}
+.logout-btn:hover{background:#223a58;color:#fff}
 .main{flex:1;min-width:0}
-.header{height:72px;background:#fff;border-bottom:1px solid #e4e9f1;display:flex;align-items:center;justify-content:space-between;padding:0 32px;gap:12px}
-.header>div{display:flex;align-items:center;gap:10px;min-width:0}
-.header select{max-width:100%}
 .content{padding:32px;max-width:1500px;margin:auto}
 
 h1{font-size:30px;line-height:1.25;letter-spacing:-.9px;margin:0 0 6px}
@@ -141,10 +140,10 @@ input[type=checkbox]:disabled{cursor:not-allowed;opacity:.6}
 .sort-btn svg{width:12px;height:12px;opacity:.55}
 .sort-btn.active svg{opacity:1;color:#326ff0}
 
-tr.row-rented td{background:#fff2cc}
-tr.row-sold td{background:#d9d2e9}
-.pill.status-rented{background:#fff;color:#8a6d00;border:1px solid #f0dfa0}
-.pill.status-sold{background:#fff;color:#5b3e8f;border:1px solid #c9bfe0}
+tr.row-rented td:first-child{box-shadow:inset 3px 0 0 0 #e3b341}
+tr.row-sold td:first-child{box-shadow:inset 3px 0 0 0 #8f7cc0}
+.pill.status-rented{background:#fff2cc;color:#8a6d00}
+.pill.status-sold{background:#d9d2e9;color:#5b3e8f}
 
 .toggle-group{display:flex;gap:8px;flex-wrap:wrap}
 .toggle-bubble{display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:999px;border:1px solid #dbe1ea;font-size:13px;font-weight:600;color:#525a6e;cursor:pointer}
@@ -169,24 +168,19 @@ form:has(input[name="ownerType"][value="COMPANY"]:checked) .company-fields{displ
   .brandname,.nav span,.tiny,.profileText{display:none}
   .nav{justify-content:center;padding:13px 0}
   .profile{padding:15px 3px 0}
-  .header{padding:0 14px;height:60px}
   .content{padding:17px}
   .metric{padding:12px}
   .metric strong{font-size:24px}
   .metrics{gap:7px}
   h1{font-size:23px}
-  .header select{max-width:190px}
   .metric .label{font-size:11px}
   .muted{font-size:11px}
 }
 @media(max-width:430px){
   .content{padding:10px}
-  .header{padding:0 8px}
-  .header .muted{display:none}
   .metric strong{font-size:20px}
   .metric{padding:9px}
   .panel-title,.filters,.foot,.permission,.obj{padding:12px}
   .demo{font-size:9px}
   .btn{padding:7px 9px}
-  .header select{max-width:150px}
 }

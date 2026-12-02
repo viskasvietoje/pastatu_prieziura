@@ -53,7 +53,7 @@ const COLUMNS: { key: SortKey; label: string }[] = [
   { key: "floor", label: "Aukštas" },
   { key: "area", label: "Plotas" },
   { key: "meterNumber", label: "Skaitliuko nr." },
-  { key: "occupancyStatus", label: "Statusas" },
+  { key: "occupancyStatus", label: "Būsena" },
   { key: "ownerName", label: "Savininkas" },
 ];
 

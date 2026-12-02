@@ -15,7 +15,6 @@ import {
 type ShellUser = {
   name: string;
   roleName: string;
-  organizationName: string;
   canAssignUsers: boolean;
   canManageRoles: boolean;
 };
@@ -97,19 +96,14 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
             <div style={{ fontSize: 11 }}>{user.roleName}</div>
           </div>
         </div>
+        <form action={logoutAction}>
+          <button type="submit" className="logout-btn">
+            Atsijungti
+          </button>
+        </form>
       </aside>
 
       <main className="main">
-        <div className="header">
-          <div>
-            <strong style={{ fontSize: 14 }}>{user.organizationName}</strong>
-          </div>
-          <form action={logoutAction}>
-            <button type="submit" className="btn small">
-              Atsijungti
-            </button>
-          </form>
-        </div>
         <div className="content">{children}</div>
       </main>
     </div>

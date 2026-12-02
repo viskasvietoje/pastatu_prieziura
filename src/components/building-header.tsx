@@ -6,7 +6,7 @@ export function BuildingHeader({
   logoDataUrl,
   subtitle,
 }: {
-  eyebrow: string;
+  eyebrow?: string;
   name: string;
   logoDataUrl: string | null;
   subtitle?: React.ReactNode;
@@ -22,7 +22,7 @@ export function BuildingHeader({
         </div>
       )}
       <div>
-        <div className="building-header-eyebrow">{eyebrow}</div>
+        {eyebrow && <div className="building-header-eyebrow">{eyebrow}</div>}
         <h1 className="building-header-name">{name}</h1>
         {subtitle && <div className="muted">{subtitle}</div>}
       </div>

@@ -22,8 +22,14 @@ export function NewUnitForm({ buildingId }: { buildingId: string }) {
 
   return (
     <>
-      <button className="btn primary" type="button" onClick={() => setOpen(true)}>
-        <PlusIcon /> Nauja patalpa
+      <button
+        className="btn primary"
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label="Nauja patalpa"
+        title="Nauja patalpa"
+      >
+        <PlusIcon />
       </button>
 
       {open && (
@@ -60,7 +66,7 @@ export function NewUnitForm({ buildingId }: { buildingId: string }) {
                 </select>
               </div>
               <div className="auth-field">
-                <label>Statusas</label>
+                <label>Būsena</label>
                 <StatusPicker />
               </div>
               <OwnerFields />

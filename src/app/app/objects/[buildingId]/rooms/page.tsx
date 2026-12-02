@@ -4,7 +4,6 @@ import { requireBuilding } from "@/lib/building-guard";
 import { prisma } from "@/lib/prisma";
 import { BuildingHeader } from "@/components/building-header";
 import { NewUnitForm } from "./new-unit-form";
-import { ImportUnitsForm } from "./import-units-form";
 import { UnitsTable } from "./units-table";
 
 export default async function RoomsPage({
@@ -24,23 +23,16 @@ export default async function RoomsPage({
   return (
     <>
       <BuildingHeader
-        eyebrow="Patalpos ir butai"
         name={building.name}
         logoDataUrl={building.logoDataUrl}
         subtitle={`${building.address}, ${building.city}`}
       />
 
       <div className="panel spaced">
-        <div className="panel-title">
-          <h3>Patalpų sąrašas</h3>
+        <div className="panel-title" style={{ justifyContent: "flex-end" }}>
           <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
             <span className="muted">{units.length} patalpos</span>
-            {user.permissions.canManageUnits && (
-              <>
-                <ImportUnitsForm buildingId={buildingId} />
-                <NewUnitForm buildingId={buildingId} />
-              </>
-            )}
+            {user.permissions.canManageUnits && <NewUnitForm buildingId={buildingId} />}
           </div>
         </div>
 

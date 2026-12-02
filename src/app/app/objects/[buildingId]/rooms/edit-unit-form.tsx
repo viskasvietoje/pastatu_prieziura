@@ -94,7 +94,7 @@ export function EditUnitForm({
             </div>
 
             <div className="auth-field" style={{ gridColumn: "1 / -1" }}>
-              <label>Statusas</label>
+              <label>Būsena</label>
               <StatusPicker defaultValue={unit.occupancyStatus} />
             </div>
 
