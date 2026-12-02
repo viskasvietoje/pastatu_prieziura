@@ -158,6 +158,11 @@ nano .env                       # AUTH_SECRET (openssl rand -base64 32),
                                  # NEXTAUTH_URL, POSTGRES_PASSWORD
 ```
 
+**`POSTGRES_PASSWORD` naudokite TIK raidėmis ir skaičiais** (pvz.
+sugeneruokite su `openssl rand -hex 16`). Jis patenka į `DATABASE_URL` kaip
+tekstas be URL-encode'inimo — simboliai `@ : / # %` sulaužys adresą ir
+Prisma mes `P1013: invalid port number`, net jei pats slaptažodis teisingas.
+
 ```bash
 # 4. Paleidimas (tas pats skriptas kaip atnaujinimui)
 ./scripts/update.sh
@@ -172,9 +177,20 @@ Pirmą kartą `db` konteineriui užtrunka kelias sekundes pasiruošti
 ./scripts/update.sh                 # atnaujinti į naujausią šaką
 docker compose logs -f app          # žiūrėti žurnalą gyvai
 docker compose ps                   # ar konteineriai veikia
-docker compose restart app          # perkrauti be perkūrimo
+docker compose restart app          # perkrauti be perkūrimo (TIK jei .env nesikeitė)
 docker system df                    # kiek vietos užima Docker
 ```
+
+**Svarbu: pakeitus `.env`, `restart` NEVEIKIA.** Konteineris jau sukurtas
+su senu environment'u — `restart` tik paleidžia iš naujo tą patį procesą,
+neperskaito `.env`. Po bet kokio `.env` pakeitimo reikia:
+
+```bash
+docker compose up -d
+```
+
+(perkurs tik tuos konteinerius, kurių konfigūracija pasikeitė; `db`, jei jo
+aplinka nepasikeitė, liks veikti netrikdomas).
 
 ## Jei kas nepavyko
 
@@ -187,6 +203,15 @@ docker system df                    # kiek vietos užima Docker
   arba `db` dar nepasiekiamas: `docker compose logs app`.
 - **„no space left on device"** – `docker system prune -af` ir
   `docker builder prune -af`; patikrinti `df -h /`.
+- **`Error: P1013: invalid port number in database URL`** – `POSTGRES_PASSWORD`
+  turi specialų simbolį (`@ : / # %`), kuris sulaužo `DATABASE_URL`. Pakeiskite
+  į grynai raidinį-skaitmeninį slaptažodį (`openssl rand -hex 16`) ir, jei `db`
+  tomas jau buvo inicializuotas su senu/blogu slaptažodžiu, paleiskite iš naujo
+  švariai: `docker compose down -v && docker compose up -d --build` (**`-v`
+  ištrina duomenų bazės turinį** — darykite tik kol dar nėra realių duomenų).
+- **Naršyklėje „ERR_CONNECTION_REFUSED" per Tailscale IP, bet `localhost`
+  LXC viduje irgi neatsako** – tai ne tinklo, o programos problema: `app`
+  konteineris kriskta (`Restarting`). Žr. `docker compose logs app`.
 - **Grįžti prie ankstesnės versijos** – `git log --oneline` (rasti commit'ą),
   `git checkout <commit>`, `docker compose up -d --build`. Pastaba: DB
   migracijos atgal neatšaukiamos, todėl grįžti saugu tik tol, kol nauja
