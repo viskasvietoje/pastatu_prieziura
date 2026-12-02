@@ -1,0 +1,155 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// A paying customer of the SaaS. All data below is scoped to one Organization.
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+
+  users     User[]
+  roles     Role[]
+  buildings Building[]
+}
+
+/// A permission set. Organizations get a default set of roles on creation
+/// (Administratorius / Pastato valdytojas / Atsakingas asmuo / Skaitytojas)
+/// and can rename or re-toggle permissions on the non-system ones.
+model Role {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  isSystem       Boolean      @default(false) // the built-in "Administratorius" role: always all permissions, cannot be edited or deleted
+  createdAt      DateTime     @default(now())
+
+  // Permission flags — mirrors the "Rolės ir teisės" matrix.
+  canViewData        Boolean @default(true)
+  canFillReadings    Boolean @default(false)
+  canApproveReadings Boolean @default(false)
+  canManageUnits     Boolean @default(false)
+  canAssignUsers     Boolean @default(false)
+  canManageRoles     Boolean @default(false)
+  canExportData      Boolean @default(false)
+
+  users User[]
+
+  @@unique([organizationId, name])
+}
+
+model User {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  roleId         String
+  role           Role         @relation(fields: [roleId], references: [id])
+
+  name         String
+  email        String     @unique
+  passwordHash String
+  status       UserStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now())
+
+  buildingAccess    BuildingAccess[]
+  submittedReadings MeterReading[]   @relation("SubmittedBy")
+  responsibleFor    Unit[]           @relation("ResponsiblePerson")
+}
+
+enum UserStatus {
+  ACTIVE
+  INVITED
+  DISABLED
+}
+
+model Building {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  name      String
+  address   String
+  city      String
+  createdAt DateTime @default(now())
+
+  units          Unit[]
+  buildingAccess BuildingAccess[]
+}
+
+/// Which users can see/act on which buildings. Users whose Role has
+/// canManageUnits/canAssignUsers etc. for the whole org still only touch
+/// the buildings listed here — scope is per-user, not per-role.
+model BuildingAccess {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  buildingId String
+  building   Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, buildingId])
+}
+
+model Unit {
+  id         String   @id @default(cuid())
+  buildingId String
+  building   Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+
+  number String // "14", "1A" ...
+  floor  Int
+  area   Float
+  type   UnitType @default(RESIDENTIAL)
+
+  responsiblePersonId String?
+  responsiblePerson   User?   @relation("ResponsiblePerson", fields: [responsiblePersonId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  readings MeterReading[]
+
+  @@unique([buildingId, number])
+}
+
+enum UnitType {
+  RESIDENTIAL // gyvenamoji
+  COMMERCIAL // komercinė
+}
+
+/// One row per unit per calendar month. Cumulative meter values, as read
+/// off the physical meter, matching how responsible persons actually report them.
+model MeterReading {
+  id     String @id @default(cuid())
+  unitId String
+  unit   Unit   @relation(fields: [unitId], references: [id], onDelete: Cascade)
+
+  year  Int
+  month Int // 1-12
+
+  coldWater   Float?
+  hotWater    Float?
+  heating     Float?
+  electricity Float?
+
+  status MeterReadingStatus @default(DRAFT)
+
+  submittedById String?
+  submittedBy   User?     @relation("SubmittedBy", fields: [submittedById], references: [id])
+  submittedAt   DateTime?
+
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+
+  @@unique([unitId, year, month])
+}
+
+enum MeterReadingStatus {
+  DRAFT // Nepilna / neužpildyta
+  SUBMITTED // Pateikta
+  APPROVED // Patvirtinta (tvirtinti mėnesio rodmenis)
+}

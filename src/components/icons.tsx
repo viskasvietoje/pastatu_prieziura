@@ -1,0 +1,39 @@
+type IconProps = { className?: string };
+
+const base = (path: string) => function Icon({ className }: IconProps) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.7}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <g dangerouslySetInnerHTML={{ __html: path }} />
+    </svg>
+  );
+};
+
+export const OverviewIcon = base(
+  '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>'
+);
+export const ObjectsIcon = base(
+  '<path d="M3 21V8l9-5v18M12 9h9v12H3M6 10v2m3-4v2m-3 5v2m3-4v2m6-3h3m-3 4h3"/>'
+);
+export const RoomsIcon = base('<path d="M3 10l9-7 9 7v11H3zM9 21v-8h6v8"/>');
+export const ReadingsIcon = base(
+  '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8v4H8zM8 15h3m2 0h3m-8 3h8"/>'
+);
+export const UsersIcon = base(
+  '<circle cx="9" cy="7" r="3"/><path d="M2 21v-3a7 7 0 0 1 14 0v3M17 4a3 3 0 0 1 0 6m1 4a5 5 0 0 1 4 5v2"/>'
+);
+export const RightsIcon = base(
+  '<path d="M12 3l8 3v6c0 5-4 8-8 10-4-2-8-5-8-10V6zM8 12l3 3 5-6"/>'
+);
+export const PlusIcon = base('<path d="M12 5v14M5 12h14"/>');
+export const CloseIcon = base('<path d="M6 6l12 12M18 6 6 18"/>');
+export const EditIcon = base('<path d="M16.5 3.5 20 7l-11 11H5v-4L16.5 3.5Z"/>');
+export const TrashIcon = base('<path d="M5 7h14M9 7V5h6v2M7 7l1 13h8l1-13"/>');
