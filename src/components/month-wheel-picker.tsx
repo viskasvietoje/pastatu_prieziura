@@ -7,6 +7,12 @@ const ITEM_H = 40;
 const VISIBLE = 5; // odd: the middle row is the selection
 const PAD = ((VISIBLE - 1) / 2) * ITEM_H;
 
+/**
+ * Choosing a period reloads the page (and this picker with it). This carries
+ * "the wheels were open" over to the new instance so they stay on screen.
+ */
+let reopenAfterNavigation = false;
+
 type WheelItem = { value: number; label: string; muted?: boolean };
 
 /** One scroll-snapping column, drawn like the iPhone date wheel. */
@@ -105,8 +111,9 @@ function Wheel({
 }
 
 /**
- * Month + year chooser: a button that opens two wheels. Arrows either side
- * step one month back or forward without opening it.
+ * Month + year chooser: a button that opens two wheels; the page switches as
+ * soon as a wheel comes to rest. Arrows either side step one month back or
+ * forward without opening it.
  */
 export function MonthWheelPicker({
   year,
@@ -121,9 +128,22 @@ export function MonthWheelPicker({
   isLocked: (year: number, month: number) => boolean;
   onChange: (year: number, month: number) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => reopenAfterNavigation);
   const [draft, setDraft] = useState({ year, month });
+  const draftRef = useRef(draft);
   const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    reopenAfterNavigation = false;
+  }, []);
+
+  function pick(next: { year: number; month: number }) {
+    draftRef.current = next;
+    setDraft(next);
+    if (next.year === year && next.month === month) return;
+    reopenAfterNavigation = true;
+    onChange(next.year, next.month);
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -169,6 +189,7 @@ export function MonthWheelPicker({
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => {
+          draftRef.current = { year, month };
           setDraft({ year, month });
           setOpen((o) => !o);
         }}
@@ -196,29 +217,14 @@ export function MonthWheelPicker({
               label="Metai"
               items={years.map((y) => ({ value: y, label: String(y) }))}
               value={draft.year}
-              onChange={(y) => setDraft((d) => ({ ...d, year: y }))}
+              onChange={(y) => pick({ ...draftRef.current, year: y })}
             />
             <Wheel
               label="Mėnuo"
               items={MONTHS_LT.map((m, i) => ({ value: i + 1, label: m, muted: isLocked(draft.year, i + 1) }))}
               value={draft.month}
-              onChange={(m) => setDraft((d) => ({ ...d, month: m }))}
+              onChange={(m) => pick({ ...draftRef.current, month: m })}
             />
-          </div>
-          <div className="month-popover-foot">
-            <button type="button" className="btn" onClick={() => setOpen(false)}>
-              Atšaukti
-            </button>
-            <button
-              type="button"
-              className="btn primary"
-              onClick={() => {
-                setOpen(false);
-                if (draft.year !== year || draft.month !== month) onChange(draft.year, draft.month);
-              }}
-            >
-              Rodyti
-            </button>
           </div>
         </div>
       )}

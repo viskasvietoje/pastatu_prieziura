@@ -5,14 +5,15 @@ type Value = string | number | null | undefined;
 const isFilled = (v: Value) => v !== null && v !== undefined && String(v).trim() !== "";
 
 /**
- * A month is complete when every required reading is in. Electricity is
- * required only for units where we still track it.
+ * A month is complete when cold and hot water (and electricity, for units
+ * where we track it) are in. Heating is optional: when it is left empty the
+ * meter is taken to be unchanged since the last known reading (e.g. summer).
  */
 export function readingState(
   r: { coldWater: Value; hotWater: Value; heating: Value; electricity: Value },
   trackElectricity: boolean
 ): ReadingState {
-  const required = [r.coldWater, r.hotWater, r.heating, ...(trackElectricity ? [r.electricity] : [])];
+  const required = [r.coldWater, r.hotWater, ...(trackElectricity ? [r.electricity] : [])];
   if (required.every(isFilled)) return "ok";
   if ([r.coldWater, r.hotWater, r.heating, r.electricity].some(isFilled)) return "pending";
   return "empty";

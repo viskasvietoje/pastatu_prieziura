@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { saveReadingsAction } from "@/lib/actions/reading-actions";
 import { MONTHS_LT, readingState, type ReadingState } from "@/lib/readings";
 import { MonthWheelPicker } from "@/components/month-wheel-picker";
+import { SortIcon, SortUpIcon, SortDownIcon } from "@/components/icons";
 
 type FieldKey = "coldWater" | "hotWater" | "heating" | "electricity";
 type MeterKey = "coldWater" | "hotWater" | "heating";
@@ -49,6 +50,7 @@ const rowState = (row: UnitRow): ReadingState =>
 
 /** null = fine; otherwise why the value can't be saved as-is. */
 function fieldProblem(row: UnitRow, key: FieldKey): { message: string; hard: boolean } | null {
+  if (row.prefilled[key]) return null;
   const raw = row[key].trim();
   if (raw === "") return null;
   const n = Number(raw);
@@ -69,6 +71,13 @@ const STATE_LABEL: Record<ReadingState, string> = {
 };
 const STATE_CLASS: Record<ReadingState, string> = { ok: "ok", pending: "pending", empty: "empty" };
 
+type SortKey = "projectNumber" | "state";
+const STATE_ORDER: Record<ReadingState, number> = { ok: 0, pending: 1, empty: 2 };
+const unitLabel = (u: UnitRow) => u.projectNumber ?? u.number;
+/** "A1-02" → "A": the building section (korpusas) is the project number's first letter. */
+const sectionOf = (u: UnitRow) => /^[A-Za-zĄČĘĖĮŠŲŪŽąčęėįšųūž]/.exec(u.projectNumber?.trim() ?? "")?.[0].toUpperCase() ?? null;
+const naturalCompare = (a: string, b: string) => a.localeCompare(b, "lt", { numeric: true, sensitivity: "base" });
+
 type SaveStatus = { state: "saving" | "saved" | "error"; message?: string };
 
 export function ReadingsGrid({
@@ -76,6 +85,7 @@ export function ReadingsGrid({
   year,
   month,
   statusFilter,
+  sectionFilter,
   initialUnits,
   canFill,
   locked,
@@ -87,6 +97,8 @@ export function ReadingsGrid({
   year: number;
   month: number;
   statusFilter: string;
+  /** Korpusas letter, or "all". */
+  sectionFilter: string;
   initialUnits: UnitRow[];
   /** The user's role may fill readings at all. */
   canFill: boolean;
@@ -126,11 +138,12 @@ export function ReadingsGrid({
       }
       setSaveStatus((s) => ({ ...s, [unitId]: { state: "saving" } }));
       const result = await saveReadingsAction(buildingId, year, month, unlockedRef.current, [
+        // Grey suggestions aren't readings: left empty they mean "unchanged".
         {
           unitId,
-          coldWater: row.coldWater,
-          hotWater: row.hotWater,
-          heating: row.heating,
+          coldWater: row.prefilled.coldWater ? "" : row.coldWater,
+          hotWater: row.prefilled.hotWater ? "" : row.hotWater,
+          heating: row.prefilled.heating ? "" : row.heating,
           electricity: row.electricity,
         },
       ]);
@@ -138,7 +151,6 @@ export function ReadingsGrid({
         setSaveStatus((s) => ({ ...s, [unitId]: { state: "error", message: result.error } }));
         return;
       }
-      setUnits((prev) => prev.map((u) => (u.id === unitId ? { ...u, prefilled: {} } : u)));
       setSaveStatus((s) => ({ ...s, [unitId]: { state: "saved" } }));
     };
     // One save at a time per row, in order, so a slow request can't overwrite a newer one.
@@ -185,13 +197,58 @@ export function ReadingsGrid({
   }
 
   function navigate(params: Record<string, string>) {
-    const sp = new URLSearchParams({ year: String(year), month: String(month), status: statusFilter, ...params });
+    const sp = new URLSearchParams({
+      year: String(year),
+      month: String(month),
+      status: statusFilter,
+      korpusas: sectionFilter,
+      ...params,
+    });
     router.push(`/app/objects/${buildingId}/readings?${sp.toString()}`);
   }
 
-  const filtered = useMemo(
-    () => units.filter((u) => statusFilter === "all" || rowState(u) === statusFilter),
-    [units, statusFilter]
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "projectNumber", dir: 1 });
+  // Status is sorted by a snapshot taken when the header is clicked, so a row
+  // doesn't jump away while someone is typing into it.
+  const [stateSnapshot, setStateSnapshot] = useState<Record<string, ReadingState>>({});
+
+  function toggleSort(key: SortKey) {
+    if (key === "state") setStateSnapshot(Object.fromEntries(units.map((u) => [u.id, rowState(u)])));
+    setSort((s) => (s.key === key ? { key, dir: s.dir === 1 ? -1 : 1 } : { key, dir: 1 }));
+  }
+
+  const filtered = useMemo(() => {
+    const rows = units.filter(
+      (u) =>
+        (statusFilter === "all" || rowState(u) === statusFilter) &&
+        (sectionFilter === "all" || sectionOf(u) === sectionFilter)
+    );
+    return rows.sort((a, b) => {
+      if (sort.key === "state") {
+        const sa = STATE_ORDER[stateSnapshot[a.id] ?? rowState(a)];
+        const sb = STATE_ORDER[stateSnapshot[b.id] ?? rowState(b)];
+        if (sa !== sb) return (sa - sb) * sort.dir;
+        return naturalCompare(unitLabel(a), unitLabel(b));
+      }
+      return naturalCompare(unitLabel(a), unitLabel(b)) * sort.dir;
+    });
+  }, [units, statusFilter, sectionFilter, sort, stateSnapshot]);
+
+  const sections = useMemo(
+    () => [...new Set(units.map(sectionOf).filter((x): x is string => x !== null))].sort(naturalCompare),
+    [units]
+  );
+
+  const sortHeader = (key: SortKey, label: string) => (
+    <button
+      type="button"
+      className={`sort-btn ${sort.key === key ? "active" : ""}`}
+      onClick={() => toggleSort(key)}
+      aria-label={`Rikiuoti pagal: ${label}`}
+    >
+      {label}
+      {sort.key === key ? sort.dir === 1 ? <SortUpIcon /> : <SortDownIcon /> : <SortIcon />}
+    </button>
   );
 
   const counts = { ok: 0, pending: 0, empty: 0 } as Record<ReadingState, number>;
@@ -210,7 +267,7 @@ export function ReadingsGrid({
         ? "Užrakintas mėnuo atrakintas redagavimui. Pakeitimai išsaugomi automatiškai ir pažymimi žurnale."
         : "Mėnuo užrakintas. Norėdami taisyti, įjunkite „Leisti redaguoti“."
       : "Mėnuo užrakintas: rodmenų keisti nebegalima."
-    : "Pakeitimai išsaugomi automatiškai. Pilki skaičiai — praeito mėnesio parodymai.";
+    : "Pakeitimai išsaugomi automatiškai. Pilki skaičiai — paskutiniai žinomi parodymai: neįvedus laikoma, kad rodmuo nepasikeitė.";
 
   const isLocked = (y: number, m: number) => y * 12 + m < reporting.year * 12 + reporting.month;
 
@@ -284,6 +341,19 @@ export function ReadingsGrid({
             onChange={(y, m) => navigate({ year: String(y), month: String(m) })}
           />
         </div>
+        {sections.length > 0 && (
+          <div className="field">
+            <label htmlFor="korpusas">Korpusas</label>
+            <select id="korpusas" value={sectionFilter} onChange={(e) => navigate({ korpusas: e.target.value })}>
+              <option value="all">Visi korpusai</option>
+              {sections.map((k) => (
+                <option key={k} value={k}>
+                  {k} korpusas
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div className="field">
           <label htmlFor="status">Būsena</label>
           <select id="status" value={statusFilter} onChange={(e) => navigate({ status: e.target.value })}>
@@ -299,7 +369,9 @@ export function ReadingsGrid({
         <table>
           <thead>
             <tr>
-              <th>Patalpa</th>
+              <th aria-sort={sort.key === "projectNumber" ? (sort.dir === 1 ? "ascending" : "descending") : undefined}>
+                {sortHeader("projectNumber", "Projektinis nr.")}
+              </th>
               {FIELDS.map((f) => (
                 <th key={f.key}>
                   <span style={{ color: f.color }}>●</span> {f.label}
@@ -307,7 +379,9 @@ export function ReadingsGrid({
                   <span className="muted">{f.unit}</span>
                 </th>
               ))}
-              <th>Būsena</th>
+              <th aria-sort={sort.key === "state" ? (sort.dir === 1 ? "ascending" : "descending") : undefined}>
+                {sortHeader("state", "Būsena")}
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -324,7 +398,7 @@ export function ReadingsGrid({
                 return (
                   <tr key={u.id}>
                     <td>
-                      <strong>{u.projectNumber ?? u.number}</strong>
+                      <strong>{unitLabel(u)}</strong>
                       <div className="muted">{u.area.toFixed(1)} m²</div>
                     </td>
                     {FIELDS.map((f) => {
@@ -350,7 +424,20 @@ export function ReadingsGrid({
                                   : undefined
                             }
                             disabled={!canEdit || untracked}
-                            onChange={(e) => setField(u.id, f.key, e.target.value)}
+                            onFocus={(e) => {
+                              if (prefilled) e.currentTarget.select();
+                            }}
+                            onMouseUp={(e) => {
+                              // Keep the select-all from focus so typing replaces the suggestion.
+                              if (prefilled) e.preventDefault();
+                            }}
+                            onChange={(e) => {
+                              // Spinner arrows, arrow keys and the wheel step a number input
+                              // without typing (no inputType). On a grey suggestion the first
+                              // such step accepts the suggestion itself instead of ±1.
+                              const typed = Boolean((e.nativeEvent as InputEvent).inputType);
+                              setField(u.id, f.key, prefilled && !typed ? u[f.key] : e.target.value);
+                            }}
                             onBlur={() => flush(u.id)}
                           />
                           {problem && <div className="field-error" role="alert">{problem.message}</div>}

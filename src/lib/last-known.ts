@@ -1,0 +1,41 @@
+import { prisma } from "@/lib/prisma";
+
+export const CUMULATIVE_FIELDS = ["coldWater", "hotWater", "heating"] as const;
+export type CumulativeField = (typeof CUMULATIVE_FIELDS)[number];
+export type LastKnown = Partial<Record<CumulativeField, number>>;
+
+/** How far back to look for a meter's last reading. */
+const LOOKBACK_MONTHS = 36;
+
+/**
+ * For each unit, the most recent reading of every cumulative meter before the
+ * given month. A month left empty means "unchanged", so this skips over gaps
+ * (no heating all summer) back to the last month that has a value.
+ */
+export async function lastKnownValues(unitIds: string[], year: number, month: number) {
+  const result = new Map<string, LastKnown>();
+  if (unitIds.length === 0) return result;
+
+  const fromKey = year * 12 + (month - 1) - LOOKBACK_MONTHS;
+  const fromYear = Math.floor(fromKey / 12);
+  const readings = await prisma.meterReading.findMany({
+    where: {
+      unitId: { in: unitIds },
+      year: { gte: fromYear, lte: year },
+      NOT: { year, month: { gte: month } },
+    },
+    select: { unitId: true, year: true, month: true, coldWater: true, hotWater: true, heating: true },
+    orderBy: [{ year: "desc" }, { month: "desc" }],
+  });
+
+  for (const r of readings) {
+    if (r.year * 12 + (r.month - 1) < fromKey) continue;
+    const known = result.get(r.unitId) ?? {};
+    for (const f of CUMULATIVE_FIELDS) {
+      const v = r[f];
+      if (known[f] === undefined && v !== null) known[f] = v;
+    }
+    result.set(r.unitId, known);
+  }
+  return result;
+}

@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireUser, canAccessBuilding } from "@/lib/current-user";
 import { MONTHS_LT, readingState } from "@/lib/readings";
-import { isLockedMonth, previousYearMonth } from "@/lib/scope";
+import { isLockedMonth } from "@/lib/scope";
+import { lastKnownValues } from "@/lib/last-known";
 import { describeChanges, logAction } from "@/lib/audit";
 
 export type ReadingRowInput = {
@@ -56,7 +57,6 @@ export async function saveReadingsAction(
   if (!building) return { error: "Objektas nerastas." };
 
   const unitIds = rows.map((r) => r.unitId);
-  const prev = previousYearMonth(year, month);
   const units = await prisma.unit.findMany({
     where: { buildingId, id: { in: unitIds } },
     select: {
@@ -64,20 +64,23 @@ export async function saveReadingsAction(
       number: true,
       projectNumber: true,
       trackElectricity: true,
-      readings: {
-        where: { OR: [{ year, month }, { year: prev.year, month: prev.month }] },
-      },
+      readings: { where: { year, month } },
     },
   });
   const unitById = new Map(units.map((u) => [u.id, u]));
+  const known = await lastKnownValues(
+    units.map((u) => u.id),
+    year,
+    month
+  );
   const period = `${year}-${String(month).padStart(2, "0")}`;
 
   let saved = 0;
   for (const row of rows) {
     const unit = unitById.get(row.unitId);
     if (!unit) continue;
-    const existing = unit.readings.find((r) => r.year === year && r.month === month);
-    const previous = unit.readings.find((r) => r.year === prev.year && r.month === prev.month);
+    const existing = unit.readings[0];
+    const previous = known.get(unit.id) ?? {};
 
     const values = {} as Record<(typeof FIELDS)[number]["key"], number | null>;
     for (const f of FIELDS) {
@@ -88,8 +91,8 @@ export async function saveReadingsAction(
       }
       const n = Number(raw);
       if (!Number.isFinite(n) || n < 0) return { error: `${f.label}: įveskite neneigiamą skaičių.` };
-      const prevValue = previous?.[f.key];
-      if (f.cumulative && !isAdmin && prevValue !== null && prevValue !== undefined && n < prevValue) {
+      const prevValue = f.cumulative ? previous[f.key] : undefined;
+      if (!isAdmin && prevValue !== undefined && n < prevValue) {
         return { error: `${f.label}: praėjusio mėnesio rodiklio parodymas buvo ${prevValue}.` };
       }
       values[f.key] = n;
