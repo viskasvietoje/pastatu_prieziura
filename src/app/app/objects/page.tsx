@@ -18,10 +18,7 @@ export default async function ObjectsPage() {
 
   return (
     <>
-      <h1>Objektai</h1>
-      <div className="muted">Visi administruojami pastatai vienoje vietoje</div>
-
-      <div className="panel spaced">
+      <div className="panel">
         <div className="panel-title">
           <h3>Objektų sąrašas</h3>
           <span className="muted">{buildings.length} objektai</span>
