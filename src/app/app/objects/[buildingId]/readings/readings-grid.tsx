@@ -16,6 +16,8 @@ export type UnitRow = {
   hotWater: string;
   heating: string;
   electricity: string;
+  /** Fields showing last month's reading because nothing is saved for this month yet. */
+  prefilled: Partial<Record<FieldKey, boolean>>;
 };
 
 type FieldKey = "coldWater" | "hotWater" | "heating" | "electricity";
@@ -27,7 +29,17 @@ const FIELDS: Array<{ key: FieldKey; label: string; unit: string; color: string 
   { key: "electricity", label: "Elektra", unit: "kWh", color: "#8075ce" },
 ];
 
-const rowState = (row: UnitRow): ReadingState => readingState(row, row.trackElectricity);
+// Prefilled (last month's) values don't count until someone confirms or changes them.
+const rowState = (row: UnitRow): ReadingState =>
+  readingState(
+    {
+      coldWater: row.prefilled.coldWater ? "" : row.coldWater,
+      hotWater: row.prefilled.hotWater ? "" : row.hotWater,
+      heating: row.prefilled.heating ? "" : row.heating,
+      electricity: row.electricity,
+    },
+    row.trackElectricity
+  );
 
 const STATE_LABEL: Record<ReadingState, string> = {
   ok: "Užpildyta",
@@ -43,6 +55,7 @@ export function ReadingsGrid({
   statusFilter,
   initialUnits,
   canEdit,
+  locked,
 }: {
   buildingId: string;
   year: number;
@@ -50,20 +63,26 @@ export function ReadingsGrid({
   statusFilter: string;
   initialUnits: UnitRow[];
   canEdit: boolean;
+  locked: boolean;
 }) {
   const router = useRouter();
   const [units, setUnits] = useState(initialUnits);
-  const [dirty, setDirty] = useState(false);
+  const [touched, setTouched] = useState<Set<string>>(new Set());
+  const dirty = touched.size > 0;
   const [notice, setNotice] = useState<{ text: string; kind?: "error" | "success" }>({
-    text: `Rodoma ${initialUnits.length} patalpų`,
+    text: locked
+      ? "Mėnuo užrakintas: rodmenų keisti nebegalima."
+      : `Rodoma ${initialUnits.length} patalpų. Pilki skaičiai — praeito mėnesio parodymai.`,
   });
   const [pending, setPending] = useState(false);
 
   function setField(unitId: string, field: FieldKey, value: string) {
     setUnits((prev) =>
-      prev.map((u) => (u.id === unitId ? { ...u, [field]: value } : u))
+      prev.map((u) =>
+        u.id === unitId ? { ...u, [field]: value, prefilled: { ...u.prefilled, [field]: false } } : u
+      )
     );
-    setDirty(true);
+    setTouched((prev) => new Set(prev).add(unitId));
     setNotice({ text: "Yra neišsaugotų pakeitimų" });
   }
 
@@ -82,7 +101,9 @@ export function ReadingsGrid({
 
   async function handleSave() {
     setPending(true);
-    const rows: ReadingRowInput[] = units.map((u) => ({
+    // Only rows someone worked on: a touched row is saved whole, so its
+    // untouched prefilled fields are confirmed as-is (no consumption).
+    const rows: ReadingRowInput[] = units.filter((u) => touched.has(u.id)).map((u) => ({
       unitId: u.id,
       coldWater: u.coldWater,
       hotWater: u.hotWater,
@@ -109,7 +130,8 @@ export function ReadingsGrid({
       setNotice({ text: result.error, kind: "error" });
       return;
     }
-    setDirty(false);
+    setUnits((prev) => prev.map((u) => (touched.has(u.id) ? { ...u, prefilled: {} } : u)));
+    setTouched(new Set());
     setNotice({ text: "✓ Rodmenys išsaugoti", kind: "success" });
   }
 
@@ -119,6 +141,7 @@ export function ReadingsGrid({
         <h3>Mėnesio rodmenys</h3>
         <span className="muted">
           {year} m. · {MONTHS_LT[month - 1]}
+          {locked && <span className="pill empty" style={{ marginLeft: 8 }}>Užrakinta</span>}
         </span>
       </div>
 
@@ -199,17 +222,24 @@ export function ReadingsGrid({
                     </td>
                     {FIELDS.map((f) => {
                       const untracked = f.key === "electricity" && !u.trackElectricity;
+                      const prefilled = Boolean(u.prefilled[f.key]);
                       return (
                         <td key={f.key}>
                           <input
                             aria-label={`Butas ${u.number}, ${f.label}`}
-                            className="reading"
+                            className={`reading${prefilled ? " prefilled" : ""}`}
                             type="number"
                             min={0}
                             step="any"
                             value={u[f.key]}
                             placeholder={untracked ? "nesekama" : "–"}
-                            title={untracked ? "Elektra šiam butui nesekama" : undefined}
+                            title={
+                              untracked
+                                ? "Elektra šiam butui nesekama"
+                                : prefilled
+                                  ? "Praeito mėnesio parodymas — pakoreguokite"
+                                  : undefined
+                            }
                             disabled={!canEdit || untracked}
                             onChange={(e) => setField(u.id, f.key, e.target.value)}
                           />

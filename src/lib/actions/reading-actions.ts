@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireUser, canAccessBuilding } from "@/lib/current-user";
 import { readingState } from "@/lib/readings";
+import { isLockedMonth } from "@/lib/scope";
 
 export type ReadingRowInput = {
   unitId: string;
@@ -36,6 +37,9 @@ export async function saveReadingsAction(
   }
   if (month < 1 || month > 12 || year < 2000 || year > 2100) {
     return { error: "Neteisingi metai arba mėnuo." };
+  }
+  if (isLockedMonth(year, month)) {
+    return { error: "Šis mėnuo užrakintas: rodmenų keisti nebegalima." };
   }
 
   const units = await prisma.unit.findMany({

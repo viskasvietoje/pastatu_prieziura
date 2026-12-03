@@ -1,7 +1,7 @@
 import { requireUser } from "@/lib/current-user";
 import { requireBuilding } from "@/lib/building-guard";
 import { prisma } from "@/lib/prisma";
-import { currentYearMonth } from "@/lib/scope";
+import { isLockedMonth, previousYearMonth, reportingYearMonth } from "@/lib/scope";
 import { BuildingHeader } from "@/components/building-header";
 import { readingState } from "@/lib/readings";
 import { ReadingsGrid, type UnitRow } from "./readings-grid";
@@ -9,6 +9,9 @@ import { ReadingsGrid, type UnitRow } from "./readings-grid";
 function toFieldString(v: number | null | undefined) {
   return v === null || v === undefined ? "" : String(v);
 }
+
+/** Cumulative meters: an open month starts from last month's reading. */
+const PREFILL_FIELDS = ["coldWater", "hotWater", "heating"] as const;
 
 export default async function ReadingsPage({
   params,
@@ -22,20 +25,27 @@ export default async function ReadingsPage({
   const user = await requireUser();
   const building = await requireBuilding(user, buildingId);
 
-  const defaults = currentYearMonth();
+  const defaults = reportingYearMonth();
   const year = Number(sp.year) || defaults.year;
   const month = Number(sp.month) || defaults.month;
   const statusFilter = sp.status ?? "all";
+  const locked = isLockedMonth(year, month);
+  const prev = previousYearMonth(year, month);
 
   const units = await prisma.unit.findMany({
     where: { buildingId },
-    include: { readings: { where: { year, month } } },
+    include: {
+      readings: { where: { OR: [{ year, month }, { year: prev.year, month: prev.month }] } },
+    },
     orderBy: [{ floor: "asc" }, { number: "asc" }],
   });
 
+  let completed = 0;
   const unitRows: UnitRow[] = units.map((u) => {
-    const reading = u.readings[0];
-    return {
+    const reading = u.readings.find((r) => r.year === year && r.month === month);
+    const prevReading = u.readings.find((r) => r.year === prev.year && r.month === prev.month);
+
+    const row: UnitRow = {
       id: u.id,
       number: u.number,
       projectNumber: u.projectNumber,
@@ -46,10 +56,21 @@ export default async function ReadingsPage({
       hotWater: toFieldString(reading?.hotWater),
       heating: toFieldString(reading?.heating),
       electricity: toFieldString(reading?.electricity),
+      prefilled: {},
     };
+    if (readingState(row, u.trackElectricity) === "ok") completed++;
+
+    if (!locked && prevReading) {
+      for (const f of PREFILL_FIELDS) {
+        if (row[f] === "" && prevReading[f] !== null) {
+          row[f] = String(prevReading[f]);
+          row.prefilled[f] = true;
+        }
+      }
+    }
+    return row;
   });
 
-  const completed = unitRows.filter((u) => readingState(u, u.trackElectricity) === "ok").length;
   const pct = unitRows.length === 0 ? 0 : Math.round((completed / unitRows.length) * 100);
 
   return (
@@ -71,7 +92,7 @@ export default async function ReadingsPage({
           <strong style={{ color: "#248256" }}>
             {completed} / {unitRows.length}
           </strong>
-          <div className="muted">Visi 4 rodmenys</div>
+          <div className="muted">Visi privalomi rodmenys</div>
         </div>
         <div className="metric">
           <div className="label">Užpildymo progresas</div>
@@ -89,7 +110,8 @@ export default async function ReadingsPage({
         month={month}
         statusFilter={statusFilter}
         initialUnits={unitRows}
-        canEdit={user.permissions.canFillReadings}
+        canEdit={user.permissions.canFillReadings && !locked}
+        locked={locked}
       />
     </>
   );

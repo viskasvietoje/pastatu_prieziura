@@ -35,7 +35,23 @@ export async function resolvePreferredBuildingId(user: CurrentUser): Promise<str
   return fallback?.id ?? null;
 }
 
-export function currentYearMonth() {
+/**
+ * The month whose readings are being filled in right now: readings are
+ * reported for the previous calendar month (usually by the 10th), so in
+ * December the reporting month is November.
+ */
+export function reportingYearMonth() {
   const now = new Date();
-  return { year: now.getFullYear(), month: now.getMonth() + 1 };
+  const month = now.getMonth(); // 0-based, i.e. already "previous month" as 1-based
+  return month === 0 ? { year: now.getFullYear() - 1, month: 12 } : { year: now.getFullYear(), month };
+}
+
+/** Months before the reporting month are closed and can no longer be changed. */
+export function isLockedMonth(year: number, month: number) {
+  const r = reportingYearMonth();
+  return year * 12 + month < r.year * 12 + r.month;
+}
+
+export function previousYearMonth(year: number, month: number) {
+  return month === 1 ? { year: year - 1, month: 12 } : { year, month: month - 1 };
 }

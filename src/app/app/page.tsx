@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/current-user";
 import { prisma } from "@/lib/prisma";
-import { buildingWhere, currentYearMonth } from "@/lib/scope";
+import { buildingWhere, reportingYearMonth } from "@/lib/scope";
 import { MONTHS_LT } from "@/lib/readings";
 import { ObjectsIcon } from "@/components/icons";
 
 export default async function OverviewPage() {
   const user = await requireUser();
-  const { year, month } = currentYearMonth();
+  const { year, month } = reportingYearMonth();
 
   const buildings = await prisma.building.findMany({
     where: buildingWhere(user),
