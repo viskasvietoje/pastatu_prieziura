@@ -3,6 +3,7 @@ import { requireBuilding } from "@/lib/building-guard";
 import { prisma } from "@/lib/prisma";
 import { isLockedMonth, previousYearMonth, reportingYearMonth } from "@/lib/scope";
 import { CUMULATIVE_FIELDS, lastKnownValues } from "@/lib/last-known";
+import { carryOverHeating } from "@/lib/close-month";
 import { BuildingHeader } from "@/components/building-header";
 import { ReadingsGrid, type UnitRow } from "./readings-grid";
 
@@ -30,6 +31,14 @@ export default async function ReadingsPage({
   const sectionFilter = sp.korpusas ?? "all";
   const locked = isLockedMonth(year, month);
   const prev = previousYearMonth(year, month);
+
+  // Close out heating for the month that most recently locked, and for the
+  // month being viewed if it is a locked one.
+  const justClosed = previousYearMonth(defaults.year, defaults.month);
+  await carryOverHeating(building, justClosed.year, justClosed.month);
+  if (locked && (year !== justClosed.year || month !== justClosed.month)) {
+    await carryOverHeating(building, year, month);
+  }
 
   const units = await prisma.unit.findMany({
     where: { buildingId },

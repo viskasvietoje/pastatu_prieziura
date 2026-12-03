@@ -15,7 +15,8 @@ export function readingState(
 ): ReadingState {
   const required = [r.coldWater, r.hotWater, ...(trackElectricity ? [r.electricity] : [])];
   if (required.every(isFilled)) return "ok";
-  if ([r.coldWater, r.hotWater, r.heating, r.electricity].some(isFilled)) return "pending";
+  // Heating alone doesn't make a month "started": it is optional.
+  if ([r.coldWater, r.hotWater, r.electricity].some(isFilled)) return "pending";
   return "empty";
 }
 
