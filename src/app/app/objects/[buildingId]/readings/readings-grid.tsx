@@ -378,7 +378,7 @@ export function ReadingsGrid({
       </div>
 
       <div className="scroll">
-        <table>
+        <table className="units-cards readings-cards">
           <thead>
             <tr>
               <th aria-sort={sort.key === "projectNumber" ? (sort.dir === 1 ? "ascending" : "descending") : undefined}>
@@ -407,8 +407,11 @@ export function ReadingsGrid({
               filtered.map((u) => {
                 const state = rowState(u);
                 const status = saveStatus[u.id];
+                // Red while a value is invalid or the last save failed.
+                const hasError =
+                  FIELDS.some((f) => fieldProblem(u, f.key) !== null) || status?.state === "error";
                 return (
-                  <tr key={u.id}>
+                  <tr key={u.id} className={hasError ? "row-error" : `row-${state}`}>
                     <td>
                       <button
                         type="button"
@@ -467,7 +470,9 @@ export function ReadingsGrid({
                       );
                     })}
                     <td>
-                      <span className={`pill ${STATE_CLASS[state]}`}>{STATE_LABEL[state]}</span>
+                      <span className={`pill reading-pill ${hasError ? "error" : STATE_CLASS[state]}`}>
+                        {hasError ? "Klaida" : STATE_LABEL[state]}
+                      </span>
                       {status && (
                         <div className={`save-status ${status.state}`}>
                           {status.state === "saving" ? "Saugoma…" : status.state === "saved" ? "✓ Išsaugota" : status.message}

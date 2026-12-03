@@ -275,3 +275,14 @@ input.reading.legacy{color:#9a6d0b;background:#fffaf0;border-style:dashed}
 .foot .eso-message.error{padding:0}
 .eso-unmatched{padding:12px 20px 18px;border-top:1px solid #edf0f5;font-size:13px}
 .eso-unmatched ul{margin:10px 0 0;padding-left:18px;line-height:1.7}
+/* Readings rows: same card look as units, coloured by fill state */
+.readings-cards tbody tr.row-empty{--row-accent:#c7cedb;--row-fill:#fcfcfd}
+.readings-cards tbody tr.row-pending{--row-accent:#e3b341;--row-fill:#fdf6e1}
+.readings-cards tbody tr.row-ok{--row-accent:#5fb487;--row-fill:#eef8f2}
+.readings-cards tbody tr.row-error{--row-accent:#e06c5f;--row-fill:#fdeeec}
+.readings-cards td{transition:background .15s,border-color .15s}
+.pill.reading-pill{background:transparent;border:1.3px solid}
+.pill.reading-pill.empty{color:#7a8599;border-color:#c7cedb}
+.pill.reading-pill.pending{color:#b07a00;border-color:#e3b341}
+.pill.reading-pill.ok{color:#267b50;border-color:#5fb487}
+.pill.reading-pill.error{color:#c0392b;border-color:#e06c5f}
