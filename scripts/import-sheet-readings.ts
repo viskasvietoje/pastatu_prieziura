@@ -1,9 +1,16 @@
 /**
- * Imports meter-reading history (ŠV / KV / VST) from a Google Sheet into one
- * building, matching units by Projektinis nr.
+ * Imports meter-reading history from Google Sheets into one building.
  *
- *   npm run import:readings -- --building "Monopolio Namai" \
- *     --sheet 1aajonVnUcbtJpMnDxY445RRdIIwfarZgNX_tvNaN_K8 --tabs AA,BB,CC [--dry-run]
+ *   Water + heating (ŠV / KV / VST), units matched by Projektinis nr.:
+ *     npm run import:readings -- --building "Monopolio Namai" \
+ *       --sheet 1aajonVnUcbtJpMnDxY445RRdIIwfarZgNX_tvNaN_K8 --tabs AA,BB,CC [--dry-run]
+ *
+ *   Electricity (monthly kWh), units matched by Skaitliuko nr.:
+ *     npm run import:readings -- --kind electricity --building "Monopolio Namai" \
+ *       --sheet 1uN7slL9H-XJgFn1QFRw0izzkwrPFCNO4_PXxiF4Jxbo --tabs AA-E,BB-E,CC-E [--dry-run]
+ *
+ * Each kind only writes its own columns, so the two imports don't overwrite
+ * each other. Months after the current one are never imported.
  *
  * Auth: a Google service account the sheet is shared with. Key file path from
  * GOOGLE_APPLICATION_CREDENTIALS (default /app/secrets/google-service-account.json).
@@ -11,7 +18,19 @@
 import { readFileSync } from "node:fs";
 import { GoogleAuth } from "google-auth-library";
 import { PrismaClient } from "@prisma/client";
-import { parseReadingsSheet } from "../src/lib/sheet-readings-parser";
+import {
+  normalizeMeterNumber,
+  parseElectricitySheet,
+  parseReadingsSheet,
+} from "../src/lib/sheet-readings-parser";
+
+type Row = {
+  matchKey: string;
+  sheetProjectNumber: string;
+  year: number;
+  month: number;
+  data: { coldWater?: number | null; hotWater?: number | null; heating?: number | null; electricity?: number };
+};
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -19,13 +38,17 @@ function arg(name: string): string | undefined {
 }
 
 async function main() {
+  const kind = arg("kind") ?? "water";
   const buildingName = arg("building");
   const sheetId = arg("sheet");
-  const tabs = (arg("tabs") ?? "AA,BB,CC").split(",").map((t) => t.trim()).filter(Boolean);
+  const defaultTabs = kind === "electricity" ? "AA-E,BB-E,CC-E" : "AA,BB,CC";
+  const tabs = (arg("tabs") ?? defaultTabs).split(",").map((t) => t.trim()).filter(Boolean);
   const dryRun = process.argv.includes("--dry-run");
 
-  if (!buildingName || !sheetId) {
-    console.error('Naudojimas: --building "<objekto pavadinimas>" --sheet <spreadsheetId> [--tabs AA,BB,CC] [--dry-run]');
+  if (!buildingName || !sheetId || (kind !== "water" && kind !== "electricity")) {
+    console.error(
+      'Naudojimas: [--kind water|electricity] --building "<objekto pavadinimas>" --sheet <spreadsheetId> [--tabs ...] [--dry-run]'
+    );
     process.exit(1);
   }
 
@@ -34,10 +57,10 @@ async function main() {
     credentials: JSON.parse(readFileSync(keyFile, "utf8")),
     scopes: ["https://www.googleapis.com/auth/spreadsheets.readonly"],
   });
+  const client = await auth.getClient();
 
   const now = new Date();
   const currentKey = now.getFullYear() * 12 + now.getMonth() + 1;
-  const client = await auth.getClient();
 
   const prisma = new PrismaClient();
   try {
@@ -49,51 +72,81 @@ async function main() {
     const building = buildings[0];
 
     const units = await prisma.unit.findMany({
-      where: { buildingId: building.id, projectNumber: { not: null } },
-      select: { id: true, projectNumber: true },
+      where: { buildingId: building.id },
+      select: { id: true, projectNumber: true, meterNumber: true },
     });
-    const unitByProject = new Map(units.map((u) => [u.projectNumber!.toUpperCase(), u.id]));
+    const unitByKey = new Map<string, { id: string; projectNumber: string | null }>();
+    for (const u of units) {
+      const key = kind === "electricity" ? u.meterNumber && normalizeMeterNumber(u.meterNumber) : u.projectNumber?.toUpperCase();
+      if (key) unitByKey.set(key, { id: u.id, projectNumber: u.projectNumber });
+    }
 
     let written = 0;
     let skippedFuture = 0;
     let minKey = Infinity;
     let maxKey = -Infinity;
     const unknown = new Set<string>();
+    const projectMismatch = new Set<string>();
 
     for (const tab of tabs) {
       const res = await client.request<{ values?: string[][] }>({
         url: `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values/${encodeURIComponent(tab)}?valueRenderOption=FORMATTED_VALUE`,
       });
-      const { readings, periods } = parseReadingsSheet(res.data.values ?? []);
-      console.log(`Lapas ${tab}: ${periods.length} periodai (${periods.join(", ")}), ${readings.length} rodmenų įrašai`);
+      const values = res.data.values ?? [];
 
-      for (const r of readings) {
+      let rows: Row[];
+      let periods: string[];
+      if (kind === "electricity") {
+        const parsed = parseElectricitySheet(values);
+        periods = parsed.periods;
+        rows = parsed.readings.map((r) => ({
+          matchKey: r.meterNumber,
+          sheetProjectNumber: r.projectNumber,
+          year: r.year,
+          month: r.month,
+          data: { electricity: r.electricity },
+        }));
+      } else {
+        const parsed = parseReadingsSheet(values);
+        periods = parsed.periods;
+        rows = parsed.readings.map((r) => ({
+          matchKey: r.projectNumber.toUpperCase(),
+          sheetProjectNumber: r.projectNumber,
+          year: r.year,
+          month: r.month,
+          data: { coldWater: r.coldWater, hotWater: r.hotWater, heating: r.heating },
+        }));
+      }
+      console.log(`Lapas ${tab}: ${periods.length} periodai (${periods[0] ?? "—"} … ${periods.at(-1) ?? "—"}), ${rows.length} įrašai`);
+
+      for (const r of rows) {
         const key = r.year * 12 + r.month;
         if (key > currentKey) {
           skippedFuture++;
           continue;
         }
-        minKey = Math.min(minKey, key);
-        maxKey = Math.max(maxKey, key);
-        const unitId = unitByProject.get(r.projectNumber.toUpperCase());
-        if (!unitId) {
-          unknown.add(r.projectNumber);
+        const unit = unitByKey.get(r.matchKey);
+        if (!unit) {
+          unknown.add(kind === "electricity" ? `${r.matchKey} (${r.sheetProjectNumber})` : r.matchKey);
           continue;
         }
+        if (
+          kind === "electricity" &&
+          unit.projectNumber &&
+          unit.projectNumber.toUpperCase() !== r.sheetProjectNumber.toUpperCase()
+        ) {
+          projectMismatch.add(`${r.matchKey}: lentelėje ${r.sheetProjectNumber}, sistemoje ${unit.projectNumber}`);
+        }
+        minKey = Math.min(minKey, key);
+        maxKey = Math.max(maxKey, key);
         if (dryRun) {
           written++;
           continue;
         }
-        const data = {
-          coldWater: r.coldWater,
-          hotWater: r.hotWater,
-          heating: r.heating,
-          status: "SUBMITTED" as const,
-          submittedAt: new Date(),
-        };
+        const data = { ...r.data, status: "SUBMITTED" as const, submittedAt: new Date() };
         await prisma.meterReading.upsert({
-          where: { unitId_year_month: { unitId, year: r.year, month: r.month } },
-          create: { unitId, year: r.year, month: r.month, ...data },
+          where: { unitId_year_month: { unitId: unit.id, year: r.year, month: r.month } },
+          create: { unitId: unit.id, year: r.year, month: r.month, ...data },
           update: data,
         });
         written++;
@@ -105,7 +158,12 @@ async function main() {
     if (Number.isFinite(minKey)) console.log(`Laikotarpis: ${fmt(minKey)} – ${fmt(maxKey)}`);
     if (skippedFuture) console.log(`Praleista ateities mėnesių įrašų: ${skippedFuture}`);
     if (unknown.size) {
-      console.log(`Nerasti projektiniai nr. objekte „${building.name}" (${unknown.size}): ${[...unknown].sort().join(", ")}`);
+      const what = kind === "electricity" ? "skaitliukų nr." : "projektiniai nr.";
+      console.log(`Nerasti ${what} objekte „${building.name}" (${unknown.size}): ${[...unknown].sort().join(", ")}`);
+    }
+    if (projectMismatch.size) {
+      console.log(`Skaitliukas priskirtas kitam butui nei lentelėje (${projectMismatch.size}):`);
+      for (const m of [...projectMismatch].sort()) console.log(`  ${m}`);
     }
   } finally {
     await prisma.$disconnect();

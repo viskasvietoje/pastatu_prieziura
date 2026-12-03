@@ -243,3 +243,20 @@ Jei skaičiai teisingi, tą pačią komandą be `--dry-run`. Butai atpažįstami
 pagal Projektinį nr. Pakartotinis paleidimas perrašo tuos pačius mėnesius,
 nesudubliuoja. Pradinis rodmuo su diena (pvz. `25-02-15`) įrašomas kaip
 ankstesnio mėnesio (2025-01), kad vasario suvartojimas skaičiuotųsi teisingai.
+
+### Elektra
+
+Elektra imama iš atskiros lentelės (lapai `AA-E`, `BB-E`, `CC-E`), butai
+atpažįstami pagal **skaitliuko nr.**. Ten saugomas mėnesio suvartojimas (kWh),
+ne skaitliuko parodymas. Importas keičia tik elektros stulpelį, vandens ir
+šildymo neliečia:
+
+```bash
+docker compose exec app npm run import:readings -- --kind electricity \
+  --building "Monopolio Namai" \
+  --sheet 1uN7slL9H-XJgFn1QFRw0izzkwrPFCNO4_PXxiF4Jxbo \
+  --tabs AA-E,BB-E,CC-E --dry-run
+```
+
+Bandomasis paleidimas papildomai parodo skaitliukus, kurie sistemoje priskirti
+kitam butui nei lentelėje.

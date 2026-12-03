@@ -49,6 +49,63 @@ type Period = {
   cols: { cold?: number; hot?: number; heating?: number };
 };
 
+export type SheetElectricity = {
+  meterNumber: string;
+  projectNumber: string;
+  year: number;
+  month: number;
+  electricity: number;
+};
+
+export function normalizeMeterNumber(raw: string): string {
+  return raw.replace(/\s/g, "").replace(/\.0+$/, "");
+}
+
+/**
+ * Parses an electricity tab (AA-E / BB-E / CC-E layout):
+ *   row 1:  one "YY-MM" label per column
+ *   row 2:  totals (ignored)
+ *   rows:   index | (blank) | project nr. | meter nr. | one value per month
+ * Values are monthly kWh consumption, one cell per month.
+ */
+export function parseElectricitySheet(rows: string[][]): { readings: SheetElectricity[]; periods: string[] } {
+  const periodCols: { col: number; year: number; month: number; label: string }[] = [];
+  const labelRow = rows[0] ?? [];
+  for (let c = 0; c < labelRow.length; c++) {
+    const label = cell(rows, 0, c);
+    const m = label.match(/^(\d{2})-(\d{2})$/);
+    if (m) periodCols.push({ col: c, year: 2000 + Number(m[1]), month: Number(m[2]), label });
+  }
+
+  const readings: SheetElectricity[] = [];
+  for (let r = 1; r < rows.length; r++) {
+    let projectCol = -1;
+    for (let c = 0; c < 5; c++) {
+      if (PROJECT_RE.test(cell(rows, r, c))) {
+        projectCol = c;
+        break;
+      }
+    }
+    if (projectCol === -1) continue;
+    const meterNumber = normalizeMeterNumber(cell(rows, r, projectCol + 1));
+    if (!meterNumber) continue;
+
+    for (const p of periodCols) {
+      const value = toNumber(cell(rows, r, p.col));
+      if (value === null) continue;
+      readings.push({
+        meterNumber,
+        projectNumber: cell(rows, r, projectCol),
+        year: p.year,
+        month: p.month,
+        electricity: value,
+      });
+    }
+  }
+
+  return { readings, periods: periodCols.map((p) => p.label) };
+}
+
 export function parseReadingsSheet(rows: string[][]): { readings: SheetReading[]; periods: string[] } {
   const labelRow = rows[0] ?? [];
   const periods: Period[] = [];
