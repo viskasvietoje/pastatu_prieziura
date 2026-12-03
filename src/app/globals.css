@@ -129,7 +129,7 @@ input[type=checkbox]:disabled{cursor:not-allowed;opacity:.6}
 .building-header-icon{width:80px;height:80px;border-radius:14px;background:#eaf1ff;color:#3978f5;display:grid;place-items:center;flex-shrink:0}
 .building-header-icon svg{width:36px;height:36px}
 .building-header-eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:1.1px;color:#889bb5;font-weight:700}
-.building-header-name{font-family:var(--font-display),Georgia,serif;font-size:32px;font-weight:600;margin:2px 0 4px;letter-spacing:-.3px}
+.building-header-name{font-family:var(--font-display),system-ui,sans-serif;font-size:30px;font-weight:700;margin:2px 0 4px;letter-spacing:-.5px}
 .building-header-actions{display:flex;align-items:center;gap:10px;flex-shrink:0}
 
 .status-picker{display:flex;gap:8px;flex-wrap:wrap}

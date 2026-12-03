@@ -28,6 +28,8 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-pastatai}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-pastatu_prieziura}?schema=public
     ports:
       - "${APP_PORT:-3000}:3000"
+    volumes:
+      - ./secrets:/app/secrets:ro
 
 volumes:
   db_data:

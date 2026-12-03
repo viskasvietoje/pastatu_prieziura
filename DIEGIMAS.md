@@ -216,3 +216,30 @@ aplinka nepasikeitė, liks veikti netrikdomas).
   `git checkout <commit>`, `docker compose up -d --build`. Pastaba: DB
   migracijos atgal neatšaukiamos, todėl grįžti saugu tik tol, kol nauja
   versija neįdiegė migracijų, kurių senasis kodas nesupranta.
+
+## Rodmenų istorijos importas iš Google Sheets
+
+Lentelė pasiekiama per Google service account (ta pati, kuriai lentelė
+pasidalinta). Raktas laikomas tik serveryje:
+
+```bash
+mkdir -p /opt/pastatai/secrets
+# įkelkite service account JSON raktą kaip:
+#   /opt/pastatai/secrets/google-service-account.json
+chmod 600 /opt/pastatai/secrets/google-service-account.json
+docker compose up -d   # kad app konteineris pamatytų /app/secrets
+```
+
+Pirmiausia bandomasis paleidimas (nieko neįrašo, parodo ką rastų):
+
+```bash
+docker compose exec app npm run import:readings -- \
+  --building "Monopolio Namai" \
+  --sheet 1aajonVnUcbtJpMnDxY445RRdIIwfarZgNX_tvNaN_K8 \
+  --tabs AA,BB,CC --dry-run
+```
+
+Jei skaičiai teisingi, tą pačią komandą be `--dry-run`. Butai atpažįstami
+pagal Projektinį nr. Pakartotinis paleidimas perrašo tuos pačius mėnesius,
+nesudubliuoja. Pradinis rodmuo su diena (pvz. `25-02-15`) įrašomas kaip
+ankstesnio mėnesio (2025-01), kad vasario suvartojimas skaičiuotųsi teisingai.

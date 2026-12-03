@@ -22,7 +22,7 @@ type FieldKey = "coldWater" | "hotWater" | "heating" | "electricity";
 const FIELDS: Array<{ key: FieldKey; label: string; unit: string; color: string }> = [
   { key: "coldWater", label: "Šaltas vanduo", unit: "m³", color: "#3978f5" },
   { key: "hotWater", label: "Karštas vanduo", unit: "m³", color: "#e87a58" },
-  { key: "heating", label: "Šildymas", unit: "MWh", color: "#e8a52a" },
+  { key: "heating", label: "Šildymas", unit: "kWh", color: "#e8a52a" },
   { key: "electricity", label: "Elektra", unit: "kWh", color: "#8075ce" },
 ];
 
