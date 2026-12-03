@@ -146,8 +146,9 @@ input[type=checkbox]:disabled{cursor:not-allowed;opacity:.6}
 
 tr.row-rented td:first-child{box-shadow:inset 3px 0 0 0 #e3b341}
 tr.row-sold td:first-child{box-shadow:inset 3px 0 0 0 #8f7cc0}
-.pill.status-rented{background:#fff2cc;color:#8a6d00}
-.pill.status-sold{background:#d9d2e9;color:#5b3e8f}
+.pill.status-vacant{background:transparent;color:#7a8599;border:1.3px solid #c7cedb}
+.pill.status-rented{background:transparent;color:#b07a00;border:1.3px solid #e3b341}
+.pill.status-sold{background:transparent;color:#5b3e8f;border:1.3px solid #8f7cc0}
 
 .toggle-group{display:flex;gap:8px;flex-wrap:wrap}
 .toggle-bubble{display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:999px;border:1px solid #dbe1ea;font-size:13px;font-weight:600;color:#525a6e;cursor:pointer}

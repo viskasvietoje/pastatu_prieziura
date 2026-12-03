@@ -33,7 +33,7 @@ const STATUS_LABEL: Record<UnitRow["occupancyStatus"], string> = {
 };
 
 const STATUS_PILL: Record<UnitRow["occupancyStatus"], string> = {
-  VACANT: "empty",
+  VACANT: "status-vacant",
   RENTED: "status-rented",
   SOLD: "status-sold",
 };
