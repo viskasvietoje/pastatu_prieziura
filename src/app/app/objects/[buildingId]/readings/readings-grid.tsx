@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { saveReadingsAction, type ReadingRowInput } from "@/lib/actions/reading-actions";
-import { MONTHS_LT, type ReadingState } from "@/lib/readings";
+import { MONTHS_LT, readingState, type ReadingState } from "@/lib/readings";
 
 export type UnitRow = {
   id: string;
@@ -11,6 +11,7 @@ export type UnitRow = {
   projectNumber: string | null;
   floor: number;
   area: number;
+  trackElectricity: boolean;
   coldWater: string;
   hotWater: string;
   heating: string;
@@ -26,13 +27,7 @@ const FIELDS: Array<{ key: FieldKey; label: string; unit: string; color: string 
   { key: "electricity", label: "Elektra", unit: "kWh", color: "#8075ce" },
 ];
 
-function rowState(row: UnitRow): ReadingState {
-  const values = [row.coldWater, row.hotWater, row.heating, row.electricity];
-  const filled = values.filter((v) => v.trim() !== "");
-  if (filled.length === 4) return "ok";
-  if (filled.length > 0) return "pending";
-  return "empty";
-}
+const rowState = (row: UnitRow): ReadingState => readingState(row, row.trackElectricity);
 
 const STATE_LABEL: Record<ReadingState, string> = {
   ok: "Užpildyta",
@@ -202,21 +197,25 @@ export function ReadingsGrid({
                       <strong>{u.projectNumber ?? u.number}</strong>
                       <div className="muted">{u.area.toFixed(1)} m²</div>
                     </td>
-                    {FIELDS.map((f) => (
-                      <td key={f.key}>
-                        <input
-                          aria-label={`Butas ${u.number}, ${f.label}`}
-                          className="reading"
-                          type="number"
-                          min={0}
-                          step="any"
-                          value={u[f.key]}
-                          placeholder="–"
-                          disabled={!canEdit}
-                          onChange={(e) => setField(u.id, f.key, e.target.value)}
-                        />
-                      </td>
-                    ))}
+                    {FIELDS.map((f) => {
+                      const untracked = f.key === "electricity" && !u.trackElectricity;
+                      return (
+                        <td key={f.key}>
+                          <input
+                            aria-label={`Butas ${u.number}, ${f.label}`}
+                            className="reading"
+                            type="number"
+                            min={0}
+                            step="any"
+                            value={u[f.key]}
+                            placeholder={untracked ? "nesekama" : "–"}
+                            title={untracked ? "Elektra šiam butui nesekama" : undefined}
+                            disabled={!canEdit || untracked}
+                            onChange={(e) => setField(u.id, f.key, e.target.value)}
+                          />
+                        </td>
+                      );
+                    })}
                     <td>
                       <span className={`pill ${STATE_CLASS[state]}`}>{STATE_LABEL[state]}</span>
                     </td>

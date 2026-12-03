@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireUser, canAccessBuilding } from "@/lib/current-user";
+import { readingState } from "@/lib/readings";
 
 export type ReadingRowInput = {
   unitId: string;
@@ -39,13 +40,13 @@ export async function saveReadingsAction(
 
   const units = await prisma.unit.findMany({
     where: { buildingId, building: { organizationId: user.organizationId } },
-    select: { id: true },
+    select: { id: true, trackElectricity: true },
   });
-  const validUnitIds = new Set(units.map((u) => u.id));
+  const trackByUnit = new Map(units.map((u) => [u.id, u.trackElectricity]));
 
   let saved = 0;
   for (const row of rows) {
-    if (!validUnitIds.has(row.unitId)) continue;
+    if (!trackByUnit.has(row.unitId)) continue;
 
     const hasAnyRawValue = [row.coldWater, row.hotWater, row.heating, row.electricity].some(
       (v) => v.trim() !== ""
@@ -57,7 +58,8 @@ export async function saveReadingsAction(
     const heating = parseField(row.heating);
     const electricity = parseField(row.electricity);
 
-    const allFilled = [coldWater, hotWater, heating, electricity].every((v) => v !== null);
+    const allFilled =
+      readingState({ coldWater, hotWater, heating, electricity }, trackByUnit.get(row.unitId)!) === "ok";
 
     await prisma.meterReading.upsert({
       where: { unitId_year_month: { unitId: row.unitId, year, month } },

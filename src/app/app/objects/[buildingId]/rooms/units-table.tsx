@@ -17,6 +17,7 @@ export type UnitRow = {
   ownerCompanyCode: string | null;
   ownerVatCode: string | null;
   meterNumber: string | null;
+  trackElectricity: boolean;
   registryNumber: string | null;
   uniqueNumber: string | null;
 };
@@ -138,7 +139,10 @@ export function UnitsTable({
                 <td>{TYPE_LABEL[u.type]}</td>
                 <td>{u.floor}</td>
                 <td>{u.area.toFixed(1)} m²</td>
-                <td>{u.meterNumber ?? <span className="muted">—</span>}</td>
+                <td>
+                  {u.meterNumber ?? <span className="muted">—</span>}
+                  {!u.trackElectricity && <div className="muted">nesekama</div>}
+                </td>
                 <td>
                   <span className={`pill ${STATUS_PILL[u.occupancyStatus]}`}>
                     {STATUS_LABEL[u.occupancyStatus]}

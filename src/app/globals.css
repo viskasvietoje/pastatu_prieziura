@@ -195,3 +195,4 @@ form:has(input[name="ownerType"][value="COMPANY"]:checked) .company-fields{displ
   .demo{font-size:9px}
   .btn{padding:7px 9px}
 }
+.checkrow{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:#43546b;margin-top:4px;cursor:pointer}

@@ -48,6 +48,15 @@ export function UnitFields({ defaults }: { defaults?: Partial<UnitRow> }) {
       <div className="auth-field">
         <label htmlFor={`${id}-meterNumber`}>Skaitliuko nr.</label>
         <input id={`${id}-meterNumber`} name="meterNumber" type="text" defaultValue={defaults?.meterNumber ?? ""} />
+        <label className="checkrow" htmlFor={`${id}-trackElectricity`}>
+          <input
+            id={`${id}-trackElectricity`}
+            name="trackElectricity"
+            type="checkbox"
+            defaultChecked={defaults?.trackElectricity ?? true}
+          />
+          Elektra sekama (rodmenys privalomi)
+        </label>
       </div>
 
       <div className="auth-field">

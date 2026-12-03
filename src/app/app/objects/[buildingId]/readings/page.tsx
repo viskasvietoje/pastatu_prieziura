@@ -3,6 +3,7 @@ import { requireBuilding } from "@/lib/building-guard";
 import { prisma } from "@/lib/prisma";
 import { currentYearMonth } from "@/lib/scope";
 import { BuildingHeader } from "@/components/building-header";
+import { readingState } from "@/lib/readings";
 import { ReadingsGrid, type UnitRow } from "./readings-grid";
 
 function toFieldString(v: number | null | undefined) {
@@ -40,6 +41,7 @@ export default async function ReadingsPage({
       projectNumber: u.projectNumber,
       floor: u.floor,
       area: u.area,
+      trackElectricity: u.trackElectricity,
       coldWater: toFieldString(reading?.coldWater),
       hotWater: toFieldString(reading?.hotWater),
       heating: toFieldString(reading?.heating),
@@ -47,9 +49,7 @@ export default async function ReadingsPage({
     };
   });
 
-  const completed = unitRows.filter((u) =>
-    [u.coldWater, u.hotWater, u.heating, u.electricity].every((v) => v !== "")
-  ).length;
+  const completed = unitRows.filter((u) => readingState(u, u.trackElectricity) === "ok").length;
   const pct = unitRows.length === 0 ? 0 : Math.round((completed / unitRows.length) * 100);
 
   return (
@@ -83,6 +83,7 @@ export default async function ReadingsPage({
       </div>
 
       <ReadingsGrid
+        key={`${year}-${month}`}
         buildingId={buildingId}
         year={year}
         month={month}

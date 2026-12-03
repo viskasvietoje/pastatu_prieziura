@@ -41,6 +41,7 @@ function parseUnitFields(formData: FormData) {
     registryNumber: stringOrNull(formData, "registryNumber"),
     uniqueNumber: stringOrNull(formData, "uniqueNumber"),
     meterNumber: stringOrNull(formData, "meterNumber"),
+    trackElectricity: formData.get("trackElectricity") === "on",
   } as const;
 }
 

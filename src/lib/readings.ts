@@ -1,14 +1,20 @@
-import type { MeterReading } from "@prisma/client";
-
 export type ReadingState = "ok" | "pending" | "empty";
 
-type ReadingLike = Pick<MeterReading, "coldWater" | "hotWater" | "heating" | "electricity"> | null;
+type Value = string | number | null | undefined;
 
-export function readingState(reading: ReadingLike): ReadingState {
-  if (!reading) return "empty";
-  const values = [reading.coldWater, reading.hotWater, reading.heating, reading.electricity];
-  if (values.every((v) => v !== null && v !== undefined)) return "ok";
-  if (values.some((v) => v !== null && v !== undefined)) return "pending";
+const isFilled = (v: Value) => v !== null && v !== undefined && String(v).trim() !== "";
+
+/**
+ * A month is complete when every required reading is in. Electricity is
+ * required only for units where we still track it.
+ */
+export function readingState(
+  r: { coldWater: Value; hotWater: Value; heating: Value; electricity: Value },
+  trackElectricity: boolean
+): ReadingState {
+  const required = [r.coldWater, r.hotWater, r.heating, ...(trackElectricity ? [r.electricity] : [])];
+  if (required.every(isFilled)) return "ok";
+  if ([r.coldWater, r.hotWater, r.heating, r.electricity].some(isFilled)) return "pending";
   return "empty";
 }
 
