@@ -3,7 +3,6 @@ import { requireBuilding } from "@/lib/building-guard";
 import { prisma } from "@/lib/prisma";
 import { isLockedMonth, previousYearMonth, reportingYearMonth } from "@/lib/scope";
 import { BuildingHeader } from "@/components/building-header";
-import { readingState } from "@/lib/readings";
 import { ReadingsGrid, type UnitRow } from "./readings-grid";
 
 function toFieldString(v: number | null | undefined) {
@@ -40,7 +39,6 @@ export default async function ReadingsPage({
     orderBy: [{ floor: "asc" }, { number: "asc" }],
   });
 
-  let completed = 0;
   const unitRows: UnitRow[] = units.map((u) => {
     const reading = u.readings.find((r) => r.year === year && r.month === month);
     const prevReading = u.readings.find((r) => r.year === prev.year && r.month === prev.month);
@@ -63,7 +61,6 @@ export default async function ReadingsPage({
       const v = prevReading?.[f];
       if (v !== null && v !== undefined) row.previous[f] = v;
     }
-    if (readingState(row, u.trackElectricity) === "ok") completed++;
 
     if (!locked && prevReading) {
       for (const f of PREFILL_FIELDS) {
@@ -76,7 +73,14 @@ export default async function ReadingsPage({
     return row;
   });
 
-  const pct = unitRows.length === 0 ? 0 : Math.round((completed / unitRows.length) * 100);
+  // Every year that has data, through next year, so the wheel always reaches today.
+  const oldest = await prisma.meterReading.aggregate({
+    where: { unit: { buildingId } },
+    _min: { year: true },
+  });
+  const firstYear = Math.min(oldest._min.year ?? defaults.year, year, defaults.year - 1);
+  const lastYear = Math.max(defaults.year + 1, year);
+  const years = Array.from({ length: lastYear - firstYear + 1 }, (_, i) => firstYear + i);
 
   return (
     <>
@@ -86,28 +90,6 @@ export default async function ReadingsPage({
         subtitle={`${building.address}, ${building.city}`}
       />
 
-      <div className="metrics">
-        <div className="metric">
-          <div className="label">Patalpų iš viso</div>
-          <strong>{unitRows.length}</strong>
-          <div className="muted">Pasirinktas objektas</div>
-        </div>
-        <div className="metric">
-          <div className="label">Užpildyta</div>
-          <strong style={{ color: "#248256" }}>
-            {completed} / {unitRows.length}
-          </strong>
-          <div className="muted">Visi privalomi rodmenys</div>
-        </div>
-        <div className="metric">
-          <div className="label">Užpildymo progresas</div>
-          <strong>{pct}%</strong>
-          <div className="progress">
-            <div style={{ width: `${pct}%` }} />
-          </div>
-        </div>
-      </div>
-
       <ReadingsGrid
         key={`${year}-${month}`}
         buildingId={buildingId}
@@ -115,9 +97,11 @@ export default async function ReadingsPage({
         month={month}
         statusFilter={statusFilter}
         initialUnits={unitRows}
-        canEdit={user.permissions.canFillReadings && (!locked || user.isSystemRole)}
+        canFill={user.permissions.canFillReadings}
         locked={locked}
         isAdmin={user.isSystemRole}
+        years={years}
+        reporting={defaults}
       />
     </>
   );

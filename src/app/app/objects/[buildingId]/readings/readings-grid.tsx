@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { saveReadingsAction } from "@/lib/actions/reading-actions";
 import { MONTHS_LT, readingState, type ReadingState } from "@/lib/readings";
+import { MonthWheelPicker } from "@/components/month-wheel-picker";
 
 type FieldKey = "coldWater" | "hotWater" | "heating" | "electricity";
 type MeterKey = "coldWater" | "hotWater" | "heating";
@@ -76,20 +77,29 @@ export function ReadingsGrid({
   month,
   statusFilter,
   initialUnits,
-  canEdit,
+  canFill,
   locked,
   isAdmin,
+  years,
+  reporting,
 }: {
   buildingId: string;
   year: number;
   month: number;
   statusFilter: string;
   initialUnits: UnitRow[];
-  canEdit: boolean;
+  /** The user's role may fill readings at all. */
+  canFill: boolean;
   locked: boolean;
   isAdmin: boolean;
+  years: number[];
+  /** The open month; everything before it is locked. */
+  reporting: { year: number; month: number };
 }) {
   const router = useRouter();
+  // Locked months stay read-only even for the administrator until they switch this on.
+  const [unlocked, setUnlocked] = useState(false);
+  const canEdit = canFill && (!locked || (isAdmin && unlocked));
   const [units, setUnits] = useState(initialUnits);
   const [saveStatus, setSaveStatus] = useState<Record<string, SaveStatus>>({});
 
@@ -97,6 +107,10 @@ export function ReadingsGrid({
   useEffect(() => {
     unitsRef.current = units;
   }, [units]);
+  const unlockedRef = useRef(unlocked);
+  useEffect(() => {
+    unlockedRef.current = unlocked;
+  }, [unlocked]);
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const queue = useRef(new Map<string, Promise<void>>());
 
@@ -111,7 +125,7 @@ export function ReadingsGrid({
         return;
       }
       setSaveStatus((s) => ({ ...s, [unitId]: { state: "saving" } }));
-      const result = await saveReadingsAction(buildingId, year, month, [
+      const result = await saveReadingsAction(buildingId, year, month, unlockedRef.current, [
         {
           unitId,
           coldWater: row.coldWater,
@@ -180,45 +194,95 @@ export function ReadingsGrid({
     [units, statusFilter]
   );
 
-  const completedCount = units.filter((u) => rowState(u) === "ok").length;
-  const pct = units.length === 0 ? 0 : Math.round((completedCount / units.length) * 100);
+  const counts = { ok: 0, pending: 0, empty: 0 } as Record<ReadingState, number>;
+  for (const u of units) counts[rowState(u)]++;
+  const pct = units.length === 0 ? 0 : Math.round((counts.ok / units.length) * 100);
+  // How many units have each meter filled in, prefilled guesses excluded.
+  const perField = FIELDS.map((f) => {
+    const relevant = f.key === "electricity" ? units.filter((u) => u.trackElectricity) : units;
+    const filled = relevant.filter((u) => u[f.key].trim() !== "" && !u.prefilled[f.key]).length;
+    return { ...f, filled, total: relevant.length };
+  });
 
   const notice = locked
     ? isAdmin
-      ? "Mėnuo užrakintas. Kaip administratorius galite taisyti — pakeitimai išsaugomi automatiškai."
-      : "Mėnuo užrakintas: rodmenis gali taisyti tik administratorius."
+      ? unlocked
+        ? "Užrakintas mėnuo atrakintas redagavimui. Pakeitimai išsaugomi automatiškai ir pažymimi žurnale."
+        : "Mėnuo užrakintas. Norėdami taisyti, įjunkite „Leisti redaguoti“."
+      : "Mėnuo užrakintas: rodmenų keisti nebegalima."
     : "Pakeitimai išsaugomi automatiškai. Pilki skaičiai — praeito mėnesio parodymai.";
 
+  const isLocked = (y: number, m: number) => y * 12 + m < reporting.year * 12 + reporting.month;
+
   return (
+    <>
+    <div className="metrics">
+      <div className="metric">
+        <div className="label">Užpildyta</div>
+        <strong style={{ color: "#248256" }}>
+          {counts.ok} / {units.length}
+        </strong>
+        <div className="muted">
+          Nepilnai: {counts.pending} · Neužpildyta: {counts.empty}
+        </div>
+      </div>
+      <div className="metric">
+        <div className="label">Užpildymo progresas · {MONTHS_LT[month - 1].toLowerCase()} {year}</div>
+        <strong>{pct}%</strong>
+        <div className="progress">
+          <div style={{ width: `${pct}%` }} />
+        </div>
+      </div>
+      <div className="metric">
+        <div className="label">Pagal skaitiklius</div>
+        <div className="meter-stats">
+          {perField.map((f) => (
+            <div key={f.key} className="meter-stat">
+              <span>
+                <span style={{ color: f.color }}>●</span> {f.label}
+              </span>
+              <span className="meter-stat-bar">
+                <span style={{ width: `${f.total ? (f.filled / f.total) * 100 : 0}%`, background: f.color }} />
+              </span>
+              <span className="meter-stat-num">
+                {f.filled} / {f.total}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+
     <div className="panel">
       <div className="panel-title">
         <h3>Mėnesio rodmenys</h3>
-        <span className="muted">
-          {year} m. · {MONTHS_LT[month - 1]}
-          {locked && <span className="pill empty" style={{ marginLeft: 8 }}>Užrakinta</span>}
+        <span className="muted" style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+          {locked && <span className="pill empty">Užrakinta</span>}
+          {locked && isAdmin && (
+            <label className="lock-toggle">
+              <input
+                type="checkbox"
+                role="switch"
+                checked={unlocked}
+                onChange={(e) => setUnlocked(e.target.checked)}
+              />
+              <span className="lock-toggle-track" aria-hidden />
+              <span>Leisti redaguoti</span>
+            </label>
+          )}
         </span>
       </div>
 
       <div className="filters">
         <div className="field">
-          <label htmlFor="year">Metai</label>
-          <select id="year" value={year} onChange={(e) => navigate({ year: e.target.value })}>
-            {[year + 1, year, year - 1, year - 2].map((y) => (
-              <option key={y} value={y}>
-                {y}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="field">
-          <label htmlFor="month">Mėnuo</label>
-          <select id="month" value={month} onChange={(e) => navigate({ month: e.target.value })}>
-            {MONTHS_LT.map((m, i) => (
-              <option key={m} value={i + 1}>
-                {m}
-              </option>
-            ))}
-          </select>
+          <label>Laikotarpis</label>
+          <MonthWheelPicker
+            year={year}
+            month={month}
+            years={years}
+            isLocked={isLocked}
+            onChange={(y, m) => navigate({ year: String(y), month: String(m) })}
+          />
         </div>
         <div className="field">
           <label htmlFor="status">Būsena</label>
@@ -316,8 +380,9 @@ export function ReadingsGrid({
       </div>
 
       <div className="bottom-note">
-        Užpildyta {completedCount} / {units.length} ({pct}%)
+        Užpildyta {counts.ok} / {units.length} ({pct}%)
       </div>
     </div>
+    </>
   );
 }

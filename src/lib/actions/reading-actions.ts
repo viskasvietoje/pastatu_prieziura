@@ -28,6 +28,8 @@ export async function saveReadingsAction(
   buildingId: string,
   year: number,
   month: number,
+  /** Administrator switched on editing of a locked month. */
+  unlockLocked: boolean,
   rows: ReadingRowInput[]
 ): Promise<SaveReadingsResult> {
   const user = await requireUser();
@@ -39,8 +41,12 @@ export async function saveReadingsAction(
   if (month < 1 || month > 12 || year < 2000 || year > 2100) {
     return { error: "Neteisingi metai arba mėnuo." };
   }
-  if (isLockedMonth(year, month) && !isAdmin) {
-    return { error: "Šis mėnuo užrakintas: rodmenis gali taisyti tik administratorius." };
+  if (isLockedMonth(year, month) && !(isAdmin && unlockLocked)) {
+    return {
+      error: isAdmin
+        ? "Mėnuo užrakintas: įjunkite „Leisti redaguoti“."
+        : "Šis mėnuo užrakintas: rodmenų keisti nebegalima.",
+    };
   }
 
   const building = await prisma.building.findFirst({
