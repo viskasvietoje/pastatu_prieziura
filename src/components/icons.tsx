@@ -47,3 +47,6 @@ export const TrashIcon = base('<path d="M5 7h14M9 7V5h6v2M7 7l1 13h8l1-13"/>');
 export const SortIcon = base('<path d="M8 15 12 19 16 15M8 9 12 5 16 9"/>');
 export const SortUpIcon = base('<path d="M6 15 12 9 18 15"/>');
 export const SortDownIcon = base('<path d="M6 9 12 15 18 9"/>');
+export const LogoutIcon = base(
+  '<path d="M10 17 15 12 10 7M15 12H3M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>'
+);

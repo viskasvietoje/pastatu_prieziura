@@ -26,16 +26,15 @@ export default async function RoomsPage({
         name={building.name}
         logoDataUrl={building.logoDataUrl}
         subtitle={`${building.address}, ${building.city}`}
+        actions={
+          <>
+            <span className="muted">{units.length} patalpos</span>
+            {user.permissions.canManageUnits && <NewUnitForm buildingId={buildingId} />}
+          </>
+        }
       />
 
       <div className="panel spaced">
-        <div className="panel-title" style={{ justifyContent: "flex-end" }}>
-          <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-            <span className="muted">{units.length} patalpos</span>
-            {user.permissions.canManageUnits && <NewUnitForm buildingId={buildingId} />}
-          </div>
-        </div>
-
         {units.length === 0 ? (
           <div style={{ padding: 32, textAlign: "center", color: "#788597" }}>
             Šiame objekte dar nėra pridėtų patalpų.

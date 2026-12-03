@@ -10,6 +10,7 @@ import {
   ReadingsIcon,
   UsersIcon,
   RightsIcon,
+  LogoutIcon,
 } from "@/components/icons";
 
 type ShellUser = {
@@ -95,12 +96,12 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
             <strong style={{ color: "#fff", fontSize: 12 }}>{user.name}</strong>
             <div style={{ fontSize: 11 }}>{user.roleName}</div>
           </div>
+          <form action={logoutAction}>
+            <button type="submit" className="logout-icon-btn" aria-label="Atsijungti" title="Atsijungti">
+              <LogoutIcon />
+            </button>
+          </form>
         </div>
-        <form action={logoutAction}>
-          <button type="submit" className="logout-btn">
-            Atsijungti
-          </button>
-        </form>
       </aside>
 
       <main className="main">
