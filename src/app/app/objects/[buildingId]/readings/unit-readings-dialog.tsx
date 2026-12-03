@@ -5,12 +5,13 @@ import { CloseIcon } from "@/components/icons";
 import { MONTHS_LT } from "@/lib/readings";
 import type { UnitRow } from "./readings-grid";
 
-type MeterKey = "coldWater" | "hotWater" | "heating";
+type FieldKey = "coldWater" | "hotWater" | "heating" | "electricity";
 
-const METERS: Array<{ key: MeterKey; label: string; unit: string; color: string }> = [
+const METERS: Array<{ key: FieldKey; label: string; unit: string; color: string }> = [
   { key: "coldWater", label: "Šaltas vanduo", unit: "m³", color: "#3978f5" },
   { key: "hotWater", label: "Karštas vanduo", unit: "m³", color: "#e87a58" },
   { key: "heating", label: "Šildymas", unit: "kWh", color: "#e8a52a" },
+  { key: "electricity", label: "Elektra", unit: "kWh", color: "#8075ce" },
 ];
 
 const numFmt = new Intl.NumberFormat("lt-LT", { maximumFractionDigits: 3 });
@@ -51,8 +52,6 @@ export function UnitReadingsDialog({
   const prevYear = Math.floor(prevKey / 12);
   const prevMonth = (prevKey % 12) + 1;
 
-  const elec = parse(unit.electricity);
-
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
@@ -85,20 +84,53 @@ export function UnitReadingsDialog({
           </thead>
           <tbody>
             {METERS.map((m) => {
+              const label = (
+                <td>
+                  <span style={{ color: m.color }}>●</span> {m.label}
+                </td>
+              );
+              if (m.key === "electricity" && !unit.trackElectricity) {
+                return (
+                  <tr key={m.key}>
+                    {label}
+                    <td colSpan={3} className="muted">
+                      Nesekama
+                    </td>
+                  </tr>
+                );
+              }
+
+              const current = parse(unit[m.key]);
+              // Old Google Sheets electricity is the month's consumption itself.
+              if (m.key === "electricity" && unit.legacy) {
+                return (
+                  <tr key={m.key}>
+                    {label}
+                    <td className="muted">—</td>
+                    <td>
+                      <span className="muted">—</span>
+                      <div className="small-note">senas įrašas: tik mėnesio suvartojimas</div>
+                    </td>
+                    <td>
+                      <strong className="consumption">{fmt(current)} kWh</strong>
+                    </td>
+                  </tr>
+                );
+              }
+
               const prev = unit.previous[m.key];
               const from = unit.previousFrom[m.key];
               const olderSource = from && (from.year !== prevYear || from.month !== prevMonth);
               const unchanged = Boolean(unit.prefilled[m.key]);
-              const current = parse(unit[m.key]);
               const diff = prev !== undefined && current !== null ? current - prev : null;
               return (
                 <tr key={m.key}>
-                  <td>
-                    <span style={{ color: m.color }}>●</span> {m.label}
-                  </td>
+                  {label}
                   <td>
                     {fmt(prev)} {prev !== undefined && <span className="muted">{m.unit}</span>}
-                    {olderSource && <div className="muted small-note">paskutinis rodmuo: {monthName(from.year, from.month)}</div>}
+                    {olderSource && (
+                      <div className="muted small-note">paskutinis rodmuo: {monthName(from.year, from.month)}</div>
+                    )}
                   </td>
                   <td className={unchanged ? "muted" : undefined}>
                     {fmt(current)} {current !== null && <span className="muted">{m.unit}</span>}
@@ -117,40 +149,8 @@ export function UnitReadingsDialog({
                 </tr>
               );
             })}
-            <tr>
-              <td>
-                <span style={{ color: "#8075ce" }}>●</span> Elektra
-              </td>
-              {unit.trackElectricity ? (
-                <>
-                  <td>
-                    {fmt(unit.previousElectricity)}{" "}
-                    {unit.previousElectricity !== null && <span className="muted">kWh</span>}
-                  </td>
-                  <td>
-                    {fmt(elec)} {elec !== null && <span className="muted">kWh</span>}
-                  </td>
-                  <td>
-                    {elec === null ? (
-                      "—"
-                    ) : (
-                      <strong className="consumption">
-                        {fmt(elec)} kWh
-                      </strong>
-                    )}
-                  </td>
-                </>
-              ) : (
-                <td colSpan={3} className="muted">
-                  Nesekama
-                </td>
-              )}
-            </tr>
           </tbody>
         </table>
-        <div className="muted small-note" style={{ marginTop: 12 }}>
-          Elektra įrašoma kaip mėnesio suvartojimas, todėl suvartojimas lygus šio mėnesio reikšmei.
-        </div>
       </div>
     </div>
   );

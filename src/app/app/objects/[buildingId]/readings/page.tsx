@@ -30,7 +30,6 @@ export default async function ReadingsPage({
   const statusFilter = sp.status ?? "all";
   const sectionFilter = sp.korpusas ?? "all";
   const locked = isLockedMonth(year, month);
-  const prev = previousYearMonth(year, month);
 
   // Close out heating for the month that most recently locked, and for the
   // month being viewed if it is a locked one.
@@ -42,11 +41,7 @@ export default async function ReadingsPage({
 
   const units = await prisma.unit.findMany({
     where: { buildingId },
-    include: {
-      readings: {
-        where: { OR: [{ year, month }, { year: prev.year, month: prev.month }] },
-      },
-    },
+    include: { readings: { where: { year, month } } },
     orderBy: [{ floor: "asc" }, { number: "asc" }],
   });
   const known = await lastKnownValues(
@@ -56,8 +51,7 @@ export default async function ReadingsPage({
   );
 
   const unitRows: UnitRow[] = units.map((u) => {
-    const reading = u.readings.find((r) => r.year === year && r.month === month);
-    const prevReading = u.readings.find((r) => r.year === prev.year && r.month === prev.month);
+    const reading = u.readings[0];
     const last = known.get(u.id) ?? {};
     const lastFrom = known.from.get(u.id) ?? {};
 
@@ -75,10 +69,11 @@ export default async function ReadingsPage({
       prefilled: {},
       previous: {},
       previousFrom: {},
-      previousElectricity: prevReading?.electricity ?? null,
+      legacy: Boolean(reading?.electricityLegacy && reading.electricity !== null),
     };
     // An empty cumulative meter means "unchanged": show the last known value in grey.
     for (const f of CUMULATIVE_FIELDS) {
+      if (f === "electricity" && !u.trackElectricity) continue;
       const v = last[f];
       if (v === undefined) continue;
       row.previous[f] = v;

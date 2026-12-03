@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 
-export const CUMULATIVE_FIELDS = ["coldWater", "hotWater", "heating"] as const;
+export const CUMULATIVE_FIELDS = ["coldWater", "hotWater", "heating", "electricity"] as const;
 export type CumulativeField = (typeof CUMULATIVE_FIELDS)[number];
 export type LastKnown = Partial<Record<CumulativeField, number>>;
 /** Which month each last known value was read in. */
@@ -27,7 +27,16 @@ export async function lastKnownValues(unitIds: string[], year: number, month: nu
       year: { gte: fromYear, lte: year },
       NOT: { year, month: { gte: month } },
     },
-    select: { unitId: true, year: true, month: true, coldWater: true, hotWater: true, heating: true },
+    select: {
+      unitId: true,
+      year: true,
+      month: true,
+      coldWater: true,
+      hotWater: true,
+      heating: true,
+      electricity: true,
+      electricityLegacy: true,
+    },
     orderBy: [{ year: "desc" }, { month: "desc" }],
   });
 
@@ -36,7 +45,8 @@ export async function lastKnownValues(unitIds: string[], year: number, month: nu
     const known = result.get(r.unitId) ?? {};
     const src = from.get(r.unitId) ?? {};
     for (const f of CUMULATIVE_FIELDS) {
-      const v = r[f];
+      // Old electricity values are a month's consumption, not a meter reading.
+      const v = f === "electricity" && r.electricityLegacy ? null : r[f];
       if (known[f] === undefined && v !== null) {
         known[f] = v;
         src[f] = { year: r.year, month: r.month };

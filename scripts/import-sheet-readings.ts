@@ -29,7 +29,13 @@ type Row = {
   sheetProjectNumber: string;
   year: number;
   month: number;
-  data: { coldWater?: number | null; hotWater?: number | null; heating?: number | null; electricity?: number };
+  data: {
+    coldWater?: number | null;
+    hotWater?: number | null;
+    heating?: number | null;
+    electricity?: number;
+    electricityLegacy?: boolean;
+  };
 };
 
 function arg(name: string): string | undefined {
@@ -83,6 +89,7 @@ async function main() {
 
     let written = 0;
     let skippedFuture = 0;
+    let keptMeterReadings = 0;
     let minKey = Infinity;
     let maxKey = -Infinity;
     const unknown = new Set<string>();
@@ -104,7 +111,8 @@ async function main() {
           sheetProjectNumber: r.projectNumber,
           year: r.year,
           month: r.month,
-          data: { electricity: r.electricity },
+          // Sheets hold each month's consumption, not a meter reading.
+          data: { electricity: r.electricity, electricityLegacy: true },
         }));
       } else {
         const parsed = parseReadingsSheet(values);
@@ -143,6 +151,17 @@ async function main() {
           written++;
           continue;
         }
+        if (kind === "electricity") {
+          const existing = await prisma.meterReading.findUnique({
+            where: { unitId_year_month: { unitId: unit.id, year: r.year, month: r.month } },
+            select: { electricity: true, electricityLegacy: true },
+          });
+          // Never overwrite a real meter reading (e.g. approved from an ESO statement).
+          if (existing && existing.electricity !== null && !existing.electricityLegacy) {
+            keptMeterReadings++;
+            continue;
+          }
+        }
         const data = { ...r.data, status: "SUBMITTED" as const, submittedAt: new Date() };
         await prisma.meterReading.upsert({
           where: { unitId_year_month: { unitId: unit.id, year: r.year, month: r.month } },
@@ -157,6 +176,7 @@ async function main() {
     console.log(`${dryRun ? "[bandomasis] Būtų įrašyta" : "Įrašyta"}: ${written}`);
     if (Number.isFinite(minKey)) console.log(`Laikotarpis: ${fmt(minKey)} – ${fmt(maxKey)}`);
     if (skippedFuture) console.log(`Praleista ateities mėnesių įrašų: ${skippedFuture}`);
+    if (keptMeterReadings) console.log(`Nepakeista (jau yra skaitliuko parodymas): ${keptMeterReadings}`);
     if (unknown.size) {
       const what = kind === "electricity" ? "skaitliukų nr." : "projektiniai nr.";
       console.log(`Nerasti ${what} objekte „${building.name}" (${unknown.size}): ${[...unknown].sort().join(", ")}`);

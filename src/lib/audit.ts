@@ -26,6 +26,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "unit.import": "Patalpų importas",
   "reading.save": "Rodmenys",
   "reading.close": "Mėnesio uždarymas",
+  "reading.eso": "ESO rodmuo",
   "user.create": "Vartotojas pakviestas",
   "user.update": "Vartotojo teisės",
   "role.update": "Rolės teisė",

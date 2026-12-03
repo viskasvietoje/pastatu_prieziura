@@ -9,7 +9,6 @@ import { SortIcon, SortUpIcon, SortDownIcon } from "@/components/icons";
 import { UnitReadingsDialog } from "./unit-readings-dialog";
 
 type FieldKey = "coldWater" | "hotWater" | "heating" | "electricity";
-type MeterKey = "coldWater" | "hotWater" | "heating";
 
 export type UnitRow = {
   id: string;
@@ -24,12 +23,12 @@ export type UnitRow = {
   electricity: string;
   /** Fields showing last month's reading because nothing is saved for this month yet. */
   prefilled: Partial<Record<FieldKey, boolean>>;
-  /** Last month's cumulative readings: this month may not go below them. */
-  previous: Partial<Record<MeterKey, number>>;
+  /** Last known meter readings: this month may not go below them. */
+  previous: Partial<Record<FieldKey, number>>;
   /** Month each `previous` value was read in (it can be older than last month). */
-  previousFrom: Partial<Record<MeterKey, { year: number; month: number }>>;
-  /** Last month's electricity (stored as that month's consumption). */
-  previousElectricity: number | null;
+  previousFrom: Partial<Record<FieldKey, { year: number; month: number }>>;
+  /** Electricity holds an old Google Sheets value: that month's consumption, not a meter reading. */
+  legacy: boolean;
 };
 
 const FIELDS: Array<{ key: FieldKey; label: string; unit: string; color: string }> = [
@@ -48,7 +47,7 @@ const rowState = (row: UnitRow): ReadingState =>
       coldWater: row.prefilled.coldWater ? "" : row.coldWater,
       hotWater: row.prefilled.hotWater ? "" : row.hotWater,
       heating: row.prefilled.heating ? "" : row.heating,
-      electricity: row.electricity,
+      electricity: row.prefilled.electricity ? "" : row.electricity,
     },
     row.trackElectricity
   );
@@ -56,15 +55,14 @@ const rowState = (row: UnitRow): ReadingState =>
 /** null = fine; otherwise why the value can't be saved as-is. */
 function fieldProblem(row: UnitRow, key: FieldKey): { message: string; hard: boolean } | null {
   if (row.prefilled[key]) return null;
+  if (key === "electricity" && row.legacy) return null;
   const raw = row[key].trim();
   if (raw === "") return null;
   const n = Number(raw);
   if (!Number.isFinite(n) || n < 0) return { message: "Įveskite neneigiamą skaičių", hard: true };
-  if (key !== "electricity") {
-    const prev = row.previous[key];
-    if (prev !== undefined && n < prev) {
-      return { message: `Praėjusio mėnesio rodiklio parodymas buvo ${prev}`, hard: false };
-    }
+  const prev = row.previous[key];
+  if (prev !== undefined && n < prev) {
+    return { message: `Praėjusio mėnesio rodiklio parodymas buvo ${prev}`, hard: false };
   }
   return null;
 }
@@ -149,7 +147,7 @@ export function ReadingsGrid({
           coldWater: row.prefilled.coldWater ? "" : row.coldWater,
           hotWater: row.prefilled.hotWater ? "" : row.hotWater,
           heating: row.prefilled.heating ? "" : row.heating,
-          electricity: row.electricity,
+          electricity: row.prefilled.electricity ? "" : row.electricity,
         },
       ]);
       if (result.error) {
@@ -186,7 +184,14 @@ export function ReadingsGrid({
 
   function setField(unitId: string, field: FieldKey, value: string) {
     const next = unitsRef.current.map((u) =>
-      u.id === unitId ? { ...u, [field]: value, prefilled: { ...u.prefilled, [field]: false } } : u
+      u.id === unitId
+        ? {
+            ...u,
+            [field]: value,
+            prefilled: { ...u.prefilled, [field]: false },
+            legacy: field === "electricity" ? false : u.legacy,
+          }
+        : u
     );
     unitsRef.current = next;
     setUnits(next);
@@ -418,13 +423,14 @@ export function ReadingsGrid({
                     {FIELDS.map((f) => {
                       const untracked = f.key === "electricity" && !u.trackElectricity;
                       const prefilled = Boolean(u.prefilled[f.key]);
+                      const legacy = f.key === "electricity" && u.legacy;
                       const problem = fieldProblem(u, f.key);
                       return (
                         <td key={f.key} className="reading-cell">
                           <input
                             aria-label={`Butas ${u.number}, ${f.label}`}
                             aria-invalid={problem ? true : undefined}
-                            className={`reading${prefilled ? " prefilled" : ""}${problem ? " invalid" : ""}`}
+                            className={`reading${prefilled ? " prefilled" : ""}${legacy ? " legacy" : ""}${problem ? " invalid" : ""}`}
                             type="number"
                             min={0}
                             step="any"
@@ -433,9 +439,11 @@ export function ReadingsGrid({
                             title={
                               untracked
                                 ? "Elektra šiam butui nesekama"
-                                : prefilled
-                                  ? "Praeito mėnesio parodymas — pakoreguokite"
-                                  : undefined
+                                : legacy
+                                  ? "Senas įrašas iš Google Sheets: mėnesio suvartojimas, ne skaitliuko parodymas"
+                                  : prefilled
+                                    ? "Praeito mėnesio parodymas — pakoreguokite"
+                                    : undefined
                             }
                             disabled={!canEdit || untracked}
                             onFocus={(e) => {

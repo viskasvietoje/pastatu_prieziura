@@ -22,7 +22,7 @@ const FIELDS = [
   { key: "coldWater", label: "ŠV", cumulative: true },
   { key: "hotWater", label: "KV", cumulative: true },
   { key: "heating", label: "Šildymas", cumulative: true },
-  { key: "electricity", label: "Elektra", cumulative: false },
+  { key: "electricity", label: "Elektra", cumulative: true },
 ] as const;
 
 export async function saveReadingsAction(
@@ -91,7 +91,10 @@ export async function saveReadingsAction(
       }
       const n = Number(raw);
       if (!Number.isFinite(n) || n < 0) return { error: `${f.label}: įveskite neneigiamą skaičių.` };
-      const prevValue = f.cumulative ? previous[f.key] : undefined;
+      // An untouched old consumption value isn't a meter reading to compare.
+      const untouchedLegacy =
+        f.key === "electricity" && existing?.electricityLegacy && existing.electricity === n;
+      const prevValue = f.cumulative && !untouchedLegacy ? previous[f.key] : undefined;
       if (!isAdmin && prevValue !== undefined && n < prevValue) {
         return { error: `${f.label}: praėjusio mėnesio rodiklio parodymas buvo ${prevValue}.` };
       }
@@ -101,8 +104,17 @@ export async function saveReadingsAction(
     const allEmpty = FIELDS.every((f) => values[f.key] === null);
     if (allEmpty && !existing) continue;
 
+    // An old consumption value stays marked as such until someone changes it.
+    const electricityLegacy =
+      Boolean(existing?.electricityLegacy) && existing?.electricity === values.electricity;
     const status = readingState(values, unit.trackElectricity) === "ok" ? "SUBMITTED" : "DRAFT";
-    const data = { ...values, status, submittedById: user.id, submittedAt: new Date() } as const;
+    const data = {
+      ...values,
+      electricityLegacy,
+      status,
+      submittedById: user.id,
+      submittedAt: new Date(),
+    } as const;
     await prisma.meterReading.upsert({
       where: { unitId_year_month: { unitId: unit.id, year, month } },
       create: { unitId: unit.id, year, month, ...data },

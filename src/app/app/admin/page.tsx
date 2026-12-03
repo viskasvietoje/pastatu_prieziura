@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { requireUser } from "@/lib/current-user";
 import { prisma } from "@/lib/prisma";
 import { ACTION_CATEGORIES, ACTION_LABELS } from "@/lib/audit";
+import { AdminTabs } from "./admin-tabs";
 
 const PAGE_SIZE = 50;
 
@@ -110,6 +111,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   return (
     <>
       <h1>Administratoriaus panelė</h1>
+      <AdminTabs active="log" />
       <div className="muted" style={{ marginBottom: 16 }}>
         Veiksmų žurnalas: kas, ką ir kada padarė sistemoje.
       </div>

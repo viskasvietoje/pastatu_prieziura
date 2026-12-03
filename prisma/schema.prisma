@@ -184,6 +184,8 @@ model MeterReading {
   hotWater    Float?
   heating     Float?
   electricity Float?
+  /// True for old values imported from Google Sheets: that month's consumption, not a meter reading.
+  electricityLegacy Boolean @default(false)
 
   status MeterReadingStatus @default(DRAFT)
 
