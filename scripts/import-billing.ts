@@ -4,7 +4,7 @@
  *
  *   npm run import:billing -- --building "Monopolio Namai" \
  *     --legacy-db /app/import/app.db [--legacy-project monopolio-namai] \
- *     --buh-sheet <spreadsheetId> [--tabs "A Buh,B Buh,C Buh"] \
+ *     [--buh-sheet <spreadsheetId arba nuoroda>] [--tabs "A Buh,B Buh,C Buh"] \
  *     [--inspect] [--apply] [--opening-balance]
  *
  * Without --apply nothing is written: it prints what would be imported and a
@@ -93,13 +93,26 @@ function takeAll(from: number[], take: number[]) {
 /** First rows of each tab as displayed, for --inspect. */
 const buhPreview = new Map<string, unknown[][]>();
 
-async function readBuhTabs(sheetId: string, tabs: string[]): Promise<BuhTab[]> {
+async function sheetsClient() {
   const keyFile = process.env.GOOGLE_APPLICATION_CREDENTIALS ?? "/app/secrets/google-service-account.json";
   const auth = new GoogleAuth({
     credentials: JSON.parse(readFileSync(keyFile, "utf8")),
     scopes: ["https://www.googleapis.com/auth/spreadsheets.readonly"],
   });
-  const client = await auth.getClient();
+  return auth.getClient();
+}
+
+/** Prints the spreadsheet's title and tab names (for --inspect). */
+async function listTabs(sheetId: string) {
+  const client = await sheetsClient();
+  const res = await client.request<{ properties: { title: string }; sheets: Array<{ properties: { title: string } }> }>({
+    url: `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}?fields=properties.title,sheets.properties.title`,
+  });
+  console.log(`Lentelė „${res.data.properties.title}“, lapai: ${res.data.sheets.map((s) => s.properties.title).join(", ")}`);
+}
+
+async function readBuhTabs(sheetId: string, tabs: string[]): Promise<BuhTab[]> {
+  const client = await sheetsClient();
   const ranges = tabs.map((t) => `ranges=${encodeURIComponent(`'${t.replace(/'/g, "''")}'`)}`).join("&");
   const get = async (render: string) => {
     const res = await client.request<{ valueRanges: Array<{ values?: unknown[][] }> }>({
@@ -120,13 +133,15 @@ async function main() {
   const buildingName = arg("building");
   const legacyPath = arg("legacy-db");
   const legacyProject = arg("legacy-project") ?? "monopolio-namai";
-  const sheetId = arg("buh-sheet");
+  // Accepts the spreadsheet ID or its full link.
+  const sheetArg = arg("buh-sheet");
+  let sheetId = sheetArg ? (/\/d\/([\w-]+)/.exec(sheetArg)?.[1] ?? sheetArg.trim()) : undefined;
   const tabs = (arg("tabs") ?? "A Buh,B Buh,C Buh").split(",").map((t) => t.trim()).filter(Boolean);
   const apply = flag("apply");
   const inspect = flag("inspect");
   const openingBalance = flag("opening-balance");
 
-  if (!buildingName || (!legacyPath && !sheetId && !arg("buh-json"))) {
+  if (!buildingName || (!legacyPath && !sheetId && !arg("buh-json")) || (sheetId && !/^[\w-]{20,}$/.test(sheetId))) {
     console.error(
       'Naudojimas: --building "<objektas>" --legacy-db <app.db> [--legacy-project <slug>] --buh-sheet <spreadsheetId> [--tabs "A Buh,B Buh,C Buh"] [--inspect] [--apply] [--opening-balance]'
     );
@@ -134,6 +149,11 @@ async function main() {
   }
 
   const legacy: LegacyData | null = legacyPath ? readLegacyDb(legacyPath, legacyProject) : null;
+  if (!sheetId && legacy?.project.paymentsSheetId && !arg("buh-json")) {
+    sheetId = legacy.project.paymentsSheetId;
+    console.log(`Buh lentelė paimta iš senos sistemos projekto nustatymų: ${sheetId}`);
+  }
+  if (sheetId && inspect) await listTabs(sheetId);
   // --buh-json: {"A Buh": {"values": [...], "formulas": [...]}} — the same data offline (tests).
   const buhJson = arg("buh-json");
   const buh: BuhTab[] = buhJson
@@ -147,6 +167,7 @@ async function main() {
   if (inspect) {
     if (legacy) {
       console.log(`Sena sistema: projektas ${legacy.project.id} „${legacy.project.name}“ (${legacy.project.kind})`);
+      console.log(`  rodmenų lentelė: ${legacy.project.dataSheetId ?? "—"}, mokėjimų (Buh) lentelė: ${legacy.project.paymentsSheetId ?? "—"}`);
       console.log(
         `  butų ${legacy.apartments.length}, paslaugų eilučių ${legacy.serviceLines.length}, tarifų ${legacy.tariffs.length}, ` +
           `sąskaitų ${legacy.invoices.length}, mokėjimų ${legacy.payments.length}, mokėtojų sinonimų ${legacy.payerAliases.length}`

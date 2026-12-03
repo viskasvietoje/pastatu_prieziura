@@ -5,7 +5,14 @@ import { DatabaseSync } from "node:sqlite";
  * (data/app.db in its container). Only what the import needs.
  */
 
-export type LegacyProject = { id: number; name: string; slug: string | null; kind: string };
+export type LegacyProject = {
+  id: number;
+  name: string;
+  slug: string | null;
+  kind: string;
+  dataSheetId: string | null;
+  paymentsSheetId: string | null;
+};
 
 export type LegacyApartment = {
   id: number;
@@ -119,7 +126,7 @@ export function yearMonthOf(d: Date) {
 export function readLegacyDb(path: string, projectSelector: string): LegacyData {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
-    const projects = db.prepare(`SELECT id, name, slug, kind FROM "Project"`).all() as unknown as LegacyProject[];
+    const projects = db.prepare(`SELECT id, name, slug, kind, dataSheetId, paymentsSheetId FROM "Project"`).all() as unknown as LegacyProject[];
     const wanted = projectSelector.toLowerCase();
     const project =
       projects.find((p) => String(p.id) === projectSelector) ??
