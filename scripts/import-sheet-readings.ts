@@ -8,6 +8,7 @@
  * Auth: a Google service account the sheet is shared with. Key file path from
  * GOOGLE_APPLICATION_CREDENTIALS (default /app/secrets/google-service-account.json).
  */
+import { readFileSync } from "node:fs";
 import { GoogleAuth } from "google-auth-library";
 import { PrismaClient } from "@prisma/client";
 import { parseReadingsSheet } from "../src/lib/sheet-readings-parser";
@@ -29,7 +30,13 @@ async function main() {
   }
 
   const keyFile = process.env.GOOGLE_APPLICATION_CREDENTIALS ?? "/app/secrets/google-service-account.json";
-  const auth = new GoogleAuth({ keyFile, scopes: ["https://www.googleapis.com/auth/spreadsheets.readonly"] });
+  const auth = new GoogleAuth({
+    credentials: JSON.parse(readFileSync(keyFile, "utf8")),
+    scopes: ["https://www.googleapis.com/auth/spreadsheets.readonly"],
+  });
+
+  const now = new Date();
+  const currentKey = now.getFullYear() * 12 + now.getMonth() + 1;
   const client = await auth.getClient();
 
   const prisma = new PrismaClient();
@@ -48,6 +55,9 @@ async function main() {
     const unitByProject = new Map(units.map((u) => [u.projectNumber!.toUpperCase(), u.id]));
 
     let written = 0;
+    let skippedFuture = 0;
+    let minKey = Infinity;
+    let maxKey = -Infinity;
     const unknown = new Set<string>();
 
     for (const tab of tabs) {
@@ -58,6 +68,13 @@ async function main() {
       console.log(`Lapas ${tab}: ${periods.length} periodai (${periods.join(", ")}), ${readings.length} rodmenų įrašai`);
 
       for (const r of readings) {
+        const key = r.year * 12 + r.month;
+        if (key > currentKey) {
+          skippedFuture++;
+          continue;
+        }
+        minKey = Math.min(minKey, key);
+        maxKey = Math.max(maxKey, key);
         const unitId = unitByProject.get(r.projectNumber.toUpperCase());
         if (!unitId) {
           unknown.add(r.projectNumber);
@@ -83,7 +100,10 @@ async function main() {
       }
     }
 
+    const fmt = (k: number) => `${Math.floor((k - 1) / 12)}-${String(((k - 1) % 12) + 1).padStart(2, "0")}`;
     console.log(`${dryRun ? "[bandomasis] Būtų įrašyta" : "Įrašyta"}: ${written}`);
+    if (Number.isFinite(minKey)) console.log(`Laikotarpis: ${fmt(minKey)} – ${fmt(maxKey)}`);
+    if (skippedFuture) console.log(`Praleista ateities mėnesių įrašų: ${skippedFuture}`);
     if (unknown.size) {
       console.log(`Nerasti projektiniai nr. objekte „${building.name}" (${unknown.size}): ${[...unknown].sort().join(", ")}`);
     }
