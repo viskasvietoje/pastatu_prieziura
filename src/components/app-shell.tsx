@@ -11,6 +11,7 @@ import {
   UsersIcon,
   RightsIcon,
   LogoutIcon,
+  AdminIcon,
 } from "@/components/icons";
 
 type ShellUser = {
@@ -18,6 +19,7 @@ type ShellUser = {
   roleName: string;
   canAssignUsers: boolean;
   canManageRoles: boolean;
+  isAdmin: boolean;
 };
 
 function initials(name: string) {
@@ -30,6 +32,7 @@ function initials(name: string) {
 }
 
 function activeSection(pathname: string) {
+  if (pathname.startsWith("/app/admin")) return "admin";
   if (pathname.startsWith("/app/users")) return "users";
   if (pathname.startsWith("/app/roles")) return "rights";
   if (pathname.includes("/readings")) return "readings";
@@ -89,6 +92,12 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
           <RightsIcon />
           <span>Rolės ir teisės</span>
         </Link>
+        {user.isAdmin && (
+          <Link href="/app/admin" className={`nav ${active === "admin" ? "active" : ""}`}>
+            <AdminIcon />
+            <span>Administratoriaus panelė</span>
+          </Link>
+        )}
 
         <div className="profile">
           <div className="avatar">{initials(user.name)}</div>

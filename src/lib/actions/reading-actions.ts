@@ -3,8 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireUser, canAccessBuilding } from "@/lib/current-user";
-import { readingState } from "@/lib/readings";
-import { isLockedMonth } from "@/lib/scope";
+import { MONTHS_LT, readingState } from "@/lib/readings";
+import { isLockedMonth, previousYearMonth } from "@/lib/scope";
+import { describeChanges, logAction } from "@/lib/audit";
 
 export type ReadingRowInput = {
   unitId: string;
@@ -16,13 +17,12 @@ export type ReadingRowInput = {
 
 export type SaveReadingsResult = { error?: string; saved?: number };
 
-function parseField(v: string): number | null {
-  const trimmed = v.trim();
-  if (trimmed === "") return null;
-  const n = Number(trimmed);
-  if (!Number.isFinite(n) || n < 0) return null;
-  return n;
-}
+const FIELDS = [
+  { key: "coldWater", label: "ŠV", cumulative: true },
+  { key: "hotWater", label: "KV", cumulative: true },
+  { key: "heating", label: "Šildymas", cumulative: true },
+  { key: "electricity", label: "Elektra", cumulative: false },
+] as const;
 
 export async function saveReadingsAction(
   buildingId: string,
@@ -31,6 +31,7 @@ export async function saveReadingsAction(
   rows: ReadingRowInput[]
 ): Promise<SaveReadingsResult> {
   const user = await requireUser();
+  const isAdmin = user.isSystemRole;
 
   if (!user.permissions.canFillReadings || !canAccessBuilding(user, buildingId)) {
     return { error: "Neturite teisės pildyti šio objekto rodmenų." };
@@ -38,58 +39,84 @@ export async function saveReadingsAction(
   if (month < 1 || month > 12 || year < 2000 || year > 2100) {
     return { error: "Neteisingi metai arba mėnuo." };
   }
-  if (isLockedMonth(year, month)) {
-    return { error: "Šis mėnuo užrakintas: rodmenų keisti nebegalima." };
+  if (isLockedMonth(year, month) && !isAdmin) {
+    return { error: "Šis mėnuo užrakintas: rodmenis gali taisyti tik administratorius." };
   }
 
-  const units = await prisma.unit.findMany({
-    where: { buildingId, building: { organizationId: user.organizationId } },
-    select: { id: true, trackElectricity: true },
+  const building = await prisma.building.findFirst({
+    where: { id: buildingId, organizationId: user.organizationId },
+    select: { name: true },
   });
-  const trackByUnit = new Map(units.map((u) => [u.id, u.trackElectricity]));
+  if (!building) return { error: "Objektas nerastas." };
+
+  const unitIds = rows.map((r) => r.unitId);
+  const prev = previousYearMonth(year, month);
+  const units = await prisma.unit.findMany({
+    where: { buildingId, id: { in: unitIds } },
+    select: {
+      id: true,
+      number: true,
+      projectNumber: true,
+      trackElectricity: true,
+      readings: {
+        where: { OR: [{ year, month }, { year: prev.year, month: prev.month }] },
+      },
+    },
+  });
+  const unitById = new Map(units.map((u) => [u.id, u]));
+  const period = `${year}-${String(month).padStart(2, "0")}`;
 
   let saved = 0;
   for (const row of rows) {
-    if (!trackByUnit.has(row.unitId)) continue;
+    const unit = unitById.get(row.unitId);
+    if (!unit) continue;
+    const existing = unit.readings.find((r) => r.year === year && r.month === month);
+    const previous = unit.readings.find((r) => r.year === prev.year && r.month === prev.month);
 
-    const hasAnyRawValue = [row.coldWater, row.hotWater, row.heating, row.electricity].some(
-      (v) => v.trim() !== ""
-    );
-    if (!hasAnyRawValue) continue;
+    const values = {} as Record<(typeof FIELDS)[number]["key"], number | null>;
+    for (const f of FIELDS) {
+      const raw = row[f.key].trim();
+      if (raw === "") {
+        values[f.key] = null;
+        continue;
+      }
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n < 0) return { error: `${f.label}: įveskite neneigiamą skaičių.` };
+      const prevValue = previous?.[f.key];
+      if (f.cumulative && !isAdmin && prevValue !== null && prevValue !== undefined && n < prevValue) {
+        return { error: `${f.label}: praėjusio mėnesio rodiklio parodymas buvo ${prevValue}.` };
+      }
+      values[f.key] = n;
+    }
 
-    const coldWater = parseField(row.coldWater);
-    const hotWater = parseField(row.hotWater);
-    const heating = parseField(row.heating);
-    const electricity = parseField(row.electricity);
+    const allEmpty = FIELDS.every((f) => values[f.key] === null);
+    if (allEmpty && !existing) continue;
 
-    const allFilled =
-      readingState({ coldWater, hotWater, heating, electricity }, trackByUnit.get(row.unitId)!) === "ok";
-
+    const status = readingState(values, unit.trackElectricity) === "ok" ? "SUBMITTED" : "DRAFT";
+    const data = { ...values, status, submittedById: user.id, submittedAt: new Date() } as const;
     await prisma.meterReading.upsert({
-      where: { unitId_year_month: { unitId: row.unitId, year, month } },
-      create: {
-        unitId: row.unitId,
-        year,
-        month,
-        coldWater,
-        hotWater,
-        heating,
-        electricity,
-        status: allFilled ? "SUBMITTED" : "DRAFT",
-        submittedById: user.id,
-        submittedAt: new Date(),
-      },
-      update: {
-        coldWater,
-        hotWater,
-        heating,
-        electricity,
-        status: allFilled ? "SUBMITTED" : "DRAFT",
-        submittedById: user.id,
-        submittedAt: new Date(),
-      },
+      where: { unitId_year_month: { unitId: unit.id, year, month } },
+      create: { unitId: unit.id, year, month, ...data },
+      update: data,
     });
     saved += 1;
+
+    const changes = describeChanges(
+      FIELDS.map((f) => ({ label: f.label, from: existing?.[f.key], to: values[f.key] }))
+    );
+    if (changes) {
+      const label = unit.projectNumber ?? unit.number;
+      await logAction(
+        { id: user.id, name: user.name, organizationId: user.organizationId },
+        "reading.save",
+        `Rodmenys ${building.name}, ${label}, ${MONTHS_LT[month - 1].toLowerCase()} ${year}: ${changes}${
+          isLockedMonth(year, month) ? " (užrakintas mėnuo, taisė administratorius)" : ""
+        }`,
+        { entityType: "unit", entityId: unit.id, details: { period, before: existing ? {
+          coldWater: existing.coldWater, hotWater: existing.hotWater, heating: existing.heating, electricity: existing.electricity,
+        } : null, after: values } }
+      );
+    }
   }
 
   revalidatePath(`/app/objects/${buildingId}/readings`);

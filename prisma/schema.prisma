@@ -17,6 +17,26 @@ model Organization {
   users     User[]
   roles     Role[]
   buildings Building[]
+  auditLogs AuditLog[]
+}
+
+/// Who did what and when. actorName is a snapshot so entries stay readable
+/// after a user is renamed or removed.
+model AuditLog {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String?
+  user           User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  actorName      String
+  action         String // e.g. "reading.save", "unit.update"
+  entityType     String?
+  entityId       String?
+  summary        String
+  details        Json?
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId, createdAt])
 }
 
 /// A permission set. Organizations get a default set of roles on creation
@@ -59,6 +79,7 @@ model User {
 
   buildingAccess    BuildingAccess[]
   submittedReadings MeterReading[]   @relation("SubmittedBy")
+  auditLogs         AuditLog[]
 }
 
 enum UserStatus {

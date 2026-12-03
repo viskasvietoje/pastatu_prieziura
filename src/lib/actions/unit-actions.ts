@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireUser, canAccessBuilding } from "@/lib/current-user";
+import { describeChanges, logAction } from "@/lib/audit";
 import type { ActionResult } from "@/lib/actions/building-actions";
 import { UnitOccupancyStatus, UnitOwnerType, UnitType } from "@prisma/client";
 
@@ -45,6 +46,38 @@ function parseUnitFields(formData: FormData) {
   } as const;
 }
 
+const STATUS_LT: Record<string, string> = { VACANT: "Laisvas", RENTED: "Nuoma", SOLD: "Parduotas" };
+const OWNER_TYPE_LT: Record<string, string> = { INDIVIDUAL: "Fizinis asmuo", COMPANY: "Juridinis asmuo" };
+const TYPE_LT: Record<string, string> = { RESIDENTIAL: "Gyvenamoji", COMMERCIAL: "Komercinė" };
+
+type UnitFields = ReturnType<typeof parseUnitFields>;
+
+function unitDiff(before: Partial<Record<keyof UnitFields, unknown>>, after: UnitFields) {
+  const yesNo = (v: unknown) => (v === undefined ? undefined : v ? "Taip" : "Ne");
+  return describeChanges([
+    { label: "Projektinis nr.", from: before.projectNumber, to: after.projectNumber },
+    { label: "Buto nr.", from: before.number, to: after.number },
+    { label: "Aukštas", from: before.floor, to: after.floor },
+    { label: "Plotas", from: before.area, to: after.area },
+    { label: "Tipas", from: TYPE_LT[String(before.type)], to: TYPE_LT[after.type] },
+    { label: "Būsena", from: STATUS_LT[String(before.occupancyStatus)], to: STATUS_LT[after.occupancyStatus] },
+    { label: "Savininkas", from: before.ownerName, to: after.ownerName },
+    { label: "Savininko tipas", from: OWNER_TYPE_LT[String(before.ownerType)], to: OWNER_TYPE_LT[after.ownerType] },
+    { label: "Įmonės kodas", from: before.ownerCompanyCode, to: after.ownerCompanyCode },
+    { label: "PVM kodas", from: before.ownerVatCode, to: after.ownerVatCode },
+    { label: "Registro nr.", from: before.registryNumber, to: after.registryNumber },
+    { label: "Unikalus nr.", from: before.uniqueNumber, to: after.uniqueNumber },
+    { label: "Skaitliuko nr.", from: before.meterNumber, to: after.meterNumber },
+    { label: "Elektra sekama", from: yesNo(before.trackElectricity), to: yesNo(after.trackElectricity) },
+  ]);
+}
+
+const actorOf = (u: { id: string; name: string; organizationId: string }) => ({
+  id: u.id,
+  name: u.name,
+  organizationId: u.organizationId,
+});
+
 export async function createUnitAction(
   _prev: ActionResult,
   formData: FormData
@@ -74,9 +107,15 @@ export async function createUnitAction(
     return { error: `Patalpa Nr. ${fields.number} šiame objekte jau egzistuoja.` };
   }
 
-  await prisma.unit.create({
+  const createdUnit = await prisma.unit.create({
     data: { buildingId, ...fields },
   });
+  await logAction(
+    actorOf(user),
+    "unit.create",
+    `Sukurta patalpa ${fields.projectNumber ?? fields.number} objekte „${building.name}": ${unitDiff({}, fields)}`,
+    { entityType: "unit", entityId: createdUnit.id }
+  );
 
   revalidatePath(`/app/objects/${buildingId}/rooms`);
   revalidatePath(`/app/objects/${buildingId}/readings`);
@@ -93,7 +132,7 @@ export async function updateUnitAction(
 
   const unit = await prisma.unit.findFirst({
     where: { id: unitId, building: { organizationId: user.organizationId } },
-    select: { id: true, buildingId: true },
+    include: { building: { select: { name: true } } },
   });
   if (!unit) return { error: "Patalpa nerasta." };
 
@@ -118,6 +157,15 @@ export async function updateUnitAction(
     where: { id: unitId },
     data: fields,
   });
+  const changes = unitDiff(unit, fields);
+  if (changes) {
+    await logAction(
+      actorOf(user),
+      "unit.update",
+      `Patalpa ${fields.projectNumber ?? fields.number} („${unit.building.name}"): ${changes}`,
+      { entityType: "unit", entityId: unitId }
+    );
+  }
 
   revalidatePath(`/app/objects/${unit.buildingId}/rooms`);
   revalidatePath(`/app/objects/${unit.buildingId}/readings`);

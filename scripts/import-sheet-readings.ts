@@ -165,6 +165,24 @@ async function main() {
       console.log(`Skaitliukas priskirtas kitam butui nei lentelėje (${projectMismatch.size}):`);
       for (const m of [...projectMismatch].sort()) console.log(`  ${m}`);
     }
+    if (!dryRun) {
+      await prisma.auditLog.create({
+        data: {
+          organizationId: building.organizationId,
+          userId: null,
+          actorName: "Importo skriptas",
+          action: "import.sheets",
+          entityType: "building",
+          entityId: building.id,
+          summary: `${kind === "electricity" ? "Elektros" : "Vandens ir šildymo"} rodmenų importas iš Google Sheets į „${
+            building.name
+          }" (lapai ${tabs.join(", ")}): įrašyta ${written}${
+            Number.isFinite(minKey) ? `, laikotarpis ${fmt(minKey)} – ${fmt(maxKey)}` : ""
+          }`,
+          details: { sheetId, tabs, kind, written },
+        },
+      });
+    }
   } finally {
     await prisma.$disconnect();
   }

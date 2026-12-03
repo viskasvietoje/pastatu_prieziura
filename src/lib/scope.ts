@@ -35,15 +35,28 @@ export async function resolvePreferredBuildingId(user: CurrentUser): Promise<str
   return fallback?.id ?? null;
 }
 
+/** Readings for a month can be entered until this day of the following month. */
+export const LOCK_DAY = 20;
+
+function vilniusToday() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Vilnius",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+  }).formatToParts(new Date());
+  const get = (type: string) => Number(parts.find((p) => p.type === type)!.value);
+  return { year: get("year"), month: get("month"), day: get("day") };
+}
+
 /**
- * The month whose readings are being filled in right now: readings are
- * reported for the previous calendar month (usually by the 10th), so in
- * December the reporting month is November.
+ * The month whose readings are being filled in right now: last month until
+ * the 20th (Lithuanian time), after that the current month. So on 3 Dec it is
+ * November, and from 20 Dec November is closed and December is open.
  */
 export function reportingYearMonth() {
-  const now = new Date();
-  const month = now.getMonth(); // 0-based, i.e. already "previous month" as 1-based
-  return month === 0 ? { year: now.getFullYear() - 1, month: 12 } : { year: now.getFullYear(), month };
+  const t = vilniusToday();
+  return t.day >= LOCK_DAY ? { year: t.year, month: t.month } : previousYearMonth(t.year, t.month);
 }
 
 /** Months before the reporting month are closed and can no longer be changed. */

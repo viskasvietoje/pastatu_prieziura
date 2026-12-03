@@ -4,6 +4,7 @@ import Papa from "papaparse";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireUser, canAccessBuilding } from "@/lib/current-user";
+import { logAction } from "@/lib/audit";
 
 export type ImportUnitsResult = {
   error?: string;
@@ -116,6 +117,13 @@ export async function importUnitsFromCsvAction(
     if (existing) updated += 1;
     else created += 1;
   }
+
+  await logAction(
+    { id: user.id, name: user.name, organizationId: user.organizationId },
+    "unit.import",
+    `Patalpų importas iš CSV „${file.name}" į „${building.name}": sukurta ${created}, atnaujinta ${updated}, praleista ${skipped}`,
+    { entityType: "building", entityId: buildingId }
+  );
 
   revalidatePath(`/app/objects/${buildingId}/rooms`);
   revalidatePath(`/app/objects/${buildingId}/readings`);

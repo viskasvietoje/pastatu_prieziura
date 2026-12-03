@@ -4,6 +4,7 @@ import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/current-user";
+import { describeChanges, logAction } from "@/lib/audit";
 import type { ActionResult } from "@/lib/actions/building-actions";
 
 export async function createUserAction(
@@ -46,7 +47,7 @@ export async function createUserAction(
       ).map((b) => b.id)
     : [];
 
-  await prisma.user.create({
+  const createdUser = await prisma.user.create({
     data: {
       organizationId: user.organizationId,
       roleId,
@@ -57,6 +58,18 @@ export async function createUserAction(
       buildingAccess: { create: validBuildingIds.map((id) => ({ buildingId: id })) },
     },
   });
+
+  const buildingNames = validBuildingIds.length
+    ? (await prisma.building.findMany({ where: { id: { in: validBuildingIds } }, select: { name: true } }))
+        .map((b) => b.name)
+        .join(", ")
+    : "—";
+  await logAction(
+    { id: user.id, name: user.name, organizationId: user.organizationId },
+    "user.create",
+    `Pakviestas vartotojas ${name} (${email}), rolė „${role.name}", objektai: ${buildingNames}`,
+    { entityType: "user", entityId: createdUser.id }
+  );
 
   revalidatePath("/app/users");
   return { success: true };
@@ -74,6 +87,7 @@ export async function updateUserAccessAction(
 
   const target = await prisma.user.findFirst({
     where: { id: targetUserId, organizationId: user.organizationId },
+    include: { role: { select: { name: true } }, buildingAccess: { include: { building: { select: { name: true } } } } },
   });
   if (!target) return { error: "Vartotojas nerastas." };
 
@@ -98,6 +112,29 @@ export async function updateUserAccessAction(
       data: validBuildingIds.map((buildingId) => ({ userId: targetUserId, buildingId })),
     }),
   ]);
+
+  const names = (ids: string[]) =>
+    ids.length
+      ? prisma.building
+          .findMany({ where: { id: { in: ids } }, select: { name: true }, orderBy: { name: "asc" } })
+          .then((bs) => bs.map((b) => b.name).join(", "))
+      : Promise.resolve("");
+  const beforeBuildings = target.buildingAccess
+    .map((a) => a.building.name)
+    .sort((a, b) => a.localeCompare(b, "lt"))
+    .join(", ");
+  const changes = describeChanges([
+    { label: "Rolė", from: target.role.name, to: role.name },
+    { label: "Objektai", from: beforeBuildings, to: await names(validBuildingIds) },
+  ]);
+  if (changes) {
+    await logAction(
+      { id: user.id, name: user.name, organizationId: user.organizationId },
+      "user.update",
+      `Vartotojas ${target.name} (${target.email}): ${changes}`,
+      { entityType: "user", entityId: targetUserId }
+    );
+  }
 
   revalidatePath("/app/users");
   return { success: true };

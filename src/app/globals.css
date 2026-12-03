@@ -42,7 +42,7 @@ h3{font-size:17px;margin:0}
 .filters{padding:16px 20px;display:flex;align-items:end;gap:12px;flex-wrap:wrap}
 .field{display:flex;flex-direction:column;gap:5px;min-width:105px}
 .field label{font-size:12px;font-weight:600;color:#66758a}
-select,input[type=search],input[type=text],input[type=email],input[type=password],input[type=number]{border:1px solid #dbe1ea;background:#fff;border-radius:7px;color:#26374d;min-height:39px;padding:7px 11px}
+select,input[type=search],input[type=text],input[type=email],input[type=password],input[type=number],input[type=date]{border:1px solid #dbe1ea;background:#fff;border-radius:7px;color:#26374d;min-height:39px;padding:7px 11px}
 
 .btn{border:1px solid #dce3ee;background:#fff;color:#43546b;font-weight:600;border-radius:7px;padding:9px 14px;white-space:nowrap;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
 .btn.primary{background:#326ff0;color:#fff;border-color:#326ff0}
@@ -197,3 +197,21 @@ form:has(input[name="ownerType"][value="COMPANY"]:checked) .company-fields{displ
 }
 .checkrow{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:#43546b;margin-top:4px;cursor:pointer}
 input.reading.prefilled{color:#9aa3b2;font-style:italic}
+.reading-cell{vertical-align:top}
+input.reading.invalid{border-color:#d64545;background:#fdecec;color:#a12a2a}
+.field-error{color:#c0392b;font-size:11px;font-weight:600;margin-top:4px;max-width:180px;white-space:normal;line-height:1.3}
+.save-status{font-size:11px;margin-top:4px}
+.save-status.saving{color:#758196}
+.save-status.saved{color:#267b50}
+.save-status.error{color:#c0392b;font-weight:600;white-space:normal;max-width:200px}
+.audit-table td{vertical-align:top}
+.audit-time{font-variant-numeric:tabular-nums;color:#4b5567;font-size:13px}
+.audit-summary{white-space:normal;min-width:320px;line-height:1.45;font-size:13px}
+.audit-tag{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid #d8dee8;color:#4b5567;background:#fff}
+.audit-tag.cat-auth{border-color:#c9d3e3;color:#56657c}
+.audit-tag.cat-building{border-color:#b9cdf7;color:#2f5fc4}
+.audit-tag.cat-unit{border-color:#c9bfe8;color:#6450b3}
+.audit-tag.cat-reading{border-color:#b6dec8;color:#267b50}
+.audit-tag.cat-user{border-color:#f0c9b8;color:#b35a34}
+.audit-tag.cat-role{border-color:#ecd59c;color:#9a6d0b}
+.audit-tag.cat-import{border-color:#b4dbe0;color:#1f7480}

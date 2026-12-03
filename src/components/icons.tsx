@@ -50,3 +50,7 @@ export const SortDownIcon = base('<path d="M6 9 12 15 18 9"/>');
 export const LogoutIcon = base(
   '<path d="M10 17 15 12 10 7M15 12H3M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>'
 );
+export const AdminIcon = base(
+  '<path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6l-8-3Z"/><path d="M9 12h6M9 15.5h4M9 8.5h6"/>'
+);
+export const SearchIcon = base('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>');

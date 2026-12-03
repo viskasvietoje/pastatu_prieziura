@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/current-user";
-import { PERMISSION_KEYS, type PermissionKey } from "@/lib/permissions";
+import { PERMISSION_KEYS, PERMISSION_LABELS, type PermissionKey } from "@/lib/permissions";
+import { logAction } from "@/lib/audit";
 import type { ActionResult } from "@/lib/actions/building-actions";
 
 export async function toggleRolePermissionAction(
@@ -26,6 +27,12 @@ export async function toggleRolePermissionAction(
   if (role.isSystem) return { error: "Administratoriaus rolės negalima redaguoti." };
 
   await prisma.role.update({ where: { id: roleId }, data: { [permission]: value } });
+  await logAction(
+    { id: user.id, name: user.name, organizationId: user.organizationId },
+    "role.update",
+    `Rolė „${role.name}": ${PERMISSION_LABELS[permission]} — ${value ? "įjungta" : "išjungta"}`,
+    { entityType: "role", entityId: roleId }
+  );
 
   revalidatePath("/app/roles");
   return { success: true };

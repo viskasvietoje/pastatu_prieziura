@@ -2,7 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { requireUser } from "@/lib/current-user";
+import { requireUser, type CurrentUser } from "@/lib/current-user";
+import { describeChanges, logAction } from "@/lib/audit";
+
+const actorOf = (u: CurrentUser) => ({ id: u.id, name: u.name, organizationId: u.organizationId });
 
 export type ActionResult = { error?: string; success?: boolean };
 
@@ -66,6 +69,11 @@ export async function createBuildingAction(
     });
   }
 
+  await logAction(actorOf(user), "building.create", `Sukurtas objektas „${name}" (${address}, ${city})`, {
+    entityType: "building",
+    entityId: building.id,
+  });
+
   revalidatePath("/app/objects");
   revalidatePath("/app");
   return { success: true };
@@ -113,6 +121,24 @@ export async function updateBuildingAction(
     },
   });
 
+  const logoChange = logo.dataUrl ? "Logotipas: pakeistas" : removeLogo && building.logoDataUrl ? "Logotipas: pašalintas" : "";
+  const changes = [
+    describeChanges([
+      { label: "Pavadinimas", from: building.name, to: name },
+      { label: "Adresas", from: building.address, to: address },
+      { label: "Miestas", from: building.city, to: city },
+    ]),
+    logoChange,
+  ]
+    .filter(Boolean)
+    .join("; ");
+  if (changes) {
+    await logAction(actorOf(user), "building.update", `Objektas „${name}": ${changes}`, {
+      entityType: "building",
+      entityId: buildingId,
+    });
+  }
+
   revalidatePath("/app/objects");
   revalidatePath("/app");
   revalidatePath(`/app/objects/${buildingId}/rooms`);
@@ -134,7 +160,14 @@ export async function deleteBuildingAction(buildingId: string): Promise<ActionRe
   }
 
   // Cascades: units, their meter readings, and building-access rows.
+  const unitCount = await prisma.unit.count({ where: { buildingId } });
   await prisma.building.delete({ where: { id: buildingId } });
+  await logAction(
+    actorOf(user),
+    "building.delete",
+    `Ištrintas objektas „${building.name}" (${building.address}, ${building.city}) su ${unitCount} patalpomis ir jų rodmenimis`,
+    { entityType: "building", entityId: buildingId }
+  );
 
   revalidatePath("/app/objects");
   revalidatePath("/app");

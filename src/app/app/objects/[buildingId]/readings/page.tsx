@@ -57,7 +57,12 @@ export default async function ReadingsPage({
       heating: toFieldString(reading?.heating),
       electricity: toFieldString(reading?.electricity),
       prefilled: {},
+      previous: {},
     };
+    for (const f of PREFILL_FIELDS) {
+      const v = prevReading?.[f];
+      if (v !== null && v !== undefined) row.previous[f] = v;
+    }
     if (readingState(row, u.trackElectricity) === "ok") completed++;
 
     if (!locked && prevReading) {
@@ -110,8 +115,9 @@ export default async function ReadingsPage({
         month={month}
         statusFilter={statusFilter}
         initialUnits={unitRows}
-        canEdit={user.permissions.canFillReadings && !locked}
+        canEdit={user.permissions.canFillReadings && (!locked || user.isSystemRole)}
         locked={locked}
+        isAdmin={user.isSystemRole}
       />
     </>
   );

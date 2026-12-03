@@ -2,6 +2,7 @@ import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
+import { logAction } from "@/lib/audit";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   session: { strategy: "jwt" },
@@ -27,9 +28,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         }
 
         const valid = await bcrypt.compare(password, user.passwordHash);
+        const actor = { id: user.id, name: user.name, organizationId: user.organizationId };
         if (!valid) {
+          await logAction(actor, "auth.login_failed", `Nesėkmingas prisijungimas (${user.email}): neteisingas slaptažodis`, {
+            entityType: "user",
+            entityId: user.id,
+          });
           return null;
         }
+        await logAction(actor, "auth.login", `Prisijungė ${user.email}`, { entityType: "user", entityId: user.id });
 
         return { id: user.id, email: user.email, name: user.name };
       },

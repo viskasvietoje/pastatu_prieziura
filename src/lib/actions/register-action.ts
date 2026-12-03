@@ -3,6 +3,7 @@
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { signIn } from "@/auth";
+import { logAction } from "@/lib/audit";
 import { DEFAULT_ROLES, SYSTEM_ADMIN_ROLE_NAME } from "@/lib/permissions";
 
 export type RegisterResult = { error?: string };
@@ -53,7 +54,7 @@ export async function registerAction(
 
   const passwordHash = await bcrypt.hash(password, 12);
 
-  await prisma.$transaction(async (tx) => {
+  const created = await prisma.$transaction(async (tx) => {
     const organization = await tx.organization.create({
       data: { name: displayName, slug },
     });
@@ -68,7 +69,7 @@ export async function registerAction(
 
     const adminRole = roles.find((r) => r.name === SYSTEM_ADMIN_ROLE_NAME)!;
 
-    await tx.user.create({
+    return tx.user.create({
       data: {
         organizationId: organization.id,
         roleId: adminRole.id,
@@ -78,6 +79,13 @@ export async function registerAction(
       },
     });
   });
+
+  await logAction(
+    { id: created.id, name: created.name, organizationId: created.organizationId },
+    "auth.register",
+    `Užsiregistravo ${email} (sukurta nauja paskyra)`,
+    { entityType: "user", entityId: created.id }
+  );
 
   await signIn("credentials", { email, password, redirectTo: "/app" });
   return {};
