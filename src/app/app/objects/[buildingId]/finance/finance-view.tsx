@@ -1,0 +1,362 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { CloseIcon, SortDownIcon, SortIcon, SortUpIcon } from "@/components/icons";
+import { MONTHS_LT } from "@/lib/readings";
+import type { FinanceState, MonthTotals, UnitFinance } from "@/lib/finance";
+
+const moneyFmt = new Intl.NumberFormat("lt-LT", { style: "currency", currency: "EUR" });
+const money = (milli: number) => moneyFmt.format(milli / 1000);
+
+const STATE_LABEL: Record<FinanceState, string> = {
+  debt: "Skola",
+  waiting: "Laukiama apmokėjimo",
+  paid: "Apmokėta",
+  overpaid: "Permoka",
+};
+const STATE_ORDER: Record<FinanceState, number> = { debt: 0, waiting: 1, paid: 2, overpaid: 3 };
+const OCCUPANCY: Record<UnitFinance["occupancyStatus"], string> = {
+  RENTED: "Nuomojamas",
+  SOLD: "Parduotas",
+  VACANT: "Parduodamas",
+};
+
+const sectionOf = (u: UnitFinance) =>
+  /^[A-Za-zĄČĘĖĮŠŲŪŽąčęėįšųūž]/.exec(u.projectNumber?.trim() ?? "")?.[0].toUpperCase() ?? null;
+const naturalCompare = (a: string, b: string) => a.localeCompare(b, "lt", { numeric: true, sensitivity: "base" });
+const unitLabel = (u: UnitFinance) => u.projectNumber ?? `Butas ${u.number}`;
+const monthLabel = (year: number, month: number) => `${MONTHS_LT[month - 1]} ${year}`;
+
+type SortKey = "projectNumber" | "balance" | "state";
+
+export function FinanceView({
+  units,
+  months,
+  unassigned,
+}: {
+  units: UnitFinance[];
+  months: MonthTotals[];
+  unassigned: { count: number; milli: number };
+}) {
+  const [section, setSection] = useState("all");
+  const [state, setState] = useState<"all" | FinanceState>("all");
+  const [onlyInvoiced, setOnlyInvoiced] = useState(true);
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "projectNumber", dir: 1 });
+  const [openId, setOpenId] = useState<string | null>(null);
+
+  const withHistory = units.filter((u) => u.entries.length > 0 || u.issueInvoice);
+  const debt = withHistory.filter((u) => u.balanceMilli > 0).reduce((s, u) => s + u.balanceMilli, 0);
+  const overdue = withHistory.filter((u) => u.state === "debt");
+  const overdueMilli = overdue.reduce((s, u) => s + u.balanceMilli - u.notDueMilli, 0);
+  const credit = withHistory.filter((u) => u.balanceMilli < 0).reduce((s, u) => s - u.balanceMilli, 0);
+  const recent = months.slice(-12).reverse();
+  const maxMonth = Math.max(1, ...recent.map((m) => Math.max(m.invoicedMilli, m.paidMilli)));
+  const last12 = recent.reduce((a, m) => ({ inv: a.inv + m.invoicedMilli, paid: a.paid + m.paidMilli }), { inv: 0, paid: 0 });
+
+  const sections = useMemo(
+    () => [...new Set(units.map(sectionOf).filter((x): x is string => x !== null))].sort(naturalCompare),
+    [units]
+  );
+
+  const q = query.trim().toLowerCase();
+  const rows = (onlyInvoiced ? withHistory : units)
+    .filter(
+      (u) =>
+        (section === "all" || sectionOf(u) === section) &&
+        (state === "all" || u.state === state) &&
+        (!q || `${u.projectNumber ?? ""} ${u.number} ${u.ownerName ?? ""}`.toLowerCase().includes(q))
+    )
+    .sort((a, b) => {
+      let d = 0;
+      if (sort.key === "balance") d = a.balanceMilli - b.balanceMilli;
+      if (sort.key === "state") d = STATE_ORDER[a.state] - STATE_ORDER[b.state];
+      if (d === 0) d = naturalCompare(unitLabel(a), unitLabel(b)) * (sort.key === "projectNumber" ? 1 : sort.dir);
+      return d * sort.dir;
+    });
+
+  const sortHeader = (key: SortKey, label: string) => (
+    <button
+      type="button"
+      className="sort-btn"
+      onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : key === "balance" ? -1 : 1 }))}
+    >
+      {label}
+      {sort.key !== key ? <SortIcon /> : sort.dir === 1 ? <SortUpIcon /> : <SortDownIcon />}
+    </button>
+  );
+
+  const open = units.find((u) => u.id === openId) ?? null;
+
+  return (
+    <>
+      <div className="metrics">
+        <div className="metric">
+          <div className="label">Skolos iš viso</div>
+          <strong style={{ color: debt > 0 ? "#c0392b" : undefined }}>{money(debt)}</strong>
+          <div className="muted">
+            Pradelsta: {money(overdueMilli)} · {overdue.length} butai
+          </div>
+        </div>
+        <div className="metric">
+          <div className="label">Per 12 mėn.</div>
+          <strong>{money(last12.paid)}</strong>
+          <div className="muted">gauta iš {money(last12.inv)} išrašytų</div>
+        </div>
+        <div className="metric">
+          <div className="label">Permokos</div>
+          <strong style={{ color: "#248256" }}>{money(credit)}</strong>
+          <div className="muted">
+            {unassigned.count > 0
+              ? `Nepriskirtų mokėjimų: ${unassigned.count} (${money(unassigned.milli)})`
+              : "Visi mokėjimai priskirti butams"}
+          </div>
+        </div>
+      </div>
+
+      <div className="panel">
+        <div className="panel-title">
+          <h3>Butų likučiai</h3>
+          <span className="muted">Likutis = išrašytos sąskaitos − mokėjimai (+ pataisos)</span>
+        </div>
+
+        <div className="filters">
+          <div className="field">
+            <label htmlFor="fin-search">Paieška</label>
+            <input
+              id="fin-search"
+              type="search"
+              placeholder="Projektinis nr. arba savininkas"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+          {sections.length > 0 && (
+            <div className="field">
+              <label htmlFor="fin-korpusas">Korpusas</label>
+              <select id="fin-korpusas" value={section} onChange={(e) => setSection(e.target.value)}>
+                <option value="all">Visi korpusai</option>
+                {sections.map((k) => (
+                  <option key={k} value={k}>
+                    {k} korpusas
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div className="field">
+            <label htmlFor="fin-state">Būsena</label>
+            <select id="fin-state" value={state} onChange={(e) => setState(e.target.value as typeof state)}>
+              <option value="all">Visos būsenos</option>
+              {(Object.keys(STATE_LABEL) as FinanceState[]).map((s) => (
+                <option key={s} value={s}>
+                  {STATE_LABEL[s]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <label className="check-inline">
+            <input type="checkbox" checked={onlyInvoiced} onChange={(e) => setOnlyInvoiced(e.target.checked)} />
+            Tik butai su sąskaitomis
+          </label>
+        </div>
+
+        <div className="scroll">
+          <table className="units-cards finance-cards">
+            <thead>
+              <tr>
+                <th>{sortHeader("projectNumber", "Projektinis nr.")}</th>
+                <th>Savininkas</th>
+                <th>Paskutinė sąskaita</th>
+                <th className="num">Išrašyta</th>
+                <th className="num">Sumokėta</th>
+                <th className="num">{sortHeader("balance", "Likutis")}</th>
+                <th>{sortHeader("state", "Būsena")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.length === 0 ? (
+                <tr>
+                  <td colSpan={7} style={{ padding: 24, textAlign: "center" }}>
+                    Pagal šį filtrą duomenų nėra.
+                  </td>
+                </tr>
+              ) : (
+                rows.map((u) => (
+                  <tr key={u.id} className={`fin-${u.state}`}>
+                    <td>
+                      <button type="button" className="unit-link" onClick={() => setOpenId(u.id)} title="Sąskaitos ir mokėjimai">
+                        {unitLabel(u)}
+                      </button>
+                      <div className="muted">{OCCUPANCY[u.occupancyStatus]}</div>
+                    </td>
+                    <td>{u.ownerName ?? <span className="muted">—</span>}</td>
+                    <td>
+                      {u.lastInvoice ? (
+                        <>
+                          {money(u.lastInvoice.grandTotalMilli)}
+                          <div className="muted">
+                            {u.lastInvoice.label} · {monthLabel(u.lastInvoice.year, u.lastInvoice.month).toLowerCase()}
+                          </div>
+                        </>
+                      ) : (
+                        <span className="muted">—</span>
+                      )}
+                    </td>
+                    <td className="num">{money(u.invoicedMilli)}</td>
+                    <td className="num">{money(u.paidMilli)}</td>
+                    <td className="num">
+                      <strong className={u.balanceMilli > 0 ? "amount-debt" : u.balanceMilli < 0 ? "amount-credit" : undefined}>
+                        {money(u.balanceMilli)}
+                      </strong>
+                    </td>
+                    <td>
+                      <span className={`pill fin-pill ${u.state}`}>{STATE_LABEL[u.state]}</span>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="panel">
+        <div className="panel-title">
+          <h3>Pagal mėnesius</h3>
+          <span className="muted">Sąskaitos pagal laikotarpį, mokėjimai pagal gavimo datą</span>
+        </div>
+        <div className="scroll">
+          <table className="month-totals">
+            <thead>
+              <tr>
+                <th>Mėnuo</th>
+                <th className="num">Išrašyta</th>
+                <th className="num">Gauta</th>
+                <th aria-label="Palyginimas" />
+              </tr>
+            </thead>
+            <tbody>
+              {recent.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="muted" style={{ padding: 24, textAlign: "center" }}>
+                    Finansinių duomenų dar nėra.
+                  </td>
+                </tr>
+              ) : (
+                recent.map((m) => (
+                  <tr key={`${m.year}-${m.month}`}>
+                    <td>{monthLabel(m.year, m.month)}</td>
+                    <td className="num">{money(m.invoicedMilli)}</td>
+                    <td className="num">{money(m.paidMilli)}</td>
+                    <td className="month-bars">
+                      <span className="bar invoiced" style={{ width: `${(m.invoicedMilli / maxMonth) * 100}%` }} />
+                      <span className="bar paid" style={{ width: `${(m.paidMilli / maxMonth) * 100}%` }} />
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+        <div className="month-legend muted">
+          <span>
+            <span className="swatch invoiced" /> Išrašyta
+          </span>
+          <span>
+            <span className="swatch paid" /> Gauta
+          </span>
+        </div>
+      </div>
+
+      {open && <LedgerDialog unit={open} onClose={() => setOpenId(null)} />}
+    </>
+  );
+}
+
+function LedgerDialog({ unit, onClose }: { unit: UnitFinance; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const entries = [...unit.entries].reverse();
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div
+        className="modal ledger-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ledger-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="modal-head">
+          <div>
+            <h3 id="ledger-title">{unitLabel(unit)}</h3>
+            <div className="muted">
+              {unit.ownerName ?? "Savininkas nenurodytas"} · {OCCUPANCY[unit.occupancyStatus]}
+            </div>
+          </div>
+          <button type="button" className="link-btn" onClick={onClose} aria-label="Uždaryti">
+            <CloseIcon />
+          </button>
+        </div>
+
+        <div className="ledger-summary">
+          <div>
+            <span className="muted">Išrašyta</span>
+            <strong>{money(unit.invoicedMilli)}</strong>
+          </div>
+          <div>
+            <span className="muted">Sumokėta</span>
+            <strong>{money(unit.paidMilli)}</strong>
+          </div>
+          <div>
+            <span className="muted">Likutis</span>
+            <strong className={unit.balanceMilli > 0 ? "amount-debt" : unit.balanceMilli < 0 ? "amount-credit" : undefined}>
+              {money(unit.balanceMilli)}
+            </strong>
+          </div>
+        </div>
+
+        <div className="ledger-scroll">
+          <table className="ledger-table">
+            <thead>
+              <tr>
+                <th>Data</th>
+                <th>Įrašas</th>
+                <th className="num">Suma</th>
+                <th className="num">Likutis</th>
+              </tr>
+            </thead>
+            <tbody>
+              {entries.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="muted" style={{ textAlign: "center", padding: 16 }}>
+                    Įrašų nėra.
+                  </td>
+                </tr>
+              ) : (
+                entries.map((e, i) => (
+                  <tr key={i} className={`ledger-${e.kind}`}>
+                    <td>{e.date}</td>
+                    <td>
+                      {e.label}
+                      {e.note && <div className="muted small-note">{e.note}</div>}
+                    </td>
+                    <td className="num">{e.amountMilli > 0 ? money(e.amountMilli) : `− ${money(-e.amountMilli)}`}</td>
+                    <td className="num">{money(e.balanceMilli)}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}

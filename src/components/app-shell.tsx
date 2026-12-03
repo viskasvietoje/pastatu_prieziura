@@ -8,6 +8,7 @@ import {
   ObjectsIcon,
   RoomsIcon,
   ReadingsIcon,
+  FinanceIcon,
   UsersIcon,
   RightsIcon,
   LogoutIcon,
@@ -19,6 +20,7 @@ type ShellUser = {
   roleName: string;
   canAssignUsers: boolean;
   canManageRoles: boolean;
+  canViewFinance: boolean;
   isAdmin: boolean;
 };
 
@@ -36,6 +38,7 @@ function activeSection(pathname: string) {
   if (pathname.startsWith("/app/users")) return "users";
   if (pathname.startsWith("/app/roles")) return "rights";
   if (pathname.includes("/readings")) return "readings";
+  if (pathname.includes("/finance")) return "finance";
   if (pathname.includes("/rooms")) return "rooms";
   if (pathname.startsWith("/app/objects")) return "objects";
   return "overview";
@@ -74,6 +77,12 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
           <ReadingsIcon />
           <span>Rodmenys</span>
         </Link>
+        {user.canViewFinance && (
+          <Link href="/app/finance" className={`nav ${active === "finance" ? "active" : ""}`}>
+            <FinanceIcon />
+            <span>Finansai</span>
+          </Link>
+        )}
 
         <div className="tiny">Administravimas</div>
         <Link

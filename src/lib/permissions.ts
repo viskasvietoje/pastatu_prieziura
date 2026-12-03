@@ -6,6 +6,9 @@ export const PERMISSION_KEYS = [
   "canAssignUsers",
   "canManageRoles",
   "canExportData",
+  "canViewFinance",
+  "canManageFinance",
+  "canManageTariffs",
 ] as const;
 
 export type PermissionKey = (typeof PERMISSION_KEYS)[number];
@@ -18,6 +21,9 @@ export const PERMISSION_LABELS: Record<PermissionKey, string> = {
   canAssignUsers: "Priskirti vartotojus objektams",
   canManageRoles: "Valdyti roles ir teises",
   canExportData: "Eksportuoti duomenis",
+  canViewFinance: "Matyti finansus (sąskaitos, mokėjimai, skolos)",
+  canManageFinance: "Išrašyti sąskaitas ir tvarkyti mokėjimus",
+  canManageTariffs: "Keisti tarifus",
 };
 
 export type Permissions = Record<PermissionKey, boolean>;
@@ -36,6 +42,9 @@ export const DEFAULT_ROLES: Array<{ name: string; isSystem: boolean } & Permissi
     canAssignUsers: true,
     canManageRoles: true,
     canExportData: true,
+    canViewFinance: true,
+    canManageFinance: true,
+    canManageTariffs: true,
   },
   {
     name: "Pastato valdytojas",
@@ -47,6 +56,9 @@ export const DEFAULT_ROLES: Array<{ name: string; isSystem: boolean } & Permissi
     canAssignUsers: false,
     canManageRoles: false,
     canExportData: true,
+    canViewFinance: false,
+    canManageFinance: false,
+    canManageTariffs: false,
   },
   {
     name: "Atsakingas asmuo",
@@ -58,6 +70,9 @@ export const DEFAULT_ROLES: Array<{ name: string; isSystem: boolean } & Permissi
     canAssignUsers: false,
     canManageRoles: false,
     canExportData: false,
+    canViewFinance: false,
+    canManageFinance: false,
+    canManageTariffs: false,
   },
   {
     name: "Skaitytojas",
@@ -69,5 +84,8 @@ export const DEFAULT_ROLES: Array<{ name: string; isSystem: boolean } & Permissi
     canAssignUsers: false,
     canManageRoles: false,
     canExportData: true,
+    canViewFinance: false,
+    canManageFinance: false,
+    canManageTariffs: false,
   },
 ];

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import type { Permissions } from "@/lib/permissions";
+import { PERMISSION_KEYS, type Permissions } from "@/lib/permissions";
 
 export type CurrentUser = {
   id: string;
@@ -49,15 +49,11 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
     roleId: user.roleId,
     roleName: user.role.name,
     isSystemRole: user.role.isSystem,
-    permissions: {
-      canViewData: user.role.canViewData,
-      canFillReadings: user.role.canFillReadings,
-      canApproveReadings: user.role.canApproveReadings,
-      canManageUnits: user.role.canManageUnits,
-      canAssignUsers: user.role.canAssignUsers,
-      canManageRoles: user.role.canManageRoles,
-      canExportData: user.role.canExportData,
-    },
+    // The built-in administrator role always has every permission, including
+    // ones added after the role row was created.
+    permissions: Object.fromEntries(
+      PERMISSION_KEYS.map((k) => [k, user.role.isSystem || user.role[k]])
+    ) as Permissions,
     accessibleBuildingIds: user.role.isSystem
       ? "all"
       : user.buildingAccess.map((a) => a.buildingId),

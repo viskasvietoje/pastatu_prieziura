@@ -34,6 +34,9 @@ export const RoomsIcon = base('<path d="M3 10l9-7 9 7v11H3zM9 21v-8h6v8"/>');
 export const ReadingsIcon = base(
   '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8v4H8zM8 15h3m2 0h3m-8 3h8"/>'
 );
+export const FinanceIcon = base(
+  '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>'
+);
 export const UsersIcon = base(
   '<circle cx="9" cy="7" r="3"/><path d="M2 21v-3a7 7 0 0 1 14 0v3M17 4a3 3 0 0 1 0 6m1 4a5 5 0 0 1 4 5v2"/>'
 );

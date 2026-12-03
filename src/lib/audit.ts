@@ -31,6 +31,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "user.update": "Vartotojo teisės",
   "role.update": "Rolės teisė",
   "import.sheets": "Rodmenų importas",
+  "import.billing": "Finansų importas",
 };
 
 /**

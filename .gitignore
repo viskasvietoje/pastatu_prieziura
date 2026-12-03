@@ -43,3 +43,6 @@ next-env.d.ts
 
 # Google service account key (never commit)
 /secrets
+
+# Vienkartinių importų failai (pvz. senos sistemos app.db)
+/import

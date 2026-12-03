@@ -58,6 +58,9 @@ model Role {
   canAssignUsers     Boolean @default(false)
   canManageRoles     Boolean @default(false)
   canExportData      Boolean @default(false)
+  canViewFinance     Boolean @default(false)
+  canManageFinance   Boolean @default(false)
+  canManageTariffs   Boolean @default(false)
 
   users User[]
 
@@ -101,8 +104,13 @@ model Building {
   logoDataUrl String?
   createdAt   DateTime @default(now())
 
-  units          Unit[]
-  buildingAccess BuildingAccess[]
+  units             Unit[]
+  buildingAccess    BuildingAccess[]
+  tariffMonths      TariffMonth[]
+  invoices          Invoice[]
+  payments          Payment[]
+  payerAliases      PayerAlias[]
+  ledgerAdjustments LedgerAdjustment[]
 }
 
 /// Which users can see/act on which buildings. Users whose Role has
@@ -146,10 +154,24 @@ model Unit {
   ownerType        UnitOwnerType @default(INDIVIDUAL)
   ownerCompanyCode String? // Įmonės kodas
   ownerVatCode     String? // PVM mokėtojo kodas
+  ownerAddress     String? // Mokėtojo adresas sąskaitoje
+
+  /// Sąskaitos. Serija ir PVM pagal occupancyStatus: RENTED → MNK 0 %, SOLD → KMN 21 %.
+  issueInvoice      Boolean  @default(false) // „Rašoma sąskaita“
+  addressNumber     String? // Tikras buto numeris pagal adresą, rodomas sąskaitoje
+  invoiceEmail      String?
+  bccEmails         String[]
+  /// Apartment.id komunalinių sąskaitų sistemoje (importui ir palyginimui).
+  legacyApartmentId Int?
 
   createdAt DateTime @default(now())
 
-  readings MeterReading[]
+  readings          MeterReading[]
+  serviceLines      UnitServiceLine[]
+  invoices          Invoice[]
+  payments          Payment[]
+  payerAliases      PayerAlias[]
+  ledgerAdjustments LedgerAdjustment[]
 
   @@unique([buildingId, number])
 }
@@ -180,10 +202,10 @@ model MeterReading {
   year  Int
   month Int // 1-12
 
-  coldWater   Float?
-  hotWater    Float?
-  heating     Float?
-  electricity Float?
+  coldWater         Float?
+  hotWater          Float?
+  heating           Float?
+  electricity       Float?
   /// True for old values imported from Google Sheets: that month's consumption, not a meter reading.
   electricityLegacy Boolean @default(false)
 
@@ -203,4 +225,190 @@ enum MeterReadingStatus {
   DRAFT // Nepilna / neužpildyta
   SUBMITTED // Pateikta
   APPROVED // Patvirtinta (tvirtinti mėnesio rodmenis)
+}
+
+// ─── Finansai ────────────────────────────────────────────────────────────
+// Pinigai: sveiki skaičiai milli-EUR (1 = 0,001 €), tarifai micro-EUR
+// (1 = 0,000001 €) — kaip komunalinių sąskaitų sistemoje, kad jos
+// skaičiavimas persikeltų be pakeitimų.
+
+enum BillingService {
+  ELECTRICITY
+  POWER_FEE // Galios dedamoji
+  HOT_WATER
+  COLD_WATER
+  METER_FEE // Skaitiklio mokestis
+  HEATING
+  OTHER
+}
+
+enum ServiceLineKind {
+  COMMON // kiekis iš rodmenų, kaina iš mėnesio tarifų
+  INDIVIDUAL // kiekis ir kaina įrašyti pačioje eilutėje
+}
+
+/// Buto sąskaitos eilutės (kas įtraukiama į sąskaitą ir kaip skaičiuojama).
+model UnitServiceLine {
+  id         String          @id @default(cuid())
+  unitId     String
+  unit       Unit            @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  sortOrder  Int             @default(0)
+  active     Boolean         @default(true)
+  name       String
+  unitLabel  String // kWh, m³, vnt
+  service    BillingService
+  kind       ServiceLineKind
+  quantity   Float?
+  priceMicro Int?
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+}
+
+/// Objekto tarifai vienam mėnesiui — visada matoma, kas kurį mėnesį taikyta.
+model TariffMonth {
+  id               String   @id @default(cuid())
+  buildingId       String
+  building         Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  year             Int
+  month            Int
+  coldWaterMicro   Int?
+  hotWaterMicro    Int?
+  heatingMicro     Int?
+  electricityMicro Int?
+  meterFeeMicro    Int?
+  note             String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([buildingId, year, month])
+}
+
+enum InvoiceSource {
+  APP // išrašyta šioje sistemoje
+  LEGACY_APP // perkelta iš komunalinių sąskaitų sistemos (su eilutėmis)
+  SHEETS // istorinė suma iš A/B/C Buh lapo (be eilučių)
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  SENT
+}
+
+model Invoice {
+  id         String   @id @default(cuid())
+  buildingId String
+  building   Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  unitId     String
+  unit       Unit     @relation(fields: [unitId], references: [id], onDelete: Cascade)
+
+  /// Už kurį mėnesį.
+  year  Int
+  month Int
+
+  series    String? // MNK | KMN
+  number    Int?
+  issueDate DateTime?
+  dueDate   DateTime?
+  vatRate   Int? // %
+
+  totalMilli          Int // be PVM
+  vatMilli            Int
+  grandTotalMilli     Int // „Bendra suma“, be skolos
+  openingBalanceMilli Int @default(0) // „Pradinė skola“ (+ skola, − permoka)
+  payableMilli        Int // „Viso mokėti“
+
+  status InvoiceStatus @default(ISSUED)
+  source InvoiceSource
+  pdfKey String?
+
+  sentAt    DateTime?
+  sentTo    String?
+  sentError String?
+
+  legacyId  Int?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  lines    InvoiceLine[]
+  payments Payment[]
+
+  @@unique([buildingId, series, number])
+  @@unique([buildingId, legacyId])
+  @@index([buildingId, year, month])
+  @@index([unitId, year, month])
+}
+
+model InvoiceLine {
+  id         String          @id @default(cuid())
+  invoiceId  String
+  invoice    Invoice         @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  sortOrder  Int             @default(0)
+  name       String
+  unitLabel  String
+  service    BillingService?
+  quantity   Float?
+  priceMicro Int?
+  sumMilli   Int
+  note       String?
+}
+
+enum PaymentSource {
+  BANK // banko išrašas
+  MANUAL
+  LEGACY_APP // perkelta iš komunalinių sąskaitų sistemos
+  SHEETS // iš A/B/C Buh lapo (tiksli data nežinoma — mėnesio 1 d.)
+}
+
+model Payment {
+  id          String        @id @default(cuid())
+  buildingId  String
+  building    Building      @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  unitId      String?
+  unit        Unit?         @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  invoiceId   String?
+  invoice     Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  date        DateTime      @db.Date
+  amountMilli Int
+  payer       String?
+  purpose     String?
+  source      PaymentSource
+  verified    Boolean       @default(false)
+  /// Banko eilutės apsauga nuo dvigubo įkėlimo.
+  dedupeKey   String?       @unique
+  legacyId    Int?
+  note        String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([buildingId, date])
+  @@index([unitId, date])
+}
+
+/// Mokėtojo vardas banko išraše → butas.
+model PayerAlias {
+  id         String   @id @default(cuid())
+  buildingId String
+  building   Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  name       String
+  unitId     String
+  unit       Unit     @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@unique([buildingId, name])
+}
+
+/// Likučio pataisa, pvz. pradinis likutis, kurio nėra mėnesių stulpeliuose.
+/// amountMilli > 0 — skola didėja, < 0 — mažėja.
+model LedgerAdjustment {
+  id          String   @id @default(cuid())
+  buildingId  String
+  building    Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  unitId      String
+  unit        Unit     @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  date        DateTime @db.Date
+  amountMilli Int
+  reason      String
+  imported    Boolean  @default(false)
+  createdAt   DateTime @default(now())
 }

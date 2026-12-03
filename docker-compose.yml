@@ -30,6 +30,8 @@ services:
       - "${APP_PORT:-3000}:3000"
     volumes:
       - ./secrets:/app/secrets:ro
+      # Failai vienkartiniams importams (pvz. senos sąskaitų sistemos app.db)
+      - ./import:/app/import:ro
 
 volumes:
   db_data:

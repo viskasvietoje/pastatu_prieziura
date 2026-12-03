@@ -1,0 +1,570 @@
+/**
+ * Moves one building's billing history out of the komunalinių sąskaitų sistema
+ * (its SQLite app.db) and the A/B/C Buh ledger tabs into this database.
+ *
+ *   npm run import:billing -- --building "Monopolio Namai" \
+ *     --legacy-db /app/import/app.db [--legacy-project monopolio-namai] \
+ *     --buh-sheet <spreadsheetId> [--tabs "A Buh,B Buh,C Buh"] \
+ *     [--inspect] [--apply] [--opening-balance]
+ *
+ * Without --apply nothing is written: it prints what would be imported and a
+ * reconciliation (legacy app ↔ Buh sheet ↔ balance in column K).
+ *
+ * What it does:
+ * - legacy apartments are matched to units by code = Projektinis nr.;
+ *   invoice settings (rašoma sąskaita, el. paštai, adreso nr.) and the
+ *   service lines are taken from the legacy app, owner details only fill gaps;
+ * - tariffs become one TariffMonth per month from the first validFrom on;
+ * - legacy invoices (with lines) and payments are copied as they are;
+ * - Buh months the legacy app has no invoice for become SHEETS invoices
+ *   (amount only, for the month before the column); Buh payment terms the
+ *   legacy app does not have become SHEETS payments dated the 1st of the month;
+ * - with --opening-balance the difference between the imported history and
+ *   column K is booked as an opening LedgerAdjustment.
+ *
+ * Re-running replaces everything a previous run imported (LEGACY_APP / SHEETS
+ * invoices and payments, imported adjustments, payer aliases, service lines).
+ */
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { GoogleAuth } from "google-auth-library";
+import {
+  PrismaClient,
+  type BillingService,
+  type InvoiceStatus,
+  type Prisma,
+  type UnitOccupancyStatus,
+} from "@prisma/client";
+import { parseBuhTab, type BuhApartment, type BuhTab } from "../src/lib/billing-import/buh-parser";
+import { readLegacyDb, yearMonthOf, type LegacyData } from "../src/lib/billing-import/legacy-db";
+
+function arg(name: string): string | undefined {
+  const i = process.argv.indexOf(`--${name}`);
+  return i !== -1 ? process.argv[i + 1] : undefined;
+}
+const flag = (name: string) => process.argv.includes(`--${name}`);
+
+const eur = (milli: number) => (milli / 1000).toFixed(2);
+const ymKey = (year: number, month: number) => year * 12 + (month - 1);
+const ymLabel = (key: number) => `${Math.floor(key / 12)}-${String((key % 12) + 1).padStart(2, "0")}`;
+const normCode = (s: string | null | undefined) => (s ?? "").trim().toUpperCase();
+
+/** Calendar day of a stored timestamp, as a @db.Date value. */
+function dayOf(d: Date) {
+  const s = new Date(d.getTime() + 12 * 3600 * 1000);
+  return new Date(Date.UTC(s.getUTCFullYear(), s.getUTCMonth(), s.getUTCDate()));
+}
+const isoDay = (d: Date) => d.toISOString().slice(0, 10);
+
+const STATUS: Record<string, UnitOccupancyStatus> = {
+  NUOMOJAMAS: "RENTED",
+  PARDUOTAS: "SOLD",
+  PARDUODAMAS: "VACANT",
+};
+
+export function serviceOf(name: string): BillingService {
+  const n = name.toLowerCase();
+  if (n.includes("galios")) return "POWER_FEE";
+  if (n.includes("elektr")) return "ELECTRICITY";
+  if (n.includes("karšt") || n.includes("karst")) return "HOT_WATER";
+  if (n.includes("šalt") || n.includes("salt")) return "COLD_WATER";
+  if (n.includes("skaitikl") || n.includes("skaitlik")) return "METER_FEE";
+  if (n.includes("šild") || n.includes("sild")) return "HEATING";
+  return "OTHER";
+}
+
+function parseNumber(raw: string): { series: string | null; number: number | null } {
+  const m = /^\s*([A-ZĄČĘĖĮŠŲŪŽ]+)[\s-]*(\d+)\s*$/i.exec(raw);
+  return m ? { series: m[1].toUpperCase(), number: Number(m[2]) } : { series: null, number: null };
+}
+
+/** Removes each of `take` from `from` once (multiset difference); returns what was not found. */
+function takeAll(from: number[], take: number[]) {
+  const pool = [...from];
+  const missing: number[] = [];
+  for (const t of take) {
+    const i = pool.indexOf(t);
+    if (i === -1) missing.push(t);
+    else pool.splice(i, 1);
+  }
+  return { left: pool, missing };
+}
+
+/** First rows of each tab as displayed, for --inspect. */
+const buhPreview = new Map<string, unknown[][]>();
+
+async function readBuhTabs(sheetId: string, tabs: string[]): Promise<BuhTab[]> {
+  const keyFile = process.env.GOOGLE_APPLICATION_CREDENTIALS ?? "/app/secrets/google-service-account.json";
+  const auth = new GoogleAuth({
+    credentials: JSON.parse(readFileSync(keyFile, "utf8")),
+    scopes: ["https://www.googleapis.com/auth/spreadsheets.readonly"],
+  });
+  const client = await auth.getClient();
+  const ranges = tabs.map((t) => `ranges=${encodeURIComponent(`'${t.replace(/'/g, "''")}'`)}`).join("&");
+  const get = async (render: string) => {
+    const res = await client.request<{ valueRanges: Array<{ values?: unknown[][] }> }>({
+      url: `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values:batchGet?${ranges}&valueRenderOption=${render}`,
+    });
+    return res.data.valueRanges.map((r) => r.values ?? []);
+  };
+  const [values, formulas, formatted] = await Promise.all([
+    get("UNFORMATTED_VALUE"),
+    get("FORMULA"),
+    get("FORMATTED_VALUE"),
+  ]);
+  tabs.forEach((t, i) => buhPreview.set(t, formatted[i].slice(0, 6)));
+  return tabs.map((t, i) => parseBuhTab(t, values[i], formulas[i], formatted[i]));
+}
+
+async function main() {
+  const buildingName = arg("building");
+  const legacyPath = arg("legacy-db");
+  const legacyProject = arg("legacy-project") ?? "monopolio-namai";
+  const sheetId = arg("buh-sheet");
+  const tabs = (arg("tabs") ?? "A Buh,B Buh,C Buh").split(",").map((t) => t.trim()).filter(Boolean);
+  const apply = flag("apply");
+  const inspect = flag("inspect");
+  const openingBalance = flag("opening-balance");
+
+  if (!buildingName || (!legacyPath && !sheetId && !arg("buh-json"))) {
+    console.error(
+      'Naudojimas: --building "<objektas>" --legacy-db <app.db> [--legacy-project <slug>] --buh-sheet <spreadsheetId> [--tabs "A Buh,B Buh,C Buh"] [--inspect] [--apply] [--opening-balance]'
+    );
+    process.exit(1);
+  }
+
+  const legacy: LegacyData | null = legacyPath ? readLegacyDb(legacyPath, legacyProject) : null;
+  // --buh-json: {"A Buh": {"values": [...], "formulas": [...]}} — the same data offline (tests).
+  const buhJson = arg("buh-json");
+  const buh: BuhTab[] = buhJson
+    ? Object.entries(JSON.parse(readFileSync(buhJson, "utf8")) as Record<string, { values: unknown[][]; formulas: unknown[][] }>).map(
+        ([tab, d]) => parseBuhTab(tab, d.values, d.formulas)
+      )
+    : sheetId
+      ? await readBuhTabs(sheetId, tabs)
+      : [];
+
+  if (inspect) {
+    if (legacy) {
+      console.log(`Sena sistema: projektas ${legacy.project.id} „${legacy.project.name}“ (${legacy.project.kind})`);
+      console.log(
+        `  butų ${legacy.apartments.length}, paslaugų eilučių ${legacy.serviceLines.length}, tarifų ${legacy.tariffs.length}, ` +
+          `sąskaitų ${legacy.invoices.length}, mokėjimų ${legacy.payments.length}, mokėtojų sinonimų ${legacy.payerAliases.length}`
+      );
+      const byStatus = new Map<string, number>();
+      for (const i of legacy.invoices) byStatus.set(i.status, (byStatus.get(i.status) ?? 0) + 1);
+      console.log(`  sąskaitos pagal būseną: ${[...byStatus].map(([k, v]) => `${k} ${v}`).join(", ")}`);
+      for (const t of legacy.tariffs) {
+        console.log(
+          `  tarifas nuo ${isoDay(t.validFrom)}: šalt ${t.coldWaterPriceMicro / 1e6}, karšt ${t.hotWaterPriceMicro / 1e6}, ` +
+            `šild ${t.heatingPriceMicro / 1e6}, elektra ${t.electricityPriceMicro / 1e6}, skaitiklis ${t.meterFeeMicro / 1e6}`
+        );
+      }
+    }
+    for (const t of buh) {
+      const first = t.monthColumns[0];
+      const last = t.monthColumns[t.monthColumns.length - 1];
+      console.log(
+        `Lapas „${t.tab}“: ${t.monthColumns.length} mėnesių stulpelių (${first?.label ?? "—"} … ${last?.label ?? "—"}), butų ${t.apartments.length}`
+      );
+      for (const row of buhPreview.get(t.tab) ?? []) {
+        console.log(`  | ${row.slice(0, 14).map((c) => String(c ?? "")).join(" | ")}`);
+      }
+      for (const a of t.apartments.slice(0, 3)) {
+        const m = a.months.slice(-2).map((x) => `${x.year}-${x.month}: sąsk. ${x.invoicedMilli === null ? "—" : eur(x.invoicedMilli)}, mok. [${x.paymentsMilli.map(eur).join(" + ")}]`);
+        console.log(`  ${a.code}: likutis ${a.balanceMilli === null ? "—" : eur(a.balanceMilli)} · ${m.join(" · ")}`);
+      }
+    }
+    return;
+  }
+
+  const prisma = new PrismaClient();
+  try {
+    const buildings = await prisma.building.findMany({ where: { name: buildingName } });
+    if (buildings.length !== 1) {
+      console.error(`Rasta ${buildings.length} objektų pavadinimu „${buildingName}“ — reikia lygiai vieno.`);
+      process.exit(1);
+    }
+    const building = buildings[0];
+    const units = await prisma.unit.findMany({ where: { buildingId: building.id } });
+    const unitByCode = new Map(units.filter((u) => u.projectNumber).map((u) => [normCode(u.projectNumber), u]));
+
+    const notes: string[] = [];
+    const note = (s: string) => notes.push(s);
+
+    // ---------- legacy app ----------
+    const unitByLegacyApt = new Map<number, (typeof units)[number]>();
+    const unitUpdates: Array<{ id: string; data: Prisma.UnitUpdateInput }> = [];
+    const serviceLines: Prisma.UnitServiceLineCreateManyInput[] = [];
+    const tariffRows: Array<Omit<Prisma.TariffMonthCreateManyInput, "buildingId">> = [];
+    const invoices: Prisma.InvoiceCreateManyInput[] = [];
+    const invoiceLines: Prisma.InvoiceLineCreateManyInput[] = [];
+    const payments: Prisma.PaymentCreateManyInput[] = [];
+    const aliases: Prisma.PayerAliasCreateManyInput[] = [];
+    const invoiceIdByLegacy = new Map<number, string>();
+
+    /** Per unit and issue month (key) — what the legacy app invoiced / received. */
+    const legacyInvoiced = new Map<string, number>();
+    const legacyPaid = new Map<string, number[]>();
+    const cell = (unitId: string, key: number) => `${unitId}|${key}`;
+
+    const nowKey = (() => {
+      const p = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Vilnius", year: "numeric", month: "2-digit" }).formatToParts(new Date());
+      return ymKey(Number(p.find((x) => x.type === "year")!.value), Number(p.find((x) => x.type === "month")!.value));
+    })();
+
+    if (legacy) {
+      for (const a of legacy.apartments) {
+        const unit = unitByCode.get(a.code);
+        if (!unit) {
+          note(`Senos sistemos butas ${a.code} neturi patalpos su tokiu Projektiniu nr. — praleidžiamas.`);
+          continue;
+        }
+        unitByLegacyApt.set(a.id, unit);
+        const status = STATUS[a.status] ?? unit.occupancyStatus;
+        if (status !== unit.occupancyStatus) {
+          note(`${a.code}: būsena ${unit.occupancyStatus} → ${status} (pagal seną sistemą).`);
+        }
+        const data: Prisma.UnitUpdateInput = {
+          legacyApartmentId: a.id,
+          issueInvoice: a.issueInvoice,
+          addressNumber: a.addressNumber,
+          invoiceEmail: a.invoiceEmail,
+          bccEmails: a.bccEmails,
+          occupancyStatus: status,
+        };
+        if (a.client) {
+          if (!unit.ownerName) data.ownerName = a.client.name;
+          else if (unit.ownerName.trim().toLowerCase() !== a.client.name.trim().toLowerCase())
+            note(`${a.code}: savininkas „${unit.ownerName}“, senoje sistemoje „${a.client.name}“ — paliekama kaip yra.`);
+          if (!unit.ownerCompanyCode && a.client.companyCode) {
+            data.ownerCompanyCode = a.client.companyCode;
+            data.ownerType = "COMPANY";
+          }
+          if (!unit.ownerVatCode && a.client.vatCode) data.ownerVatCode = a.client.vatCode;
+          if (!unit.ownerAddress && a.client.address) data.ownerAddress = a.client.address;
+        }
+        if (!unit.registryNumber && a.registryNumber) data.registryNumber = a.registryNumber;
+        if (!unit.uniqueNumber && a.uniqueNumber) data.uniqueNumber = a.uniqueNumber;
+        unitUpdates.push({ id: unit.id, data });
+      }
+
+      for (const l of legacy.serviceLines) {
+        const unit = unitByLegacyApt.get(l.apartmentId);
+        if (!unit) continue;
+        serviceLines.push({
+          unitId: unit.id,
+          sortOrder: l.sortOrder,
+          active: l.active,
+          name: l.name,
+          unitLabel: l.unit,
+          service: serviceOf(l.name),
+          kind: l.kind === "BENDRAS" ? "COMMON" : "INDIVIDUAL",
+          quantity: l.quantity,
+          priceMicro: l.priceMilli === null ? null : l.priceMilli * 1000,
+        });
+      }
+
+      if (legacy.tariffs.length > 0) {
+        const tariffs = legacy.tariffs.map((t) => ({ ...t, key: ymKey(yearMonthOf(t.validFrom).year, yearMonthOf(t.validFrom).month) }));
+        for (let key = tariffs[0].key; key <= nowKey; key++) {
+          const t = [...tariffs].reverse().find((x) => x.key <= key)!;
+          tariffRows.push({
+            year: Math.floor(key / 12),
+            month: (key % 12) + 1,
+            coldWaterMicro: t.coldWaterPriceMicro,
+            hotWaterMicro: t.hotWaterPriceMicro,
+            heatingMicro: t.heatingPriceMicro,
+            electricityMicro: t.electricityPriceMicro || null,
+            meterFeeMicro: t.meterFeeMicro,
+            note: `Iš senos sistemos (galioja nuo ${isoDay(t.validFrom)})`,
+          });
+        }
+      }
+
+      for (const inv of legacy.invoices) {
+        if (inv.status === "JUODRASTIS") continue;
+        const unit = unitByLegacyApt.get(inv.apartmentId);
+        if (!unit) {
+          note(`Sąskaita ${inv.number}: butas nepriskirtas — praleidžiama.`);
+          continue;
+        }
+        const { year, month } = yearMonthOf(inv.period);
+        const { series, number } = parseNumber(inv.number);
+        const id = randomUUID();
+        invoiceIdByLegacy.set(inv.id, id);
+        const status: InvoiceStatus = inv.sentAt ? "SENT" : "ISSUED";
+        invoices.push({
+          id,
+          buildingId: building.id,
+          unitId: unit.id,
+          year,
+          month,
+          series,
+          number,
+          issueDate: inv.issueDate,
+          dueDate: inv.dueDate,
+          vatRate: inv.totalMilli ? Math.round((inv.vatMilli / inv.totalMilli) * 100) : series === "KMN" ? 21 : 0,
+          totalMilli: inv.totalMilli,
+          vatMilli: inv.vatMilli,
+          grandTotalMilli: inv.grandTotalMilli,
+          openingBalanceMilli: inv.openingBalanceMilli,
+          payableMilli: inv.payableMilli,
+          status,
+          source: "LEGACY_APP",
+          pdfKey: inv.pdfUrl,
+          sentAt: inv.sentAt,
+          sentTo: inv.sentTo,
+          legacyId: inv.id,
+        });
+        inv.lines.forEach((l) =>
+          invoiceLines.push({
+            invoiceId: id,
+            sortOrder: l.sortOrder,
+            name: l.name,
+            unitLabel: l.unit,
+            service: serviceOf(l.name),
+            quantity: l.quantity,
+            priceMicro: l.priceMilli === null ? null : l.priceMilli * 1000,
+            sumMilli: l.sumMilli,
+            note: l.note,
+          })
+        );
+        const issued = yearMonthOf(inv.issueDate);
+        const k = cell(unit.id, ymKey(issued.year, issued.month));
+        legacyInvoiced.set(k, (legacyInvoiced.get(k) ?? 0) + inv.grandTotalMilli);
+      }
+
+      for (const p of legacy.payments) {
+        const unit = p.apartmentId !== null ? unitByLegacyApt.get(p.apartmentId) : undefined;
+        const date = dayOf(p.date);
+        payments.push({
+          buildingId: building.id,
+          unitId: unit?.id ?? null,
+          invoiceId: p.invoiceId !== null ? invoiceIdByLegacy.get(p.invoiceId) ?? null : null,
+          date,
+          amountMilli: p.amountMilli,
+          payer: p.payer,
+          purpose: p.purpose,
+          source: "LEGACY_APP",
+          verified: p.verified,
+          dedupeKey: `${building.id}|${isoDay(date)}|${p.payer}|${p.amountMilli}`,
+          legacyId: p.id,
+        });
+        if (unit) {
+          const k = cell(unit.id, ymKey(date.getUTCFullYear(), date.getUTCMonth() + 1));
+          legacyPaid.set(k, [...(legacyPaid.get(k) ?? []), p.amountMilli]);
+        } else {
+          note(`Mokėjimas ${isoDay(date)} ${p.payer} ${eur(p.amountMilli)} € nepriskirtas butui — importuojamas be buto.`);
+        }
+      }
+
+      for (const a of legacy.payerAliases) {
+        const unit = unitByLegacyApt.get(a.apartmentId);
+        if (unit) aliases.push({ buildingId: building.id, name: a.name, unitId: unit.id });
+      }
+    }
+
+    // ---------- Buh tabs ----------
+    const seenBuh = new Set<string>();
+    const buhByUnit = new Map<string, BuhApartment>();
+    let sheetInvoices = 0;
+    let sheetPayments = 0;
+    let invoiceMismatches = 0;
+    for (const tab of buh) {
+      for (const a of tab.apartments) {
+        if (seenBuh.has(a.code)) {
+          note(`${a.code} rastas keliuose lapuose — naudojamas pirmasis.`);
+          continue;
+        }
+        seenBuh.add(a.code);
+        const unit = unitByCode.get(a.code);
+        if (!unit) {
+          note(`Lapo „${tab.tab}“ butas ${a.code} neturi patalpos su tokiu Projektiniu nr. — praleidžiamas.`);
+          continue;
+        }
+        buhByUnit.set(unit.id, a);
+        for (const m of a.months) {
+          const key = ymKey(m.year, m.month);
+          if (key > nowKey) continue;
+          const k = cell(unit.id, key);
+
+          if (m.invoicedMilli !== null && m.invoicedMilli !== 0) {
+            const fromApp = legacyInvoiced.get(k);
+            if (fromApp === undefined) {
+              const period = key - 1;
+              invoices.push({
+                id: randomUUID(),
+                buildingId: building.id,
+                unitId: unit.id,
+                year: Math.floor(period / 12),
+                month: (period % 12) + 1,
+                totalMilli: m.invoicedMilli,
+                vatMilli: 0,
+                grandTotalMilli: m.invoicedMilli,
+                payableMilli: m.invoicedMilli,
+                status: "ISSUED",
+                source: "SHEETS",
+              });
+              sheetInvoices++;
+            } else if (fromApp !== m.invoicedMilli) {
+              invoiceMismatches++;
+              note(`${a.code} ${ymLabel(key)}: lape sąskaita ${eur(m.invoicedMilli)} €, senoje sistemoje ${eur(fromApp)} € — paliekama senos sistemos.`);
+            }
+          }
+
+          const { left, missing } = takeAll(m.paymentsMilli, legacyPaid.get(k) ?? []);
+          legacyPaid.delete(k);
+          if (missing.length > 0) {
+            note(`${a.code} ${ymLabel(key)}: senos sistemos mokėjimų ${missing.map(eur).join(", ")} € nėra lape.`);
+          }
+          if (m.paymentsFormulaComplex) {
+            note(`${a.code} ${ymLabel(key)}: mokėjimų langelis nėra paprasta suma — paimta reikšmė kaip vienas mokėjimas.`);
+          }
+          for (const amount of left) {
+            payments.push({
+              buildingId: building.id,
+              unitId: unit.id,
+              date: new Date(Date.UTC(m.year, m.month - 1, 1)),
+              amountMilli: amount,
+              source: "SHEETS",
+              verified: true,
+              note: `Iš lapo „${tab.tab}“ (${ymLabel(key)}), tiksli data nežinoma`,
+            });
+            sheetPayments++;
+          }
+        }
+      }
+    }
+    if (buh.length > 0) {
+      for (const [k, amounts] of legacyPaid) {
+        const [unitId, key] = k.split("|");
+        const unit = units.find((u) => u.id === unitId)!;
+        if (buhByUnit.has(unitId))
+          note(`${unit.projectNumber} ${ymLabel(Number(key))}: senos sistemos mokėjimų ${amounts.map(eur).join(", ")} € nėra lape.`);
+      }
+      for (const [k] of legacyInvoiced) {
+        const [unitId, key] = k.split("|");
+        const a = buhByUnit.get(unitId);
+        if (a && !a.months.some((m) => ymKey(m.year, m.month) === Number(key) && m.invoicedMilli))
+          note(`${a.code} ${ymLabel(Number(key))}: senos sistemos sąskaitos nėra lape.`);
+      }
+    }
+
+    // ---------- balance check against column K ----------
+    const adjustments: Prisma.LedgerAdjustmentCreateManyInput[] = [];
+    const balanceRows: Array<{ code: string; computed: number; sheet: number; diff: number }> = [];
+    for (const [unitId, a] of buhByUnit) {
+      if (a.balanceMilli === null) continue;
+      const invoiced = invoices.filter((i) => i.unitId === unitId).reduce((s, i) => s + i.grandTotalMilli, 0);
+      const paid = payments.filter((p) => p.unitId === unitId).reduce((s, p) => s + p.amountMilli, 0);
+      const computed = invoiced - paid;
+      const diff = a.balanceMilli - computed;
+      balanceRows.push({ code: a.code, computed, sheet: a.balanceMilli, diff });
+      if (diff !== 0 && openingBalance) {
+        const first = a.months[0];
+        adjustments.push({
+          buildingId: building.id,
+          unitId,
+          date: first ? new Date(Date.UTC(first.year, first.month - 1, 1)) : new Date(Date.UTC(2000, 0, 1)),
+          amountMilli: diff,
+          reason: `Pradinis likutis (skirtumas iki „${a.tab}“ K stulpelio)`,
+          imported: true,
+        });
+      }
+    }
+
+    // ---------- report ----------
+    console.log(`Objektas: ${building.name}`);
+    if (legacy) {
+      console.log(
+        `Sena sistema „${legacy.project.name}“: priskirta butų ${unitByLegacyApt.size}/${legacy.apartments.length}, ` +
+          `paslaugų eilučių ${serviceLines.length}, tarifų mėnesių ${tariffRows.length}, ` +
+          `sąskaitų ${invoices.filter((i) => i.source === "LEGACY_APP").length} (eilučių ${invoiceLines.length}), ` +
+          `mokėjimų ${payments.filter((p) => p.source === "LEGACY_APP").length}, sinonimų ${aliases.length}`
+      );
+    }
+    if (buh.length > 0) {
+      console.log(
+        `Buh lapai: butų ${buhByUnit.size}, papildomų sąskaitų iš lapo ${sheetInvoices}, papildomų mokėjimų iš lapo ${sheetPayments}, ` +
+          `sąskaitų sumų neatitikimų ${invoiceMismatches}`
+      );
+      const off = balanceRows.filter((r) => r.diff !== 0);
+      console.log(`Likučio patikra (K stulpelis): sutampa ${balanceRows.length - off.length}/${balanceRows.length}`);
+      for (const r of off) {
+        console.log(`  ${r.code}: istorija ${eur(r.computed)} €, lape ${eur(r.sheet)} €, skirtumas ${eur(r.diff)} €`);
+      }
+      if (off.length > 0 && !openingBalance) console.log("  (su --opening-balance skirtumai būtų įrašyti kaip pradiniai likučiai)");
+    }
+    if (notes.length > 0) {
+      console.log(`\nPastabos (${notes.length}):`);
+      for (const n of notes) console.log(`  - ${n}`);
+    }
+
+    if (!apply) {
+      console.log("\nNieko neįrašyta (bandomasis paleidimas). Įrašyti: pridėkite --apply.");
+      return;
+    }
+
+    const unitIds = [...new Set([...unitByLegacyApt.values()].map((u) => u.id))];
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.payment.deleteMany({ where: { buildingId: building.id, source: { in: ["LEGACY_APP", "SHEETS"] } } });
+        await tx.invoice.deleteMany({ where: { buildingId: building.id, source: { in: ["LEGACY_APP", "SHEETS"] } } });
+        await tx.ledgerAdjustment.deleteMany({ where: { buildingId: building.id, imported: true } });
+        if (legacy) {
+          await tx.payerAlias.deleteMany({ where: { buildingId: building.id } });
+          await tx.unitServiceLine.deleteMany({ where: { unitId: { in: unitIds } } });
+          for (const u of unitUpdates) await tx.unit.update({ where: { id: u.id }, data: u.data });
+          await tx.unitServiceLine.createMany({ data: serviceLines });
+          const existing = new Set(
+            (await tx.tariffMonth.findMany({ where: { buildingId: building.id }, select: { year: true, month: true } })).map(
+              (t) => ymKey(t.year, t.month)
+            )
+          );
+          await tx.tariffMonth.createMany({
+            data: tariffRows
+              .filter((t) => !existing.has(ymKey(t.year, t.month)))
+              .map((t) => ({ ...t, buildingId: building.id })),
+          });
+          await tx.payerAlias.createMany({ data: aliases, skipDuplicates: true });
+        }
+        await tx.invoice.createMany({ data: invoices });
+        await tx.invoiceLine.createMany({ data: invoiceLines });
+        await tx.payment.createMany({ data: payments });
+        await tx.ledgerAdjustment.createMany({ data: adjustments });
+        await tx.auditLog.create({
+          data: {
+            organizationId: building.organizationId,
+            actorName: "Importas (komunalinės sąskaitos)",
+            action: "import.billing",
+            entityType: "building",
+            entityId: building.id,
+            summary: `${building.name}: sąskaitų ${invoices.length}, mokėjimų ${payments.length}, likučių pataisų ${adjustments.length}`,
+            details: {
+              legacyProject: legacy?.project.name ?? null,
+              tabs: buh.map((t) => t.tab),
+              invoices: invoices.length,
+              sheetInvoices,
+              payments: payments.length,
+              sheetPayments,
+              tariffMonths: tariffRows.length,
+              serviceLines: serviceLines.length,
+              adjustments: adjustments.length,
+              notes: notes.length,
+            },
+          },
+        });
+      },
+      { timeout: 300_000, maxWait: 30_000 }
+    );
+    console.log("\nĮrašyta.");
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

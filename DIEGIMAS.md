@@ -260,3 +260,55 @@ docker compose exec app npm run import:readings -- --kind electricity \
 
 Bandomasis paleidimas papildomai parodo skaitliukus, kurie sistemoje priskirti
 kitam butui nei lentelėje.
+
+## Finansų perkėlimas iš komunalinių sąskaitų sistemos
+
+Importas perkelia vieno objekto sąskaitų istoriją: iš senos sistemos (LXC 108,
+`/opt/saskaitos/data/app.db`) — butų sąskaitų nustatymus (rašoma sąskaita,
+el. paštai, adreso nr.), paslaugų eilutes, tarifus, visas išrašytas sąskaitas
+su eilutėmis, mokėjimus ir mokėtojų sinonimus; iš **A/B/C Buh** lapų — ankstesnes
+sąskaitų sumas ir mokėjimus, kurių senoje sistemoje nėra, ir K stulpelio likutį
+patikrai.
+
+### 1. Nukopijuokite seną duomenų bazę
+
+Proxmox host'e (failas tik skaitomas, sena sistema toliau veikia):
+
+```bash
+pct pull 108 /opt/saskaitos/data/app.db /tmp/saskaitos-app.db
+```
+
+```bash
+pct push <pastatų konteinerio nr.> /tmp/saskaitos-app.db /opt/pastatai/import/app.db
+```
+
+(`./import` aplankas prijungtas prie konteinerio kaip `/app/import`, tik skaitymui.)
+
+### 2. Peržiūra ir bandomasis paleidimas
+
+Pirmiausia pažiūrėkite, ką importas mato (projektai, tarifai, lapų antraštės):
+
+```bash
+docker compose exec app npm run import:billing -- --building "Monopolio Namai" \
+  --legacy-db /app/import/app.db --buh-sheet <Buh lentelės ID> --inspect
+```
+
+Tada bandomasis paleidimas — nieko neįrašo, parodo suvestinę, neatitikimus tarp
+senos sistemos ir Buh lapų bei kiekvieno buto likutį palyginus su K stulpeliu:
+
+```bash
+docker compose exec app npm run import:billing -- --building "Monopolio Namai" \
+  --legacy-db /app/import/app.db --buh-sheet <Buh lentelės ID>
+```
+
+Buh lentelė turi būti pasidalinta su tuo pačiu service account kaip rodmenų
+lentelės. Kiti projektai senoje sistemoje parenkami `--legacy-project <slug arba id>`
+(numatytasis `monopolio-namai`).
+
+### 3. Įrašymas
+
+Kai suvestinė teisinga — ta pati komanda su `--apply`. Jei kai kurių butų
+istorija prasideda anksčiau nei Buh lapo mėnesių stulpeliai ir likutis nesutampa,
+pridėkite `--opening-balance`: skirtumas įrašomas kaip pradinis likutis.
+Pakartotinis paleidimas ištrina tai, kas importuota anksčiau, ir įrašo iš naujo —
+nesudubliuoja. Tarifų mėnesiai, kurie jau yra sistemoje, neperrašomi.
