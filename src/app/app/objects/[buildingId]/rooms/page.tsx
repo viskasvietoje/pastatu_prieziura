@@ -34,16 +34,16 @@ export default async function RoomsPage({
         }
       />
 
-      <div className="panel spaced">
+      <div className="spaced">
         {units.length === 0 ? (
-          <div style={{ padding: 32, textAlign: "center", color: "#788597" }}>
+          <div className="panel" style={{ padding: 32, textAlign: "center", color: "#788597" }}>
             Šiame objekte dar nėra pridėtų patalpų.
           </div>
         ) : (
           <UnitsTable units={units} buildingId={buildingId} canManageUnits={user.permissions.canManageUnits} />
         )}
 
-        <div className="foot">
+        <div className="foot" style={{ borderTop: 0, paddingInline: 0 }}>
           <span className="muted">Rodmenys pildomi kiekvienai patalpai atskirai</span>
           <Link href={`/app/objects/${buildingId}/readings`} className="btn primary">
             Pildyti rodmenis

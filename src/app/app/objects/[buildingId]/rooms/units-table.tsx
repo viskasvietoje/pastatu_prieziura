@@ -106,7 +106,7 @@ export function UnitsTable({
   return (
     <>
       <div className="scroll">
-        <table>
+        <table className="units-cards">
           <thead>
             <tr>
               {COLUMNS.map((col) => (

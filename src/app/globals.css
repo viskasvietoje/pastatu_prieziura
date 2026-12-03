@@ -144,8 +144,14 @@ input[type=checkbox]:disabled{cursor:not-allowed;opacity:.6}
 .sort-btn svg{width:12px;height:12px;opacity:.55}
 .sort-btn.active svg{opacity:1;color:#326ff0}
 
-tr.row-rented td:first-child{box-shadow:inset 3px 0 0 0 #e3b341}
-tr.row-sold td:first-child{box-shadow:inset 3px 0 0 0 #8f7cc0}
+.units-cards{border-collapse:separate;border-spacing:0 8px;margin-top:-8px}
+.units-cards th{background:transparent;border:0;padding-block:6px}
+.units-cards tbody tr{--row-accent:#c7cedb}
+.units-cards tbody tr.row-rented{--row-accent:#e3b341}
+.units-cards tbody tr.row-sold{--row-accent:#8f7cc0}
+.units-cards tbody tr td{background:#fff;border-top:1px solid var(--row-accent);border-bottom:1px solid var(--row-accent)}
+.units-cards tbody tr td:first-child{border-left:4px solid var(--row-accent);border-radius:10px 0 0 10px}
+.units-cards tbody tr td:last-child{border-right:1px solid #dfe5ee;border-radius:0 10px 10px 0}
 .pill.status-vacant{background:transparent;color:#7a8599;border:1.3px solid #c7cedb}
 .pill.status-rented{background:transparent;color:#b07a00;border:1.3px solid #e3b341}
 .pill.status-sold{background:transparent;color:#5b3e8f;border:1.3px solid #8f7cc0}
