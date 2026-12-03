@@ -242,3 +242,13 @@ input.reading.invalid{border-color:#d64545;background:#fdecec;color:#a12a2a}
 .wheel-item.muted.selected{color:#56657c}
 .month-popover-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
 @media (max-width:900px){.metrics{grid-template-columns:1fr}}
+.unit-link{background:none;border:none;padding:0;font:inherit;font-weight:700;color:#1f2f45;cursor:pointer;text-decoration:underline;text-decoration-color:#c9d3e3;text-underline-offset:3px}
+.unit-link:hover{color:#326ff0;text-decoration-color:#326ff0}
+.unit-readings-modal{width:min(720px,100%);padding:28px}
+.unit-readings-modal .modal-head h3{font-size:22px;margin:0}
+.consumption-table{white-space:normal}
+.consumption-table td{vertical-align:top;font-variant-numeric:tabular-nums}
+.consumption-table td:first-child{white-space:nowrap;font-weight:600}
+.small-note{font-size:11px;margin-top:3px;color:#8a95a8}
+.consumption{color:#267b50}
+.consumption.negative{color:#c0392b}

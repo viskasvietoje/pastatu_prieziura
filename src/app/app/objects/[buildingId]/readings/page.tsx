@@ -1,7 +1,7 @@
 import { requireUser } from "@/lib/current-user";
 import { requireBuilding } from "@/lib/building-guard";
 import { prisma } from "@/lib/prisma";
-import { isLockedMonth, reportingYearMonth } from "@/lib/scope";
+import { isLockedMonth, previousYearMonth, reportingYearMonth } from "@/lib/scope";
 import { CUMULATIVE_FIELDS, lastKnownValues } from "@/lib/last-known";
 import { BuildingHeader } from "@/components/building-header";
 import { ReadingsGrid, type UnitRow } from "./readings-grid";
@@ -29,10 +29,15 @@ export default async function ReadingsPage({
   const statusFilter = sp.status ?? "all";
   const sectionFilter = sp.korpusas ?? "all";
   const locked = isLockedMonth(year, month);
+  const prev = previousYearMonth(year, month);
 
   const units = await prisma.unit.findMany({
     where: { buildingId },
-    include: { readings: { where: { year, month } } },
+    include: {
+      readings: {
+        where: { OR: [{ year, month }, { year: prev.year, month: prev.month }] },
+      },
+    },
     orderBy: [{ floor: "asc" }, { number: "asc" }],
   });
   const known = await lastKnownValues(
@@ -42,8 +47,10 @@ export default async function ReadingsPage({
   );
 
   const unitRows: UnitRow[] = units.map((u) => {
-    const reading = u.readings[0];
+    const reading = u.readings.find((r) => r.year === year && r.month === month);
+    const prevReading = u.readings.find((r) => r.year === prev.year && r.month === prev.month);
     const last = known.get(u.id) ?? {};
+    const lastFrom = known.from.get(u.id) ?? {};
 
     const row: UnitRow = {
       id: u.id,
@@ -58,12 +65,16 @@ export default async function ReadingsPage({
       electricity: toFieldString(reading?.electricity),
       prefilled: {},
       previous: {},
+      previousFrom: {},
+      previousElectricity: prevReading?.electricity ?? null,
     };
     // An empty cumulative meter means "unchanged": show the last known value in grey.
     for (const f of CUMULATIVE_FIELDS) {
       const v = last[f];
       if (v === undefined) continue;
       row.previous[f] = v;
+      const src = lastFrom[f];
+      if (src) row.previousFrom[f] = src;
       if (row[f] === "") {
         row[f] = String(v);
         row.prefilled[f] = true;

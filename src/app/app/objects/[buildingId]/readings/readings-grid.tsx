@@ -6,6 +6,7 @@ import { saveReadingsAction } from "@/lib/actions/reading-actions";
 import { MONTHS_LT, readingState, type ReadingState } from "@/lib/readings";
 import { MonthWheelPicker } from "@/components/month-wheel-picker";
 import { SortIcon, SortUpIcon, SortDownIcon } from "@/components/icons";
+import { UnitReadingsDialog } from "./unit-readings-dialog";
 
 type FieldKey = "coldWater" | "hotWater" | "heating" | "electricity";
 type MeterKey = "coldWater" | "hotWater" | "heating";
@@ -25,6 +26,10 @@ export type UnitRow = {
   prefilled: Partial<Record<FieldKey, boolean>>;
   /** Last month's cumulative readings: this month may not go below them. */
   previous: Partial<Record<MeterKey, number>>;
+  /** Month each `previous` value was read in (it can be older than last month). */
+  previousFrom: Partial<Record<MeterKey, { year: number; month: number }>>;
+  /** Last month's electricity (stored as that month's consumption). */
+  previousElectricity: number | null;
 };
 
 const FIELDS: Array<{ key: FieldKey; label: string; unit: string; color: string }> = [
@@ -210,6 +215,8 @@ export function ReadingsGrid({
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "projectNumber", dir: 1 });
   // Status is sorted by a snapshot taken when the header is clicked, so a row
   // doesn't jump away while someone is typing into it.
+  const [openUnitId, setOpenUnitId] = useState<string | null>(null);
+  const openUnit = openUnitId ? units.find((u) => u.id === openUnitId) : undefined;
   const [stateSnapshot, setStateSnapshot] = useState<Record<string, ReadingState>>({});
 
   function toggleSort(key: SortKey) {
@@ -398,7 +405,14 @@ export function ReadingsGrid({
                 return (
                   <tr key={u.id}>
                     <td>
-                      <strong>{unitLabel(u)}</strong>
+                      <button
+                        type="button"
+                        className="unit-link"
+                        onClick={() => setOpenUnitId(u.id)}
+                        title="Rodmenys ir suvartojimas"
+                      >
+                        {unitLabel(u)}
+                      </button>
                       <div className="muted">{u.area.toFixed(1)} m²</div>
                     </td>
                     {FIELDS.map((f) => {
@@ -470,6 +484,10 @@ export function ReadingsGrid({
         Užpildyta {counts.ok} / {units.length} ({pct}%)
       </div>
     </div>
+
+    {openUnit && (
+      <UnitReadingsDialog unit={openUnit} year={year} month={month} onClose={() => setOpenUnitId(null)} />
+    )}
     </>
   );
 }
