@@ -127,11 +127,13 @@ export function readLegacyDb(path: string, projectSelector: string): LegacyData 
   const db = new DatabaseSync(path, { readOnly: true });
   try {
     const projects = db.prepare(`SELECT id, name, slug, kind, dataSheetId, paymentsSheetId FROM "Project"`).all() as unknown as LegacyProject[];
-    const wanted = projectSelector.toLowerCase();
+    // "monopolio-namai", "Monopolio namai" and "monopolio namai" all match.
+    const norm = (v: string | null) => (v ?? "").toLowerCase().replace(/[^a-z0-9ąčęėįšųūž]+/g, " ").trim();
+    const wanted = norm(projectSelector);
     const project =
       projects.find((p) => String(p.id) === projectSelector) ??
-      projects.find((p) => (p.slug ?? "").toLowerCase() === wanted) ??
-      projects.find((p) => p.name.toLowerCase() === wanted);
+      projects.find((p) => p.slug && norm(p.slug) === wanted) ??
+      projects.find((p) => norm(p.name) === wanted);
     if (!project) {
       throw new Error(
         `Senoje sistemoje projektas „${projectSelector}“ nerastas. Yra: ${projects
