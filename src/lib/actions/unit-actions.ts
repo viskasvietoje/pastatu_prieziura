@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireUser, canAccessBuilding } from "@/lib/current-user";
 import { describeChanges, logAction } from "@/lib/audit";
+import { currentCalendarMonth, occupantFor, sortOccupants } from "@/lib/occupants";
 import type { ActionResult } from "@/lib/actions/building-actions";
 import { UnitOccupancyStatus, UnitOwnerType, UnitType } from "@prisma/client";
 
@@ -157,6 +158,22 @@ export async function updateUnitAction(
     where: { id: unitId },
     data: fields,
   });
+  // With an owner/tenant history, the form edits the record valid this month.
+  const occupants = sortOccupants(await prisma.unitOccupant.findMany({ where: { unitId } }));
+  if (occupants.length > 0) {
+    const now = currentCalendarMonth();
+    const current = occupantFor(occupants, now.year, now.month)!;
+    await prisma.unitOccupant.update({
+      where: { id: current.id },
+      data: {
+        occupancyStatus: fields.occupancyStatus,
+        name: fields.ownerName,
+        ownerType: fields.ownerType,
+        companyCode: fields.ownerCompanyCode,
+        vatCode: fields.ownerVatCode,
+      },
+    });
+  }
   const changes = unitDiff(unit, fields);
   if (changes) {
     await logAction(

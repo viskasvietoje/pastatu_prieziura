@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { EditIcon, SortIcon, SortUpIcon, SortDownIcon } from "@/components/icons";
 import { EditUnitForm } from "./edit-unit-form";
+import type { OccupantRow } from "./occupants-section";
 
 export type UnitRow = {
   id: string;
@@ -20,6 +21,8 @@ export type UnitRow = {
   trackElectricity: boolean;
   registryNumber: string | null;
   uniqueNumber: string | null;
+  invoiceEmail: string | null;
+  occupants: OccupantRow[];
 };
 
 const TYPE_LABEL: Record<UnitRow["type"], string> = {
@@ -88,7 +91,9 @@ export function UnitsTable({
 }) {
   const [sortKey, setSortKey] = useState<SortKey>("projectNumber");
   const [sortDir, setSortDir] = useState<1 | -1>(1);
-  const [editingUnit, setEditingUnit] = useState<UnitRow | null>(null);
+  // Keep only the id so the dialog shows fresh data after a refresh.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const editingUnit = units.find((u) => u.id === editingId) ?? null;
 
   const sorted = useMemo(
     () => [...units].sort((a, b) => compare(sortValue(a, sortKey), sortValue(b, sortKey), sortDir)),
@@ -154,7 +159,7 @@ export function UnitsTable({
                     <button
                       type="button"
                       className="link-btn"
-                      onClick={() => setEditingUnit(u)}
+                      onClick={() => setEditingId(u.id)}
                       aria-label={`Redaguoti patalpą ${u.number}`}
                     >
                       <EditIcon />
@@ -168,7 +173,7 @@ export function UnitsTable({
       </div>
 
       {editingUnit && (
-        <EditUnitForm unit={editingUnit} buildingId={buildingId} onClose={() => setEditingUnit(null)} />
+        <EditUnitForm unit={editingUnit} buildingId={buildingId} onClose={() => setEditingId(null)} />
       )}
     </>
   );

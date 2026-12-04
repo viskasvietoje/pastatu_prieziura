@@ -288,13 +288,13 @@ input.reading.legacy{color:#9a6d0b;background:#fffaf0;border-style:dashed}
 .pill.reading-pill.error{color:#c0392b;border-color:#e06c5f}
 /* Finansai */
 .finance-cards tbody tr.fin-paid{--row-accent:#5fb487;--row-fill:#eef8f2}
-.finance-cards tbody tr.fin-overpaid{--row-accent:#6aa5e8;--row-fill:#eef5fd}
+.finance-cards tbody tr.fin-overpaid{--row-accent:#e3b341;--row-fill:#fdf6e1}
 .finance-cards tbody tr.fin-waiting{--row-accent:#e3b341;--row-fill:#fdf6e1}
 .finance-cards tbody tr.fin-debt{--row-accent:#e06c5f;--row-fill:#fdeeec}
 .finance-cards td.num,.finance-cards th.num,.month-totals .num,.ledger-table .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pill.fin-pill{background:transparent;border:1.3px solid;white-space:nowrap}
 .pill.fin-pill.paid{color:#267b50;border-color:#5fb487}
-.pill.fin-pill.overpaid{color:#2f6fb8;border-color:#6aa5e8}
+.pill.fin-pill.overpaid{color:#b07a00;border-color:#e3b341}
 .pill.fin-pill.waiting{color:#b07a00;border-color:#e3b341}
 .pill.fin-pill.debt{color:#c0392b;border-color:#e06c5f}
 .amount-debt{color:#c0392b}
@@ -321,3 +321,14 @@ input.reading.legacy{color:#9a6d0b;background:#fffaf0;border-style:dashed}
 @media (max-width:640px){.ledger-summary{grid-template-columns:1fr}.ledger-modal{padding:18px}}
 .clickable-row{cursor:pointer}
 .clickable-row:hover td{filter:brightness(.985)}
+.occupant-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.occupant-tab{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:8px 12px;border:1px solid #dfe4ec;border-radius:10px;background:#fff;cursor:pointer;font:inherit;font-size:13px;text-align:left}
+.occupant-tab.active{border-color:#326ff0;box-shadow:0 0 0 2px #326ff022;background:#f5f8ff}
+.reassign-select{display:block;margin-top:4px;font-size:11px;padding:1px 4px;border-radius:6px;border:1px solid #e6eaf0;background:#fff;color:#5d6b80;max-width:220px}
+.occupants{margin-top:22px;padding-top:16px;border-top:1px solid #edf0f5}
+.occupants-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.occupants-head h4{margin:0;font-size:15px}
+.occupant-list{list-style:none;padding:0;margin:10px 0 0;display:flex;flex-direction:column;gap:6px}
+.occupant-list li{display:grid;grid-template-columns:120px 1fr auto;gap:10px;align-items:center;padding:8px 10px;border:1px solid #edf0f5;border-radius:8px;font-size:13px}
+.occupant-period{font-variant-numeric:tabular-nums;color:#5d6b80}
+.occupant-form{margin-top:12px;padding:14px;background:#f8fafc;border-radius:10px}

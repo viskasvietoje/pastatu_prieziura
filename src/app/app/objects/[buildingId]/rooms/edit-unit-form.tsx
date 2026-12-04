@@ -6,6 +6,7 @@ import { updateUnitAction } from "@/lib/actions/unit-actions";
 import type { ActionResult } from "@/lib/actions/building-actions";
 import { CloseIcon } from "@/components/icons";
 import { UnitFields } from "./unit-fields";
+import { OccupantsSection } from "./occupants-section";
 import type { UnitRow } from "./units-table";
 
 export function EditUnitForm({
@@ -47,6 +48,12 @@ export function EditUnitForm({
             {pending ? "Saugoma…" : "Išsaugoti"}
           </button>
         </form>
+
+        <OccupantsSection
+          unitId={unit.id}
+          occupants={unit.occupants}
+          current={{ name: unit.ownerName, occupancyStatus: unit.occupancyStatus, invoiceEmail: unit.invoiceEmail }}
+        />
       </div>
     </div>
   );

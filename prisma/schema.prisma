@@ -172,8 +172,42 @@ model Unit {
   payments          Payment[]
   payerAliases      PayerAlias[]
   ledgerAdjustments LedgerAdjustment[]
+  occupants         UnitOccupant[]
 
   @@unique([buildingId, number])
+}
+
+/// Kas atsakingas už buto sąskaitas nuo kurio mėnesio (savininkas arba
+/// nuomininkas). Pasikeitus, senojo skola ir istorija lieka jam.
+/// Unit savininko laukai, invoiceEmail ir occupancyStatus visada atspindi dabartinį įrašą.
+model UnitOccupant {
+  id     String @id @default(cuid())
+  unitId String
+  unit   Unit   @relation(fields: [unitId], references: [id], onDelete: Cascade)
+
+  /// Pirmas sąskaitų laikotarpis, už kurį atsako.
+  fromYear  Int
+  fromMonth Int
+
+  occupancyStatus UnitOccupancyStatus
+  name            String?
+  ownerType       UnitOwnerType       @default(INDIVIDUAL)
+  companyCode     String?
+  vatCode         String?
+  address         String?
+  invoiceEmail    String?
+  bccEmails       String[]
+  phone           String?
+  note            String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  invoices          Invoice[]
+  payments          Payment[]
+  ledgerAdjustments LedgerAdjustment[]
+
+  @@unique([unitId, fromYear, fromMonth])
 }
 
 enum UnitType {
@@ -330,6 +364,10 @@ model Invoice {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  /// Kam išrašyta; tuščia — pagal laikotarpį (UnitOccupant.from*).
+  occupantId String?
+  occupant   UnitOccupant? @relation(fields: [occupantId], references: [id], onDelete: SetNull)
+
   lines    InvoiceLine[]
   payments Payment[]
 
@@ -378,6 +416,9 @@ model Payment {
   dedupeKey   String?       @unique
   legacyId    Int?
   note        String?
+  /// Kieno mokėjimas; tuščia — pagal datą.
+  occupantId  String?
+  occupant    UnitOccupant? @relation(fields: [occupantId], references: [id], onDelete: SetNull)
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
@@ -401,14 +442,16 @@ model PayerAlias {
 /// Likučio pataisa, pvz. pradinis likutis, kurio nėra mėnesių stulpeliuose.
 /// amountMilli > 0 — skola didėja, < 0 — mažėja.
 model LedgerAdjustment {
-  id          String   @id @default(cuid())
+  id          String        @id @default(cuid())
   buildingId  String
-  building    Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  building    Building      @relation(fields: [buildingId], references: [id], onDelete: Cascade)
   unitId      String
-  unit        Unit     @relation(fields: [unitId], references: [id], onDelete: Cascade)
-  date        DateTime @db.Date
+  unit        Unit          @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  date        DateTime      @db.Date
   amountMilli Int
   reason      String
-  imported    Boolean  @default(false)
-  createdAt   DateTime @default(now())
+  imported    Boolean       @default(false)
+  occupantId  String?
+  occupant    UnitOccupant? @relation(fields: [occupantId], references: [id], onDelete: SetNull)
+  createdAt   DateTime      @default(now())
 }

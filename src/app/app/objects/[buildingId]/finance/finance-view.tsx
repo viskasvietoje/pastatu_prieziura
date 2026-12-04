@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { assignPaymentOccupantAction } from "@/lib/actions/occupant-actions";
 import { CloseIcon, SortDownIcon, SortIcon, SortUpIcon } from "@/components/icons";
 import { MONTHS_LT } from "@/lib/readings";
-import type { FinanceState, MonthTotals, UnitFinance } from "@/lib/finance";
+import type { FinanceState, MonthTotals, OccupantAccount, UnitFinance } from "@/lib/finance";
 
 const moneyFmt = new Intl.NumberFormat("lt-LT", { style: "currency", currency: "EUR" });
 const money = (milli: number) => moneyFmt.format(milli / 1000);
@@ -33,10 +35,12 @@ export function FinanceView({
   units,
   months,
   unassigned,
+  canManageFinance,
 }: {
   units: UnitFinance[];
   months: MonthTotals[];
   unassigned: { count: number; milli: number };
+  canManageFinance: boolean;
 }) {
   const [section, setSection] = useState("all");
   const [state, setState] = useState<"all" | FinanceState>("all");
@@ -45,11 +49,13 @@ export function FinanceView({
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "projectNumber", dir: 1 });
   const [openId, setOpenId] = useState<string | null>(null);
 
-  const withHistory = units.filter((u) => u.entries.length > 0 || u.issueInvoice);
-  const debt = withHistory.filter((u) => u.balanceMilli > 0).reduce((s, u) => s + u.balanceMilli, 0);
-  const overdue = withHistory.filter((u) => u.state === "debt");
-  const overdueMilli = overdue.reduce((s, u) => s + u.balanceMilli - u.notDueMilli, 0);
-  const credit = withHistory.filter((u) => u.balanceMilli < 0).reduce((s, u) => s - u.balanceMilli, 0);
+  const withHistory = units.filter((u) => u.accounts.some((a) => a.entries.length > 0) || u.issueInvoice);
+  // Every owner's/tenant's account counts, previous ones included.
+  const allAccounts = withHistory.flatMap((u) => u.accounts);
+  const debt = allAccounts.filter((a) => a.balanceMilli > 0).reduce((s, a) => s + a.balanceMilli, 0);
+  const overdue = allAccounts.filter((a) => a.state === "debt");
+  const overdueMilli = overdue.reduce((s, a) => s + a.balanceMilli - a.notDueMilli, 0);
+  const credit = allAccounts.filter((a) => a.balanceMilli < 0).reduce((s, a) => s - a.balanceMilli, 0);
   const recent = months.slice(-12).reverse();
   const maxMonth = Math.max(1, ...recent.map((m) => Math.max(m.invoicedMilli, m.paidMilli)));
   const last12 = recent.reduce((a, m) => ({ inv: a.inv + m.invoicedMilli, paid: a.paid + m.paidMilli }), { inv: 0, paid: 0 });
@@ -95,7 +101,7 @@ export function FinanceView({
           <div className="label">Skolos iš viso</div>
           <strong style={{ color: debt > 0 ? "#c0392b" : undefined }}>{money(debt)}</strong>
           <div className="muted">
-            Pradelsta: {money(overdueMilli)} · {overdue.length} butai
+            Pradelsta: {money(overdueMilli)} · {overdue.length} mokėtojai
           </div>
         </div>
         <div className="metric">
@@ -197,7 +203,14 @@ export function FinanceView({
                       </button>
                       <div className="muted">{OCCUPANCY[u.occupancyStatus]}</div>
                     </td>
-                    <td>{u.ownerName ?? <span className="muted">—</span>}</td>
+                    <td>
+                      {u.ownerName ?? <span className="muted">—</span>}
+                      {u.previousBalanceMilli !== 0 && (
+                        <div className="muted small-note">
+                          Ankstesnių {u.previousBalanceMilli > 0 ? "skola" : "permoka"}: {money(Math.abs(u.previousBalanceMilli))}
+                        </div>
+                      )}
+                    </td>
                     <td>
                       {u.lastInvoice ? (
                         <>
@@ -276,12 +289,46 @@ export function FinanceView({
         </div>
       </div>
 
-      {open && <LedgerDialog unit={open} onClose={() => setOpenId(null)} />}
+      {open && <LedgerDialog unit={open} canManageFinance={canManageFinance} onClose={() => setOpenId(null)} />}
     </>
   );
 }
 
-function LedgerDialog({ unit, onClose }: { unit: UnitFinance; onClose: () => void }) {
+const STATUS_ROLE: Record<UnitFinance["occupancyStatus"], string> = {
+  RENTED: "Nuomininkas",
+  SOLD: "Savininkas",
+  VACANT: "Laisvas",
+};
+
+function periodText(a: OccupantAccount) {
+  if (!a.from && !a.to) return "";
+  if (!a.to) return `nuo ${a.from}`;
+  return a.from ? `${a.from} – ${a.to}` : `iki ${a.to}`;
+}
+
+function LedgerDialog({
+  unit,
+  canManageFinance,
+  onClose,
+}: {
+  unit: UnitFinance;
+  canManageFinance: boolean;
+  onClose: () => void;
+}) {
+  const router = useRouter();
+  const [accountId, setAccountId] = useState<string | null>((unit.accounts.find((a) => a.current) ?? unit.accounts[0]).id);
+  const [busy, setBusy] = useState(false);
+  const account = unit.accounts.find((a) => a.id === accountId) ?? unit.accounts[0];
+  const multiple = unit.accounts.length > 1;
+
+  async function reassign(paymentId: string, occupantId: string | null) {
+    setBusy(true);
+    const r = await assignPaymentOccupantAction(paymentId, occupantId);
+    setBusy(false);
+    if (r.error) alert(r.error);
+    else router.refresh();
+  }
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -290,7 +337,7 @@ function LedgerDialog({ unit, onClose }: { unit: UnitFinance; onClose: () => voi
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const entries = [...unit.entries].reverse();
+  const entries = [...account.entries].reverse();
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -305,7 +352,8 @@ function LedgerDialog({ unit, onClose }: { unit: UnitFinance; onClose: () => voi
           <div>
             <h3 id="ledger-title">{unitLabel(unit)}</h3>
             <div className="muted">
-              {unit.ownerName ?? "Savininkas nenurodytas"} · {OCCUPANCY[unit.occupancyStatus]}
+              {account.name ?? "Savininkas nenurodytas"} · {STATUS_ROLE[account.occupancyStatus]}
+              {periodText(account) && ` · ${periodText(account)}`}
             </div>
           </div>
           <button type="button" className="link-btn" onClick={onClose} aria-label="Uždaryti">
@@ -313,19 +361,43 @@ function LedgerDialog({ unit, onClose }: { unit: UnitFinance; onClose: () => voi
           </button>
         </div>
 
+        {multiple && (
+          <div className="occupant-tabs" role="tablist" aria-label="Savininkas / nuomininkas">
+            {unit.accounts.map((a) => (
+              <button
+                key={a.id ?? "unit"}
+                type="button"
+                role="tab"
+                aria-selected={a.id === account.id}
+                className={`occupant-tab ${a.id === account.id ? "active" : ""}`}
+                onClick={() => setAccountId(a.id)}
+              >
+                <strong>{a.name ?? "—"}</strong>
+                <span className="muted">
+                  {STATUS_ROLE[a.occupancyStatus]}
+                  {periodText(a) && ` · ${periodText(a)}`}
+                </span>
+                <span className={a.balanceMilli > 0 ? "amount-debt" : a.balanceMilli < 0 ? "amount-credit" : "muted"}>
+                  {money(a.balanceMilli)}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className="ledger-summary">
           <div>
             <span className="muted">Išrašyta</span>
-            <strong>{money(unit.invoicedMilli)}</strong>
+            <strong>{money(account.invoicedMilli)}</strong>
           </div>
           <div>
             <span className="muted">Sumokėta</span>
-            <strong>{money(unit.paidMilli)}</strong>
+            <strong>{money(account.paidMilli)}</strong>
           </div>
           <div>
             <span className="muted">Likutis</span>
-            <strong className={unit.balanceMilli > 0 ? "amount-debt" : unit.balanceMilli < 0 ? "amount-credit" : undefined}>
-              {money(unit.balanceMilli)}
+            <strong className={account.balanceMilli > 0 ? "amount-debt" : account.balanceMilli < 0 ? "amount-credit" : undefined}>
+              {money(account.balanceMilli)}
             </strong>
           </div>
         </div>
@@ -348,12 +420,28 @@ function LedgerDialog({ unit, onClose }: { unit: UnitFinance; onClose: () => voi
                   </td>
                 </tr>
               ) : (
-                entries.map((e, i) => (
-                  <tr key={i} className={`ledger-${e.kind}`}>
+                entries.map((e) => (
+                  <tr key={e.id} className={`ledger-${e.kind}`}>
                     <td>{e.dateLabel}</td>
                     <td>
                       {e.label}
                       {e.note && <div className="muted small-note">{e.note}</div>}
+                      {multiple && canManageFinance && e.kind === "payment" && (
+                        <select
+                          className="reassign-select"
+                          aria-label="Kieno mokėjimas"
+                          disabled={busy}
+                          value={e.assigned ? (account.id ?? "") : ""}
+                          onChange={(ev) => void reassign(e.id, ev.target.value || null)}
+                        >
+                          <option value="">Automatiškai (pagal sąskaitą / datą)</option>
+                          {unit.accounts.map((a) => (
+                            <option key={a.id ?? "unit"} value={a.id ?? ""}>
+                              {a.name ?? "—"}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                     </td>
                     <td className="num">{e.amountMilli > 0 ? money(e.amountMilli) : `− ${money(-e.amountMilli)}`}</td>
                     <td className="num">{money(e.balanceMilli)}</td>

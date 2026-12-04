@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireUser } from "@/lib/current-user";
 import { requireBuilding } from "@/lib/building-guard";
 import { prisma } from "@/lib/prisma";
+import { syncCurrentOccupants } from "@/lib/occupants";
 import { BuildingHeader } from "@/components/building-header";
 import { NewUnitForm } from "./new-unit-form";
 import { UnitsTable } from "./units-table";
@@ -15,8 +16,14 @@ export default async function RoomsPage({
   const user = await requireUser();
   const building = await requireBuilding(user, buildingId);
 
+  await syncCurrentOccupants({ buildingId });
   const units = await prisma.unit.findMany({
     where: { buildingId },
+    include: {
+      occupants: {
+        select: { id: true, fromYear: true, fromMonth: true, occupancyStatus: true, name: true, invoiceEmail: true },
+      },
+    },
     orderBy: [{ floor: "asc" }, { number: "asc" }],
   });
 
