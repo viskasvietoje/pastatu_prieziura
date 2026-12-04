@@ -25,6 +25,9 @@ export type BuhApartment = {
   tab: string;
   /** Our sign: positive = debt, negative = overpayment (milli-EUR). */
   balanceMilli: number | null;
+  /** Column J (VISO): the sheet's own totals of invoices (top row) and payments (bottom row). */
+  totalInvoicedMilli: number | null;
+  totalPaidMilli: number | null;
   months: BuhMonth[];
 };
 
@@ -37,6 +40,7 @@ export type BuhTab = {
 const CODE = /^[A-ZĄČĘĖĮŠŲŪŽ]\d+-\d+$/i;
 // "25-1" (2025 tabs) and "26-01" (2026) are both used.
 const MONTH = /^(\d{2}|\d{4})[-.](\d{1,2})$/;
+const TOTAL_COL = 9; // J
 const BALANCE_COL = 10; // K
 
 const toMilli = (eur: number) => Math.round(eur * 1000);
@@ -135,6 +139,8 @@ export function parseBuhTab(tab: string, values: unknown[][], formulas: unknown[
       code: code.toUpperCase(),
       tab,
       balanceMilli: balance === null ? null : -toMilli(balance),
+      totalInvoicedMilli: num(top[TOTAL_COL]) === null ? null : toMilli(num(top[TOTAL_COL])!),
+      totalPaidMilli: num(bottomValues[TOTAL_COL]) === null ? null : toMilli(num(bottomValues[TOTAL_COL])!),
       months,
     });
     r++; // skip the payments row

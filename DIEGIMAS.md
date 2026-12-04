@@ -312,3 +312,12 @@ istorija prasideda anksčiau nei Buh lapo mėnesių stulpeliai ir likutis nesuta
 pridėkite `--opening-balance`: skirtumas įrašomas kaip pradinis likutis.
 Pakartotinis paleidimas ištrina tai, kas importuota anksčiau, ir įrašo iš naujo —
 nesudubliuoja. Tarifų mėnesiai, kurie jau yra sistemoje, neperrašomi.
+
+### Tik pagal Buh lapus (`--only-sheets`)
+
+Su `--only-sheets` visos sumos imamos tik iš A/B/C Buh lapų: viršutinė buto
+eilutė – išrašytos sąskaitos, apatinė – mokėjimai (`=a+b+c` išskaidoma į atskirus
+mokėjimus). Sena sistema tik papildo detales, kur sumos sutampa: sąskaitos
+numerį ir eilutes, tikslią mokėjimo datą ir mokėtoją. Senos sistemos mokėjimai,
+kurių nėra lape, neimportuojami (parodomi ataskaitoje). Ataskaita palygina lapo
+mėnesių sumas su J (VISO) stulpeliu ir likutį su K stulpeliu.

@@ -142,10 +142,13 @@ async function main() {
   const apply = flag("apply");
   const inspect = flag("inspect");
   const openingBalance = flag("opening-balance");
+  // The Buh sheet is the only source of amounts; the legacy app only adds
+  // details (invoice documents, exact payment dates and payers) where they agree.
+  const onlySheets = flag("only-sheets");
 
   if (!buildingName || (!legacyPath && !sheetId && !arg("buh-json")) || (sheetId && !/^[\w-]{20,}$/.test(sheetId))) {
     console.error(
-      'Naudojimas: --building "<objektas>" --legacy-db <app.db> [--legacy-project <slug>] --buh-sheet <spreadsheetId> [--tabs "A Buh,B Buh,C Buh"] [--inspect] [--apply] [--opening-balance]'
+      'Naudojimas: --building "<objektas>" --legacy-db <app.db> [--legacy-project <slug>] --buh-sheet <spreadsheetId> [--tabs "A Buh,B Buh,C Buh"] [--only-sheets] [--inspect] [--apply] [--opening-balance]'
     );
     process.exit(1);
   }
@@ -239,6 +242,13 @@ async function main() {
     const statusFromVacant = new Map<UnitOccupancyStatus, number>();
     /** Legacy payments per unit and month, for explaining ones missing from the sheet. */
     const legacyPaidInfo = new Map<string, Array<{ amount: number; text: string }>>();
+    /** --only-sheets: legacy documents waiting to be confirmed by the sheet. */
+    const legacyInvoiceDocs = new Map<
+      string,
+      Array<{ invoice: Prisma.InvoiceCreateManyInput; lines: Prisma.InvoiceLineCreateManyInput[] }>
+    >();
+    const legacyPaymentDocs = new Map<string, Prisma.PaymentCreateManyInput[]>();
+    let enrichedPayments = 0;
     if (legacy) {
       for (const a of legacy.apartments) {
         const unit = unitByCode.get(a.code);
@@ -321,7 +331,11 @@ async function main() {
         const id = randomUUID();
         invoiceIdByLegacy.set(inv.id, id);
         const status: InvoiceStatus = inv.sentAt ? "SENT" : "ISSUED";
-        invoices.push({
+        const issued = yearMonthOf(inv.issueDate);
+        const k = cell(unit.id, ymKey(issued.year, issued.month));
+        const target: Prisma.InvoiceCreateManyInput[] = [];
+        const targetLines: Prisma.InvoiceLineCreateManyInput[] = [];
+        target.push({
           id,
           buildingId: building.id,
           unitId: unit.id,
@@ -345,7 +359,7 @@ async function main() {
           legacyId: inv.id,
         });
         inv.lines.forEach((l) =>
-          invoiceLines.push({
+          targetLines.push({
             invoiceId: id,
             sortOrder: l.sortOrder,
             name: l.name,
@@ -357,15 +371,19 @@ async function main() {
             note: l.note,
           })
         );
-        const issued = yearMonthOf(inv.issueDate);
-        const k = cell(unit.id, ymKey(issued.year, issued.month));
+        if (onlySheets) {
+          legacyInvoiceDocs.set(k, [...(legacyInvoiceDocs.get(k) ?? []), { invoice: target[0], lines: targetLines }]);
+        } else {
+          invoices.push(...target);
+          invoiceLines.push(...targetLines);
+        }
         legacyInvoiced.set(k, (legacyInvoiced.get(k) ?? 0) + cents(inv.grandTotalMilli));
       }
 
       for (const p of legacy.payments) {
         const unit = p.apartmentId !== null ? unitByLegacyApt.get(p.apartmentId) : undefined;
         const date = dayOf(p.date);
-        payments.push({
+        const record: Prisma.PaymentCreateManyInput = {
           buildingId: building.id,
           unitId: unit?.id ?? null,
           invoiceId: p.invoiceId !== null ? invoiceIdByLegacy.get(p.invoiceId) ?? null : null,
@@ -377,10 +395,12 @@ async function main() {
           verified: p.verified,
           dedupeKey: `${building.id}|${isoDay(date)}|${p.payer}|${p.amountMilli}`,
           legacyId: p.id,
-        });
+        };
+        if (!onlySheets) payments.push(record);
         if (unit) {
           const k = cell(unit.id, ymKey(date.getUTCFullYear(), date.getUTCMonth() + 1));
           legacyPaid.set(k, [...(legacyPaid.get(k) ?? []), p.amountMilli]);
+          legacyPaymentDocs.set(k, [...(legacyPaymentDocs.get(k) ?? []), record]);
           legacyPaidInfo.set(k, [
             ...(legacyPaidInfo.get(k) ?? []),
             {
@@ -389,7 +409,9 @@ async function main() {
             },
           ]);
         } else {
-          note(`Mokėjimas ${isoDay(date)} ${p.payer} ${eur(p.amountMilli)} € nepriskirtas butui — importuojamas be buto.`);
+          note(
+            `Mokėjimas ${isoDay(date)} ${p.payer} ${eur(p.amountMilli)} € nepriskirtas butui — ${onlySheets ? "neimportuojamas (lape jo nėra)" : "importuojamas be buto"}.`
+          );
         }
       }
 
@@ -430,12 +452,26 @@ async function main() {
         buhByUnit.set(unit.id, a);
         for (const m of a.months) {
           const key = ymKey(m.year, m.month);
-          if (key > nowKey) continue;
+          if (key > nowKey) {
+            note(`${a.code} ${ymLabel(key)}: ateities mėnesio stulpelyje yra sumų — neimportuojama.`);
+            continue;
+          }
           const k = cell(unit.id, key);
 
           if (m.invoicedMilli !== null && m.invoicedMilli !== 0) {
             const fromApp = legacyInvoiced.get(k);
-            if (fromApp === undefined) {
+            if (onlySheets && fromApp === cents(m.invoicedMilli)) {
+              // Same amount as the issued invoice(s): keep the documents.
+              for (const d of legacyInvoiceDocs.get(k) ?? []) {
+                invoices.push(d.invoice);
+                invoiceLines.push(...d.lines);
+              }
+            } else if (fromApp === undefined || onlySheets) {
+              if (fromApp !== undefined) {
+                invoiceMismatches++;
+                const numbers = (legacyInvoiceDocs.get(k) ?? []).map((d) => `${d.invoice.series}-${d.invoice.number}`).join(", ");
+                note(`${a.code} ${ymLabel(key)}: lape ${eur(m.invoicedMilli)} €, išrašyta ${eur(fromApp)} € (${numbers}) — imama lapo suma.`);
+              }
               const period = key - 1;
               invoices.push({
                 id: randomUUID(),
@@ -475,6 +511,30 @@ async function main() {
           if (m.paymentsFormulaComplex) {
             note(`${a.code} ${ymLabel(key)}: mokėjimų langelis nėra paprasta suma — paimta reikšmė kaip vienas mokėjimas.`);
           }
+          if (onlySheets) {
+            // Every sheet term is a payment; take date and payer from the
+            // legacy app where it has the same amount that month.
+            const docs = [...(legacyPaymentDocs.get(k) ?? [])];
+            for (const amount of m.paymentsMilli) {
+              const i = docs.findIndex((d) => d.amountMilli === amount);
+              if (i !== -1) {
+                payments.push(docs.splice(i, 1)[0]);
+                enrichedPayments++;
+                continue;
+              }
+              payments.push({
+                buildingId: building.id,
+                unitId: unit.id,
+                date: new Date(Date.UTC(m.year, m.month - 1, 1)),
+                amountMilli: amount,
+                source: "SHEETS",
+                verified: true,
+                note: `Iš lapo „${tab.tab}“ (${ymLabel(key)}), tiksli data nežinoma`,
+              });
+              sheetPayments++;
+            }
+            continue;
+          }
           for (const amount of left) {
             payments.push({
               buildingId: building.id,
@@ -500,8 +560,25 @@ async function main() {
         const [unitId, key] = k.split("|");
         const a = buhByUnit.get(unitId);
         if (a && !a.months.some((m) => ymKey(m.year, m.month) === Number(key) && m.invoicedMilli))
-          note(`${a.code} ${ymLabel(Number(key))}: senos sistemos sąskaitos nėra lape.`);
+          note(`${a.code} ${ymLabel(Number(key))}: senos sistemos sąskaitos nėra lape${onlySheets ? " — neimportuojama" : ""}.`);
       }
+    }
+
+    // A payment may point at a legacy invoice that was not imported (--only-sheets).
+    const importedInvoiceIds = new Set(invoices.map((i) => i.id));
+    for (const p of payments) if (p.invoiceId && !importedInvoiceIds.has(p.invoiceId)) p.invoiceId = null;
+
+    // ---------- the sheet's own totals (column J) ----------
+    const totalsOff: string[] = [];
+    for (const a of buhByUnit.values()) {
+      const inv = a.months.reduce((s, m) => s + (m.invoicedMilli ?? 0), 0);
+      const paid = a.months.reduce((s, m) => s + m.paymentsMilli.reduce((x, y) => x + y, 0), 0);
+      const parts: string[] = [];
+      if (a.totalInvoicedMilli !== null && cents(a.totalInvoicedMilli) !== cents(inv))
+        parts.push(`sąskaitų suma ${eur(inv)} €, J ${eur(a.totalInvoicedMilli)} €`);
+      if (a.totalPaidMilli !== null && cents(a.totalPaidMilli) !== cents(paid))
+        parts.push(`mokėjimų suma ${eur(paid)} €, J ${eur(a.totalPaidMilli)} €`);
+      if (parts.length > 0) totalsOff.push(`${a.code}: ${parts.join("; ")}`);
     }
 
     // ---------- balance check against column K ----------
@@ -549,8 +626,21 @@ async function main() {
       }
       if (off.length > 0 && !openingBalance) console.log("  (su --opening-balance skirtumai būtų įrašyti kaip pradiniai likučiai)");
     }
+    if (buh.length > 0) {
+      console.log(
+        totalsOff.length === 0
+          ? "VISO (J stulpelis): visų butų sąskaitų ir mokėjimų sumos sutampa su mėnesių stulpeliais"
+          : `VISO (J stulpelis) nesutampa su mėnesių stulpelių suma (${totalsOff.length}):`
+      );
+      for (const t of totalsOff) console.log(`  ${t}`);
+    }
+    if (onlySheets && legacy) {
+      console.log(`Mokėjimai iš lapo: ${enrichedPayments} su tikslia data ir mokėtoju iš senos sistemos, ${sheetPayments} tik su mėnesiu`);
+    }
     if (missingPayments.length > 0) {
-      console.log(`\nSenos sistemos mokėjimai, kurių nėra Buh lape (${missingPayments.length}) — importuojami, bet K stulpelis jų neįskaičiuoja:`);
+      console.log(
+        `\nSenos sistemos mokėjimai, kurių nėra Buh lape (${missingPayments.length}) — ${onlySheets ? "neimportuojami" : "importuojami, bet K stulpelis jų neįskaičiuoja"}:`
+      );
       for (const m of missingPayments) console.log(`  - ${m}`);
     }
     if (statusFromVacant.size > 0) {
