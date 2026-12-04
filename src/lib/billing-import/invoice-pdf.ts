@@ -45,6 +45,9 @@ export function parseInvoiceFileName(name: string) {
 export function parseInvoiceText(text: string): Omit<InvoicePdfInfo, "code" | "year" | "month"> & {
   periodYear: number | null;
   periodMonth: number | null;
+  /** First month when the invoice covers several ("Už 2025m. sausio - vasario mėn."). */
+  periodFromYear: number | null;
+  periodFromMonth: number | null;
 } {
   const flat = text.replace(/ /g, " ");
 
@@ -69,8 +72,26 @@ export function parseInvoiceText(text: string): Omit<InvoicePdfInfo, "code" | "y
     if (amounts) total = money(amounts[amounts.length - 1]);
   }
 
-  // "už 2026 m. spalio mėn."
-  const period = new RegExp(`(20\\d{2})\\s*m\\.?\\s*(${GENITIVE_MONTHS.join("|")})`, "i").exec(flat);
+  // "už 2026 m. spalio mėn.", or several months: "Už 2025m. sausio - vasario mėn.",
+  // "Už 2024 m. gruodžio - 2025 m. sausio mėn.". The period is the last month.
+  const M = GENITIVE_MONTHS.join("|");
+  const period = new RegExp(`(20\\d{2})\\s*m\\.?\\s*(${M})(?:\\s*(?:-|–|—|iki)\\s*(?:(20\\d{2})\\s*m\\.?\\s*)?(${M}))?`, "i").exec(flat);
+  const monthNo = (m: string) => GENITIVE_MONTHS.indexOf(m.toLowerCase()) + 1;
+  let fromYear: number | null = null;
+  let fromMonth: number | null = null;
+  let toYear: number | null = null;
+  let toMonth: number | null = null;
+  if (period) {
+    fromYear = Number(period[1]);
+    fromMonth = monthNo(period[2]);
+    toYear = fromYear;
+    toMonth = fromMonth;
+    if (period[4]) {
+      toMonth = monthNo(period[4]);
+      toYear = period[3] ? Number(period[3]) : toMonth < fromMonth ? fromYear + 1 : fromYear;
+    }
+  }
+  const several = toYear !== null && (toYear !== fromYear || toMonth !== fromMonth);
 
   return {
     series: num ? num[1].toUpperCase() : null,
@@ -78,7 +99,9 @@ export function parseInvoiceText(text: string): Omit<InvoicePdfInfo, "code" | "y
     issueDate: date ? `${date[1]}-${date[2]}-${date[3]}` : null,
     dueDate: due ? `${due[1]}-${due[2]}-${due[3]}` : null,
     grandTotalMilli: total,
-    periodYear: period ? Number(period[1]) : null,
-    periodMonth: period ? GENITIVE_MONTHS.indexOf(period[2].toLowerCase()) + 1 : null,
+    periodYear: toYear,
+    periodMonth: toMonth,
+    periodFromYear: several ? fromYear : null,
+    periodFromMonth: several ? fromMonth : null,
   };
 }

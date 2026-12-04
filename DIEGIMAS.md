@@ -340,7 +340,10 @@ docker compose exec app npm run import:drive-invoices -- --building "Monopolio N
 
 `--inspect` parodo kelių PDF nuskaitytą tekstą ir atpažintus laukus. Toliau ta pati
 komanda be `--inspect` (bandomasis paleidimas), tada su `--apply`. Mėnuo imamas
-iš PDF teksto („Už 2026 m. spalio mėn.“). Kiekvienas paleidimas Buh lapo
+iš PDF teksto („Už 2026 m. spalio mėn.“); sąskaita už kelis mėnesius („Už 2025m.
+sausio - vasario mėn.“) priskiriama paskutiniam mėnesiui. Jei to mėnesio sąskaitos
+nėra, PDF priskiriamas sąskaitai, išrašytai tą patį mėnesį kaip PDF (buhalterijoje
+žiūrima išrašymo data). Kiekvienas paleidimas Buh lapo
 sąskaitų numerius perskaičiuoja iš naujo, todėl jį galima kartoti; po
 `import:billing` jį reikia paleisti dar kartą.
 

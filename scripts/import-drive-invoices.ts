@@ -154,6 +154,56 @@ async function main() {
       const problems: string[] = [];
       let alreadyNumbered = 0;
       let numbered = 0;
+      const several: string[] = [];
+      const deferred: Array<{ info: (typeof infos)[number]; unitId: string; year: number; month: number; where: string }> = [];
+      const free = (unitId: string, year: number, month: number) =>
+        (byCell.get(`${unitId}|${year}|${month}`) ?? []).filter((c) => !updates.get(c.id)?.pdfKey);
+      type Info = (typeof infos)[number];
+      const assign = (info: Info, candidates: typeof invoices, year: number, month: number, where: string) => {
+        const inv =
+          candidates.find((c) => info.grandTotalMilli !== null && cents(c.grandTotalMilli) === cents(info.grandTotalMilli)) ??
+          candidates[0];
+        if (info.grandTotalMilli !== null && cents(inv.grandTotalMilli) !== cents(info.grandTotalMilli)) {
+          problems.push(
+            `${where}: ${info.code} ${ym(year, month)} — PDF suma ${eur(info.grandTotalMilli)} €, sistemoje ${eur(inv.grandTotalMilli)} €`
+          );
+        }
+        const pdfKey = `drive:${info.file.id}`;
+        if (!isSheet(inv)) {
+          alreadyNumbered++;
+          if (inv.series && inv.number !== null && info.number !== null && `${info.series}-${info.number}` !== `${inv.series}-${inv.number}`) {
+            problems.push(`${where}: PDF numeris ${info.series}-${info.number}, sistemoje ${inv.series}-${inv.number}`);
+          }
+          updates.set(inv.id, { pdfKey });
+          return;
+        }
+        if (!info.series || info.number === null) {
+          problems.push(`${where}: PDF tekste numerio nerasta`);
+          updates.set(inv.id, { series: null, number: null, issueDate: null, dueDate: null, pdfKey });
+          return;
+        }
+        const key = `${info.series}-${info.number}`;
+        if (takenNumbers.has(key) && takenNumbers.get(key) !== inv.id) {
+          // The old PDFs sometimes repeat a number; keep the link, leave the number off.
+          const other = invoices.find((i) => i.id === takenNumbers.get(key));
+          const otherCode = other ? units.find((u) => u.id === other.unitId)?.projectNumber : null;
+          problems.push(
+            `${where}: numeris ${key} jau yra ${other ? `${otherCode ?? "?"} ${ym(other.year, other.month)}` : "kitos"} sąskaitos — PDF prisegamas be numerio`
+          );
+          updates.set(inv.id, { series: null, number: null, issueDate: info.issueDate ? new Date(`${info.issueDate}T00:00:00Z`) : null, dueDate: info.dueDate ? new Date(`${info.dueDate}T00:00:00Z`) : null, pdfKey });
+          return;
+        }
+        takenNumbers.set(key, inv.id);
+        numbered++;
+        updates.set(inv.id, {
+          series: info.series,
+          number: info.number,
+          issueDate: info.issueDate ? new Date(`${info.issueDate}T00:00:00Z`) : null,
+          dueDate: info.dueDate ? new Date(`${info.dueDate}T00:00:00Z`) : null,
+          pdfKey,
+        });
+      };
+
       for (const info of infos.sort((a, b) => a.file.path.localeCompare(b.file.path))) {
         const where = info.file.path;
         // The text ("Už 2026 m. spalio mėn.") is the service month; the file name
@@ -176,59 +226,39 @@ async function main() {
           problems.push(`${where}: neatpažintas laikotarpis`);
           continue;
         }
-        if (info.year && info.month && (info.year !== year || info.month !== month)) {
+        if (info.year && info.month && (info.year !== year || info.month !== month) && !info.periodFromMonth) {
           problems.push(`${where}: failo pavadinime ${ym(info.year, info.month)}, tekste ${ym(year, month)} — imama iš teksto`);
         } else if (!textOk && info.periodYear && info.periodMonth) {
           problems.push(`${where}: tekste ${ym(info.periodYear, info.periodMonth)} (vėliau nei išrašyta ${info.issueDate}) — imama iš failo pavadinimo`);
         }
-        const candidates = (byCell.get(`${unitId}|${year}|${month}`) ?? []).filter((c) => !updates.get(c.id)?.pdfKey);
+        if (info.periodFromYear && info.periodFromMonth) {
+          several.push(`${info.code} ${ym(info.periodFromYear, info.periodFromMonth)}–${ym(year, month)} (išrašyta ${info.issueDate ?? "?"})`);
+        }
+        const candidates = free(unitId, year, month);
         if (candidates.length === 0) {
-          const any = byCell.get(`${unitId}|${year}|${month}`);
-          problems.push(`${where}: ${info.code} ${ym(year, month)} — ${any ? "ta sąskaita jau turi kitą PDF (dublikatas?)" : "sistemoje sąskaitos nėra"}`);
+          deferred.push({ info, unitId, year, month, where });
           continue;
         }
-        const inv =
-          candidates.find((c) => info.grandTotalMilli !== null && cents(c.grandTotalMilli) === cents(info.grandTotalMilli)) ??
-          candidates[0];
-        if (info.grandTotalMilli !== null && cents(inv.grandTotalMilli) !== cents(info.grandTotalMilli)) {
-          problems.push(
-            `${where}: ${info.code} ${ym(year, month)} — PDF suma ${eur(info.grandTotalMilli)} €, sistemoje ${eur(inv.grandTotalMilli)} €`
-          );
-        }
-        const pdfKey = `drive:${info.file.id}`;
-        if (!isSheet(inv)) {
-          alreadyNumbered++;
-          if (inv.series && inv.number !== null && info.number !== null && `${info.series}-${info.number}` !== `${inv.series}-${inv.number}`) {
-            problems.push(`${where}: PDF numeris ${info.series}-${info.number}, sistemoje ${inv.series}-${inv.number}`);
-          }
-          updates.set(inv.id, { pdfKey });
+        assign(info, candidates, year, month, where);
+      }
+
+      // Second pass: a PDF whose service month has no invoice (or one already
+      // taken) goes to the invoice issued in the same month — accounting goes by
+      // the issue date, e.g. one invoice for January–February issued in March.
+      let byIssue = 0;
+      for (const { info, unitId, year, month, where } of deferred) {
+        const issueKey = info.issueDate ? Number(info.issueDate.slice(0, 4)) * 12 + Number(info.issueDate.slice(5, 7)) - 1 : null;
+        const iy = issueKey !== null ? Math.floor((issueKey - 1) / 12) : null;
+        const im = issueKey !== null ? ((issueKey - 1) % 12) + 1 : null;
+        const alt = iy && im && (iy !== year || im !== month) ? free(unitId, iy, im) : [];
+        if (iy && im && alt.length) {
+          problems.push(`${where}: ${info.code} už ${ym(year, month)} laisvos sąskaitos nėra — priskirta pagal išrašymo datą ${info.issueDate} (${ym(iy, im)})`);
+          byIssue++;
+          assign(info, alt, iy, im, where);
           continue;
         }
-        if (!info.series || info.number === null) {
-          problems.push(`${where}: PDF tekste numerio nerasta`);
-          updates.set(inv.id, { series: null, number: null, issueDate: null, dueDate: null, pdfKey });
-          continue;
-        }
-        const key = `${info.series}-${info.number}`;
-        if (takenNumbers.has(key) && takenNumbers.get(key) !== inv.id) {
-          // The old PDFs sometimes repeat a number; keep the link, leave the number off.
-          const other = invoices.find((i) => i.id === takenNumbers.get(key));
-          const otherCode = other ? units.find((u) => u.id === other.unitId)?.projectNumber : null;
-          problems.push(
-            `${where}: numeris ${key} jau yra ${other ? `${otherCode ?? "?"} ${ym(other.year, other.month)}` : "kitos"} sąskaitos — PDF prisegamas be numerio`
-          );
-          updates.set(inv.id, { series: null, number: null, issueDate: info.issueDate ? new Date(`${info.issueDate}T00:00:00Z`) : null, dueDate: info.dueDate ? new Date(`${info.dueDate}T00:00:00Z`) : null, pdfKey });
-          continue;
-        }
-        takenNumbers.set(key, inv.id);
-        numbered++;
-        updates.set(inv.id, {
-          series: info.series,
-          number: info.number,
-          issueDate: info.issueDate ? new Date(`${info.issueDate}T00:00:00Z`) : null,
-          dueDate: info.dueDate ? new Date(`${info.dueDate}T00:00:00Z`) : null,
-          pdfKey,
-        });
+        const any = byCell.get(`${unitId}|${year}|${month}`);
+        problems.push(`${where}: ${info.code} ${ym(year, month)} — ${any ? "ta sąskaita jau turi kitą PDF (dublikatas?)" : "sistemoje sąskaitos nėra"}`);
       }
       // A PDF already moved to Backblaze B2 stays there while the invoice keeps its number.
       for (const i of invoices) {
@@ -255,6 +285,11 @@ async function main() {
         `Priskiriama numerių: ${numbered}; senos sistemos sąskaitų (numeris jau yra): ${alreadyNumbered}; ` +
           `sąskaitų be numerio liks: ${withoutFile}${cleared ? `; anksčiau klaidingai priskirtų išvalyta: ${cleared}` : ""}`
       );
+      if (byIssue) console.log(`Priskirta pagal išrašymo datą (paslaugų mėnesio sąskaitos nėra arba ji užimta): ${byIssue}`);
+      if (several.length) {
+        console.log(`Sąskaitos už kelis mėnesius (${several.length}):`);
+        for (const x of several) console.log(`  · ${x}`);
+      }
       if (failed.length) for (const f of failed) console.log(`  ! ${f}`);
       if (problems.length) {
         console.log(`\nPastabos (${problems.length}):`);
