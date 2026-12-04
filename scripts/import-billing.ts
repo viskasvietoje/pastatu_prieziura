@@ -146,6 +146,10 @@ async function main() {
   // details (invoice documents, exact payment dates and payers) where they agree.
   const onlySheets = flag("only-sheets");
 
+  if (sheetArg && /drive\.google\.com\/.*folders\//.test(sheetArg)) {
+    console.error("--buh-sheet turi būti Buh lentelės (Google Sheets) nuoroda, o ne Drive aplanko.");
+    process.exit(1);
+  }
   if (!buildingName || (!legacyPath && !sheetId && !arg("buh-json")) || (sheetId && !/^[\w-]{20,}$/.test(sheetId))) {
     console.error(
       'Naudojimas: --building "<objektas>" --legacy-db <app.db> [--legacy-project <slug>] --buh-sheet <spreadsheetId> [--tabs "A Buh,B Buh,C Buh"] [--only-sheets] [--inspect] [--apply] [--opening-balance]'
