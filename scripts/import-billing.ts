@@ -45,6 +45,8 @@ function arg(name: string): string | undefined {
 const flag = (name: string) => process.argv.includes(`--${name}`);
 
 const eur = (milli: number) => (milli / 1000).toFixed(2);
+/** Invoices are paid and written to the ledger sheet in whole cents. */
+const cents = (milli: number) => Math.round(milli / 10) * 10;
 const ymKey = (year: number, month: number) => year * 12 + (month - 1);
 const ymLabel = (key: number) => `${Math.floor(key / 12)}-${String((key % 12) + 1).padStart(2, "0")}`;
 const normCode = (s: string | null | undefined) => (s ?? "").trim().toUpperCase();
@@ -234,6 +236,9 @@ async function main() {
       return ymKey(Number(p.find((x) => x.type === "year")!.value), Number(p.find((x) => x.type === "month")!.value));
     })();
 
+    const statusFromVacant = new Map<UnitOccupancyStatus, number>();
+    /** Legacy payments per unit and month, for explaining ones missing from the sheet. */
+    const legacyPaidInfo = new Map<string, Array<{ amount: number; text: string }>>();
     if (legacy) {
       for (const a of legacy.apartments) {
         const unit = unitByCode.get(a.code);
@@ -244,7 +249,8 @@ async function main() {
         unitByLegacyApt.set(a.id, unit);
         const status = STATUS[a.status] ?? unit.occupancyStatus;
         if (status !== unit.occupancyStatus) {
-          note(`${a.code}: būsena ${unit.occupancyStatus} → ${status} (pagal seną sistemą).`);
+          if (unit.occupancyStatus === "VACANT") statusFromVacant.set(status, (statusFromVacant.get(status) ?? 0) + 1);
+          else note(`${a.code}: būsena ${unit.occupancyStatus} → ${status} (pagal seną sistemą).`);
         }
         const data: Prisma.UnitUpdateInput = {
           legacyApartmentId: a.id,
@@ -353,7 +359,7 @@ async function main() {
         );
         const issued = yearMonthOf(inv.issueDate);
         const k = cell(unit.id, ymKey(issued.year, issued.month));
-        legacyInvoiced.set(k, (legacyInvoiced.get(k) ?? 0) + inv.grandTotalMilli);
+        legacyInvoiced.set(k, (legacyInvoiced.get(k) ?? 0) + cents(inv.grandTotalMilli));
       }
 
       for (const p of legacy.payments) {
@@ -375,6 +381,13 @@ async function main() {
         if (unit) {
           const k = cell(unit.id, ymKey(date.getUTCFullYear(), date.getUTCMonth() + 1));
           legacyPaid.set(k, [...(legacyPaid.get(k) ?? []), p.amountMilli]);
+          legacyPaidInfo.set(k, [
+            ...(legacyPaidInfo.get(k) ?? []),
+            {
+              amount: p.amountMilli,
+              text: `${isoDay(date)} ${eur(p.amountMilli)} € „${p.payer}“${p.purpose ? ` (${p.purpose})` : ""}${p.writtenToSheets ? "" : " — senoje sistemoje pažymėtas kaip neįrašytas į lapą"}`,
+            },
+          ]);
         } else {
           note(`Mokėjimas ${isoDay(date)} ${p.payer} ${eur(p.amountMilli)} € nepriskirtas butui — importuojamas be buto.`);
         }
@@ -387,6 +400,16 @@ async function main() {
     }
 
     // ---------- Buh tabs ----------
+    const adjustments: Prisma.LedgerAdjustmentCreateManyInput[] = [];
+    const missingPayments: string[] = [];
+    const describeMissing = (code: string, k: string, missing: number[]) => {
+      const info = [...(legacyPaidInfo.get(k) ?? [])];
+      for (const amount of missing) {
+        const i = info.findIndex((x) => x.amount === amount);
+        const text = i === -1 ? `${eur(amount)} €` : info.splice(i, 1)[0].text;
+        missingPayments.push(`${code}: ${text}`);
+      }
+    };
     const seenBuh = new Set<string>();
     const buhByUnit = new Map<string, BuhApartment>();
     let sheetInvoices = 0;
@@ -428,17 +451,27 @@ async function main() {
                 source: "SHEETS",
               });
               sheetInvoices++;
-            } else if (fromApp !== m.invoicedMilli) {
+            } else if (fromApp !== cents(m.invoicedMilli)) {
+              // The sheet (and so column K) holds a different amount than the
+              // issued invoice: keep the invoice, book the difference so the
+              // balance stays what the sheet says.
               invoiceMismatches++;
-              note(`${a.code} ${ymLabel(key)}: lape sąskaita ${eur(m.invoicedMilli)} €, senoje sistemoje ${eur(fromApp)} € — paliekama senos sistemos.`);
+              const diff = cents(m.invoicedMilli) - fromApp;
+              adjustments.push({
+                buildingId: building.id,
+                unitId: unit.id,
+                date: new Date(Date.UTC(m.year, m.month - 1, 1)),
+                amountMilli: diff,
+                reason: `Pataisa pagal „${tab.tab}“ ${ymLabel(key)}: lape ${eur(m.invoicedMilli)} €, sąskaitoje ${eur(fromApp)} €`,
+                imported: true,
+              });
+              note(`${a.code} ${ymLabel(key)}: lape sąskaita ${eur(m.invoicedMilli)} €, išrašyta ${eur(fromApp)} € — skirtumas ${eur(diff)} € įrašomas kaip pataisa.`);
             }
           }
 
           const { left, missing } = takeAll(m.paymentsMilli, legacyPaid.get(k) ?? []);
           legacyPaid.delete(k);
-          if (missing.length > 0) {
-            note(`${a.code} ${ymLabel(key)}: senos sistemos mokėjimų ${missing.map(eur).join(", ")} € nėra lape.`);
-          }
+          if (missing.length > 0) describeMissing(a.code, k, missing);
           if (m.paymentsFormulaComplex) {
             note(`${a.code} ${ymLabel(key)}: mokėjimų langelis nėra paprasta suma — paimta reikšmė kaip vienas mokėjimas.`);
           }
@@ -459,10 +492,9 @@ async function main() {
     }
     if (buh.length > 0) {
       for (const [k, amounts] of legacyPaid) {
-        const [unitId, key] = k.split("|");
+        const [unitId] = k.split("|");
         const unit = units.find((u) => u.id === unitId)!;
-        if (buhByUnit.has(unitId))
-          note(`${unit.projectNumber} ${ymLabel(Number(key))}: senos sistemos mokėjimų ${amounts.map(eur).join(", ")} € nėra lape.`);
+        if (buhByUnit.has(unitId)) describeMissing(unit.projectNumber ?? unit.number, k, amounts);
       }
       for (const [k] of legacyInvoiced) {
         const [unitId, key] = k.split("|");
@@ -473,14 +505,14 @@ async function main() {
     }
 
     // ---------- balance check against column K ----------
-    const adjustments: Prisma.LedgerAdjustmentCreateManyInput[] = [];
     const balanceRows: Array<{ code: string; computed: number; sheet: number; diff: number }> = [];
     for (const [unitId, a] of buhByUnit) {
       if (a.balanceMilli === null) continue;
-      const invoiced = invoices.filter((i) => i.unitId === unitId).reduce((s, i) => s + i.grandTotalMilli, 0);
+      const invoiced = invoices.filter((i) => i.unitId === unitId).reduce((s, i) => s + cents(i.grandTotalMilli), 0);
       const paid = payments.filter((p) => p.unitId === unitId).reduce((s, p) => s + p.amountMilli, 0);
-      const computed = invoiced - paid;
-      const diff = a.balanceMilli - computed;
+      const adjusted = adjustments.filter((x) => x.unitId === unitId).reduce((s, x) => s + x.amountMilli, 0);
+      const computed = invoiced - paid + adjusted;
+      const diff = cents(a.balanceMilli) - computed;
       balanceRows.push({ code: a.code, computed, sheet: a.balanceMilli, diff });
       if (diff !== 0 && openingBalance) {
         const first = a.months[0];
@@ -516,6 +548,17 @@ async function main() {
         console.log(`  ${r.code}: istorija ${eur(r.computed)} €, lape ${eur(r.sheet)} €, skirtumas ${eur(r.diff)} €`);
       }
       if (off.length > 0 && !openingBalance) console.log("  (su --opening-balance skirtumai būtų įrašyti kaip pradiniai likučiai)");
+    }
+    if (missingPayments.length > 0) {
+      console.log(`\nSenos sistemos mokėjimai, kurių nėra Buh lape (${missingPayments.length}) — importuojami, bet K stulpelis jų neįskaičiuoja:`);
+      for (const m of missingPayments) console.log(`  - ${m}`);
+    }
+    if (statusFromVacant.size > 0) {
+      console.log(
+        `\nBūsena nustatoma pagal seną sistemą (dabar „laisvas“): ${[...statusFromVacant]
+          .map(([st, n]) => `${st === "SOLD" ? "parduotas" : st === "RENTED" ? "nuomojamas" : "laisvas"} ${n}`)
+          .join(", ")}`
+      );
     }
     if (notes.length > 0) {
       console.log(`\nPastabos (${notes.length}):`);

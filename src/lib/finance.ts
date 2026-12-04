@@ -32,6 +32,9 @@ export type FinanceState = "paid" | "overpaid" | "waiting" | "debt";
 
 export type MonthTotals = { year: number; month: number; invoicedMilli: number; paidMilli: number };
 
+/** Invoices are paid in whole cents; legacy totals carry 0.001 € precision. */
+const cents = (milli: number) => Math.round(milli / 10) * 10;
+
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 
 export function invoiceLabel(i: { series: string | null; number: number | null }) {
@@ -112,15 +115,15 @@ export async function buildingFinance(buildingId: string, today = new Date()) {
       date,
       label,
       note: i.source === "SHEETS" ? "iš Buh lapo" : null,
-      amountMilli: i.grandTotalMilli,
+      amountMilli: cents(i.grandTotalMilli),
       order: 0,
     });
-    if (i.dueDate && iso(i.dueDate) >= todayIso) notDue.set(i.unitId, (notDue.get(i.unitId) ?? 0) + i.grandTotalMilli);
+    if (i.dueDate && iso(i.dueDate) >= todayIso) notDue.set(i.unitId, (notDue.get(i.unitId) ?? 0) + cents(i.grandTotalMilli));
     const prev = lastInvoice.get(i.unitId);
     if (!prev || prev.year * 12 + prev.month < i.year * 12 + i.month) {
-      lastInvoice.set(i.unitId, { label: invoiceLabel(i), year: i.year, month: i.month, grandTotalMilli: i.grandTotalMilli });
+      lastInvoice.set(i.unitId, { label: invoiceLabel(i), year: i.year, month: i.month, grandTotalMilli: cents(i.grandTotalMilli) });
     }
-    monthOf(i.year, i.month).invoicedMilli += i.grandTotalMilli;
+    monthOf(i.year, i.month).invoicedMilli += cents(i.grandTotalMilli);
   }
 
   let unassignedCount = 0;
