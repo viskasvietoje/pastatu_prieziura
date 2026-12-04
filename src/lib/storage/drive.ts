@@ -1,22 +1,23 @@
 import { readFileSync } from "node:fs";
-import { GoogleAuth } from "google-auth-library";
+import { JWT } from "google-auth-library";
 
 /** Read-only Google Drive access with the service account (old invoice PDFs). */
-let client: Awaited<ReturnType<GoogleAuth["getClient"]>> | null = null;
+let client: JWT | null = null;
 
-export async function driveClient() {
+export function driveClient(): JWT {
   if (client) return client;
   const keyFile = process.env.GOOGLE_APPLICATION_CREDENTIALS ?? "/app/secrets/google-service-account.json";
-  const auth = new GoogleAuth({
-    credentials: JSON.parse(readFileSync(keyFile, "utf8")),
+  const key = JSON.parse(readFileSync(keyFile, "utf8")) as { client_email: string; private_key: string };
+  client = new JWT({
+    email: key.client_email,
+    key: key.private_key,
     scopes: ["https://www.googleapis.com/auth/drive.readonly"],
   });
-  client = await auth.getClient();
   return client;
 }
 
 export async function downloadDriveFile(fileId: string): Promise<Uint8Array> {
-  const c = await driveClient();
+  const c = driveClient();
   const res = await c.request<ArrayBuffer>({
     url: `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`,
     responseType: "arraybuffer",
