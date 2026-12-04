@@ -630,9 +630,9 @@ async function main() {
       console.log(
         totalsOff.length === 0
           ? "VISO (J stulpelis): visų butų sąskaitų ir mokėjimų sumos sutampa su mėnesių stulpeliais"
-          : `VISO (J stulpelis) nesutampa su mėnesių stulpelių suma (${totalsOff.length}):`
+          : `VISO (J stulpelis) nesutampa su visų mėnesių stulpelių suma ${totalsOff.length} butams — tik informacija, J apima ne visus mėnesius${flag("show-viso") ? ":" : " (sąrašas: --show-viso)"}`
       );
-      for (const t of totalsOff) console.log(`  ${t}`);
+      if (flag("show-viso")) for (const t of totalsOff) console.log(`  ${t}`);
     }
     if (onlySheets && legacy) {
       console.log(`Mokėjimai iš lapo: ${enrichedPayments} su tikslia data ir mokėtoju iš senos sistemos, ${sheetPayments} tik su mėnesiu`);
