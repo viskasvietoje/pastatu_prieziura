@@ -141,17 +141,25 @@ async function main() {
         const k = `${i.unitId}|${i.year}|${i.month}`;
         byCell.set(k, [...(byCell.get(k) ?? []), i]);
       }
+      // Numbers, dates and links on sheet invoices come only from Drive, so they
+      // are worked out afresh each run (an earlier run may have matched wrongly).
+      // Old-app invoices keep their own number; only their PDF link is set.
+      const isSheet = (i: (typeof invoices)[number]) => i.source === "SHEETS";
       const takenNumbers = new Map(
-        invoices.filter((i) => i.series && i.number !== null).map((i) => [`${i.series}-${i.number}`, i.id])
+        invoices.filter((i) => !isSheet(i) && i.series && i.number !== null).map((i) => [`${i.series}-${i.number}`, i.id])
       );
 
-      const updates: Array<{ id: string; data: { series?: string; number?: number; issueDate?: Date; dueDate?: Date; pdfKey: string } }> = [];
+      type Data = { series?: string | null; number?: number | null; issueDate?: Date | null; dueDate?: Date | null; pdfKey: string | null };
+      const updates = new Map<string, Data>();
       const problems: string[] = [];
       let alreadyNumbered = 0;
+      let numbered = 0;
       for (const info of infos.sort((a, b) => a.file.path.localeCompare(b.file.path))) {
         const where = info.file.path;
-        const year = info.year ?? info.periodYear;
-        const month = info.month ?? info.periodMonth;
+        // The text ("Už 2026 m. spalio mėn.") is the service month; the file name
+        // is a fallback only.
+        const year = info.periodYear ?? info.year;
+        const month = info.periodMonth ?? info.month;
         const unitId = info.code ? unitByCode.get(info.code) : undefined;
         if (!info.code || !unitId) {
           problems.push(`${where}: buto kodas ${info.code ?? "neatpažintas"}${info.code ? " — tokios patalpos nėra" : ""}`);
@@ -161,9 +169,13 @@ async function main() {
           problems.push(`${where}: neatpažintas laikotarpis`);
           continue;
         }
-        const candidates = byCell.get(`${unitId}|${year}|${month}`) ?? [];
+        if (info.year && info.month && (info.year !== year || info.month !== month)) {
+          problems.push(`${where}: failo pavadinime ${ym(info.year, info.month)}, tekste ${ym(year, month)} — imama iš teksto`);
+        }
+        const candidates = (byCell.get(`${unitId}|${year}|${month}`) ?? []).filter((c) => !updates.get(c.id)?.pdfKey);
         if (candidates.length === 0) {
-          problems.push(`${where}: ${info.code} ${ym(year, month)} — sistemoje sąskaitos nėra`);
+          const any = byCell.get(`${unitId}|${year}|${month}`);
+          problems.push(`${where}: ${info.code} ${ym(year, month)} — ${any ? "ta sąskaita jau turi kitą PDF (dublikatas?)" : "sistemoje sąskaitos nėra"}`);
           continue;
         }
         const inv =
@@ -171,17 +183,21 @@ async function main() {
           candidates[0];
         if (info.grandTotalMilli !== null && cents(inv.grandTotalMilli) !== cents(info.grandTotalMilli)) {
           problems.push(
-            `${where}: ${info.code} ${ym(year, month)} — PDF suma ${eur(info.grandTotalMilli)} €, sistemoje ${eur(inv.grandTotalMilli)} € (numeris vis tiek priskiriamas)`
+            `${where}: ${info.code} ${ym(year, month)} — PDF suma ${eur(info.grandTotalMilli)} €, sistemoje ${eur(inv.grandTotalMilli)} €`
           );
         }
-        if (inv.series && inv.number !== null) {
+        const pdfKey = `drive:${info.file.id}`;
+        if (!isSheet(inv)) {
           alreadyNumbered++;
-          if (!inv.pdfKey) updates.push({ id: inv.id, data: { pdfKey: `drive:${info.file.id}` } });
+          if (inv.series && inv.number !== null && info.number !== null && `${info.series}-${info.number}` !== `${inv.series}-${inv.number}`) {
+            problems.push(`${where}: PDF numeris ${info.series}-${info.number}, sistemoje ${inv.series}-${inv.number}`);
+          }
+          updates.set(inv.id, { pdfKey });
           continue;
         }
         if (!info.series || info.number === null) {
           problems.push(`${where}: PDF tekste numerio nerasta`);
-          updates.push({ id: inv.id, data: { pdfKey: `drive:${info.file.id}` } });
+          updates.set(inv.id, { series: null, number: null, issueDate: null, dueDate: null, pdfKey });
           continue;
         }
         const key = `${info.series}-${info.number}`;
@@ -190,22 +206,33 @@ async function main() {
           continue;
         }
         takenNumbers.set(key, inv.id);
-        updates.push({
-          id: inv.id,
-          data: {
-            series: info.series,
-            number: info.number,
-            ...(info.issueDate ? { issueDate: new Date(`${info.issueDate}T00:00:00Z`) } : {}),
-            ...(info.dueDate ? { dueDate: new Date(`${info.dueDate}T00:00:00Z`) } : {}),
-            pdfKey: `drive:${info.file.id}`,
-          },
+        numbered++;
+        updates.set(inv.id, {
+          series: info.series,
+          number: info.number,
+          issueDate: info.issueDate ? new Date(`${info.issueDate}T00:00:00Z`) : null,
+          dueDate: info.dueDate ? new Date(`${info.dueDate}T00:00:00Z`) : null,
+          pdfKey,
         });
       }
+      // Sheet invoices no PDF matched this time lose what an earlier run gave them.
+      let cleared = 0;
+      for (const i of invoices) {
+        if (updates.has(i.id)) continue;
+        if (isSheet(i) && (i.number !== null || i.pdfKey)) {
+          updates.set(i.id, { series: null, number: null, issueDate: null, dueDate: null, pdfKey: null });
+          cleared++;
+        } else if (!isSheet(i) && i.pdfKey?.startsWith("drive:")) {
+          updates.set(i.id, { pdfKey: null });
+        }
+      }
 
-      const numbered = updates.filter((u) => u.data.number !== undefined).length;
-      const withoutFile = invoices.filter((i) => !i.series && !updates.some((u) => u.id === i.id)).length;
+      const withoutFile = invoices.filter((i) => (isSheet(i) ? !updates.get(i.id)?.number : !i.number)).length;
       console.log(`Perskaityta: ${infos.length}, nepavyko: ${failed.length}`);
-      console.log(`Priskiriama numerių: ${numbered}; jau turėjo numerį: ${alreadyNumbered}; sąskaitų be numerio liks: ${withoutFile}`);
+      console.log(
+        `Priskiriama numerių: ${numbered}; senos sistemos sąskaitų (numeris jau yra): ${alreadyNumbered}; ` +
+          `sąskaitų be numerio liks: ${withoutFile}${cleared ? `; anksčiau klaidingai priskirtų išvalyta: ${cleared}` : ""}`
+      );
       if (failed.length) for (const f of failed) console.log(`  ! ${f}`);
       if (problems.length) {
         console.log(`\nPastabos (${problems.length}):`);
@@ -217,7 +244,12 @@ async function main() {
       }
       await prisma.$transaction(
         async (tx) => {
-          for (const u of updates) await tx.invoice.update({ where: { id: u.id }, data: u.data });
+          // Free the numbers first, so moving one between invoices does not collide.
+          await tx.invoice.updateMany({
+            where: { id: { in: [...updates].filter(([, d]) => d.number !== undefined).map(([id]) => id) } },
+            data: { series: null, number: null },
+          });
+          for (const [id, data] of updates) await tx.invoice.update({ where: { id }, data });
         },
         { timeout: 300_000 }
       );
@@ -228,7 +260,7 @@ async function main() {
           action: "import.billing",
           entityType: "building",
           entityId: building.id,
-          summary: `${building.name}: sąskaitų numeriai iš Drive — ${numbered}, PDF nuorodų ${updates.length}`,
+          summary: `${building.name}: sąskaitų numeriai iš Drive — ${numbered}, PDF nuorodų ${[...updates.values()].filter((d) => d.pdfKey).length}`,
         },
       });
       console.log("\nĮrašyta.");

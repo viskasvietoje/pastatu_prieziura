@@ -232,6 +232,10 @@ async function main() {
 
     /** Per unit and issue month (key) — what the legacy app invoiced / received. */
     const legacyInvoiced = new Map<string, number>();
+    // The first month the old app issued invoices. Before it the Buh sheet was
+    // filled by hand per service month; the app writes an invoice to the
+    // column of the month it was issued in (the month after the service).
+    let appStartKey = Number.POSITIVE_INFINITY;
     const legacyPaid = new Map<string, number[]>();
     const cell = (unitId: string, key: number) => `${unitId}|${key}`;
 
@@ -336,6 +340,7 @@ async function main() {
         const status: InvoiceStatus = inv.sentAt ? "SENT" : "ISSUED";
         const issued = yearMonthOf(inv.issueDate);
         const k = cell(unit.id, ymKey(issued.year, issued.month));
+        appStartKey = Math.min(appStartKey, ymKey(issued.year, issued.month));
         const target: Prisma.InvoiceCreateManyInput[] = [];
         const targetLines: Prisma.InvoiceLineCreateManyInput[] = [];
         target.push({
@@ -475,7 +480,12 @@ async function main() {
                 const numbers = (legacyInvoiceDocs.get(k) ?? []).map((d) => `${d.invoice.series}-${d.invoice.number}`).join(", ");
                 note(`${a.code} ${ymLabel(key)}: lape ${eur(m.invoicedMilli)} €, išrašyta ${eur(fromApp)} € (${numbers}) — imama lapo suma.`);
               }
-              const period = key - 1;
+              // Hand-filled columns are the service month; app-era columns the issue month.
+              const period = key >= appStartKey ? key - 1 : key;
+              const clash = invoices.find(
+                (i) => i.unitId === unit.id && i.source === "SHEETS" && ymKey(i.year, i.month) === period
+              );
+              if (clash) note(`${a.code} ${ymLabel(key)}: už ${ymLabel(period)} sąskaita lape įrašyta du kartus — patikrinkite.`);
               invoices.push({
                 id: randomUUID(),
                 buildingId: building.id,
@@ -656,6 +666,11 @@ async function main() {
         `Buh lapai: butų ${buhByUnit.size}, papildomų sąskaitų iš lapo ${sheetInvoices}, papildomų mokėjimų iš lapo ${sheetPayments}, ` +
           `sąskaitų sumų neatitikimų ${invoiceMismatches}`
       );
+      if (Number.isFinite(appStartKey)) {
+        console.log(
+          `Lapo stulpeliai iki ${ymLabel(appStartKey - 1)} laikomi paslaugų mėnesiu, nuo ${ymLabel(appStartKey)} — išrašymo mėnesiu (sąskaita už praėjusį mėnesį).`
+        );
+      }
       const off = balanceRows.filter((r) => r.diff !== 0);
       console.log(`Likučio patikra (K stulpelis): sutampa ${balanceRows.length - off.length}/${balanceRows.length}`);
       for (const r of off) {
