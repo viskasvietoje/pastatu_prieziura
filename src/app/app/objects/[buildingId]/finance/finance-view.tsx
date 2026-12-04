@@ -183,7 +183,14 @@ export function FinanceView({
                 </tr>
               ) : (
                 rows.map((u) => (
-                  <tr key={u.id} className={`fin-${u.state}`}>
+                  <tr
+                    key={u.id}
+                    className={`fin-${u.state} clickable-row`}
+                    onClick={(e) => {
+                      // The whole card opens the account; the name button stays for keyboard users.
+                      if (!(e.target as HTMLElement).closest("button")) setOpenId(u.id);
+                    }}
+                  >
                     <td>
                       <button type="button" className="unit-link" onClick={() => setOpenId(u.id)} title="Sąskaitos ir mokėjimai">
                         {unitLabel(u)}
@@ -343,7 +350,7 @@ function LedgerDialog({ unit, onClose }: { unit: UnitFinance; onClose: () => voi
               ) : (
                 entries.map((e, i) => (
                   <tr key={i} className={`ledger-${e.kind}`}>
-                    <td>{e.date}</td>
+                    <td>{e.dateLabel}</td>
                     <td>
                       {e.label}
                       {e.note && <div className="muted small-note">{e.note}</div>}

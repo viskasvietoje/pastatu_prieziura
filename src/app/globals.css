@@ -319,3 +319,5 @@ input.reading.legacy{color:#9a6d0b;background:#fffaf0;border-style:dashed}
 .ledger-table tr.ledger-payment td:nth-child(3){color:#248256}
 .ledger-table tr.ledger-adjustment td{background:#fbf8ef}
 @media (max-width:640px){.ledger-summary{grid-template-columns:1fr}.ledger-modal{padding:18px}}
+.clickable-row{cursor:pointer}
+.clickable-row:hover td{filter:brightness(.985)}

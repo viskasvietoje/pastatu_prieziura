@@ -3,7 +3,9 @@ import { prisma } from "@/lib/prisma";
 /** One line of a unit's account, oldest first. amountMilli > 0 increases the debt. */
 export type LedgerEntry = {
   kind: "invoice" | "payment" | "adjustment";
-  date: string; // YYYY-MM-DD
+  date: string; // YYYY-MM-DD, for ordering
+  /** What to show: the day, or just "YYYY-MM" when only the month is known. */
+  dateLabel: string;
   label: string;
   note: string | null;
   amountMilli: number;
@@ -80,7 +82,7 @@ export async function buildingFinance(buildingId: string, today = new Date()) {
     }),
     prisma.payment.findMany({
       where: { buildingId },
-      select: { unitId: true, date: true, amountMilli: true, payer: true, purpose: true, note: true },
+      select: { unitId: true, date: true, amountMilli: true, payer: true, purpose: true, source: true },
     }),
     prisma.ledgerAdjustment.findMany({
       where: { buildingId },
@@ -113,8 +115,9 @@ export async function buildingFinance(buildingId: string, today = new Date()) {
     push(i.unitId, {
       kind: "invoice",
       date,
+      dateLabel: i.issueDate ? date : date.slice(0, 7),
       label,
-      note: i.source === "SHEETS" ? "iš Buh lapo" : null,
+      note: null,
       amountMilli: cents(i.grandTotalMilli),
       order: 0,
     });
@@ -136,18 +139,21 @@ export async function buildingFinance(buildingId: string, today = new Date()) {
       unassignedMilli += p.amountMilli;
       continue;
     }
+    // Sheet payments only know their month.
+    const monthOnly = p.source === "SHEETS";
     push(p.unitId, {
       kind: "payment",
       date: iso(d),
+      dateLabel: monthOnly ? iso(d).slice(0, 7) : iso(d),
       label: p.payer ? `Mokėjimas · ${p.payer}` : "Mokėjimas",
-      note: p.purpose ?? p.note,
+      note: monthOnly ? null : p.purpose,
       amountMilli: -p.amountMilli,
       order: 1,
     });
   }
 
   for (const a of adjustments) {
-    push(a.unitId, { kind: "adjustment", date: iso(a.date), label: "Likučio pataisa", note: a.reason, amountMilli: a.amountMilli, order: -1 });
+    push(a.unitId, { kind: "adjustment", date: iso(a.date), dateLabel: iso(a.date), label: "Likučio pataisa", note: a.reason, amountMilli: a.amountMilli, order: -1 });
   }
 
   const result: UnitFinance[] = units.map((u) => {
@@ -156,8 +162,8 @@ export async function buildingFinance(buildingId: string, today = new Date()) {
     let invoiced = 0;
     let paid = 0;
     const entries: LedgerEntry[] = list.map((raw) => {
-      const { kind, date, label, note, amountMilli } = raw;
-      const e = { kind, date, label, note, amountMilli };
+      const { kind, date, dateLabel, label, note, amountMilli } = raw;
+      const e = { kind, date, dateLabel, label, note, amountMilli };
       balance += e.amountMilli;
       if (e.kind === "invoice") invoiced += e.amountMilli;
       if (e.kind === "payment") paid -= e.amountMilli;
