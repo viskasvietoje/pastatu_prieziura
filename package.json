@@ -10,12 +10,15 @@
     "db:seed": "tsx prisma/seed.ts",
     "import:readings": "tsx scripts/import-sheet-readings.ts",
     "import:billing": "tsx scripts/import-billing.ts",
-    "import:drive-invoices": "tsx scripts/import-drive-invoices.ts"
+    "import:drive-invoices": "tsx scripts/import-drive-invoices.ts",
+    "migrate:invoice-pdfs": "tsx scripts/migrate-invoice-pdfs.ts",
+    "storage:check": "tsx scripts/storage-check.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1184.0",
     "@prisma/client": "^6.19.3",
     "bcryptjs": "^3.0.3",
     "google-auth-library": "^11.3.4",

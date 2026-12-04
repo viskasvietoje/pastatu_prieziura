@@ -343,3 +343,72 @@ komanda be `--inspect` (bandomasis paleidimas), tada su `--apply`. Mėnuo imamas
 iš PDF teksto („Už 2026 m. spalio mėn.“). Kiekvienas paleidimas Buh lapo
 sąskaitų numerius perskaičiuoja iš naujo, todėl jį galima kartoti; po
 `import:billing` jį reikia paleisti dar kartą.
+
+## Backblaze B2 – sąskaitų PDF saugykla
+
+Visi sąskaitų PDF saugomi **privačiame** B2 bucket'e. Naršyklė jų tiesiogiai
+nepasiekia: paspaudus sąskaitą, PDF per `/app/invoices/<id>/pdf` atiduoda
+pati sistema, prieš tai patikrinusi vartotojo teises (finansų peržiūra,
+objekto prieiga). Failų vieta bucket'e:
+
+```
+invoices/<objekto id>/<metai>/<mėnuo>/<butas>_<SERIJA-NUMERIS>.pdf
+```
+
+### 1. Bucket'o paruošimas (Backblaze konsolėje)
+
+1. **Buckets → Create a Bucket**
+   - Bucket Unique Name: pvz. `pastatai-saskaitos` (unikalus visame B2).
+   - Files in Bucket are: **Private**.
+   - Default Encryption: **Enable** (SSE-B2).
+   - Object Lock: neprivaloma. Įjungus (tik kuriant bucket'ą) ir nustačius
+     pvz. 10 metų „Compliance“ terminą, sąskaitų negalima ištrinti ar perrašyti
+     net turint raktą – tinka buhalteriniam saugojimui, bet klaidingai įkelto
+     failo nebus galima pašalinti.
+2. **Lifecycle Settings**: „Keep all versions of the file“ (numatyta) – perrašius
+   failą senoji versija lieka.
+3. Užsirašykite bucket'o **Endpoint** (pvz. `s3.eu-central-003.backblazeb2.com`).
+4. **Application Keys → Add a New Application Key**
+   - Name of Key: `pastatai-app`
+   - Allow access to Bucket(s): **tik** sukurtas bucket'as
+   - Type of Access: **Read and Write**
+   - Nukopijuokite `keyID` ir `applicationKey` (antrasis rodomas tik kartą).
+   - Master key sistemoje nenaudokite.
+
+### 2. Nustatymai serveryje
+
+`/opt/pastatai/.env` pridėkite:
+
+```
+B2_ENDPOINT="https://s3.eu-central-003.backblazeb2.com"
+B2_BUCKET="pastatai-saskaitos"
+B2_KEY_ID="<keyID>"
+B2_APP_KEY="<applicationKey>"
+```
+
+Tada `./scripts/update.sh` (konteineris perkraunamas su naujais kintamaisiais) ir
+patikrinkite ryšį:
+
+```bash
+docker compose exec app npm run storage:check
+```
+
+Turi būti ✓ įrašymas, ✓ skaitymas ir ✓ „bucket privatus“. Jei rodo „BUCKET
+VIEŠAS“ – pakeiskite bucket'ą į Private.
+
+### 3. Sąskaitų perkėlimas iš Drive
+
+```bash
+docker compose exec app npm run migrate:invoice-pdfs
+docker compose exec app npm run migrate:invoice-pdfs -- --apply
+```
+
+Pirmoji komanda tik parodo, kiek sąskaitų bus perkelta (pagal objektą; vieną
+objektą galima pasirinkti su `--building "Monopolio Namai"`). Su `--apply`
+kiekvienas PDF atsisiunčiamas iš Drive, įkeliamas į B2 ir sąskaitai įrašoma
+nauja nuoroda. Komandą galima kartoti – jau perkeltos praleidžiamos, nepavykusios
+bandomos iš naujo. Drive failų skriptas neliečia.
+
+Pakartotinai paleidus `import:drive-invoices`, jau B2 esantis PDF paliekamas,
+jei sąskaitos numeris nepasikeitė; kitu atveju vėl paleiskite
+`migrate:invoice-pdfs -- --apply`.

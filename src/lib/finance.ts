@@ -165,7 +165,7 @@ export async function buildingFinance(buildingId: string, today = new Date()) {
       note: null,
       amountMilli: amount,
       assigned: false,
-      pdfUrl: i.pdfKey?.startsWith("drive:") ? `https://drive.google.com/file/d/${i.pdfKey.slice(6)}/view` : null,
+      pdfUrl: i.pdfKey ? `/app/invoices/${i.id}/pdf` : null,
       order: 0,
       notDue: i.dueDate && iso(i.dueDate) >= todayIso ? amount : 0,
       // An invoice belongs to whoever was responsible for its period.

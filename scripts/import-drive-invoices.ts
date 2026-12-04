@@ -230,6 +230,13 @@ async function main() {
           pdfKey,
         });
       }
+      // A PDF already moved to Backblaze B2 stays there while the invoice keeps its number.
+      for (const i of invoices) {
+        const u = updates.get(i.id);
+        if (!u || !i.pdfKey?.startsWith("b2:") || !u.pdfKey) continue;
+        const sameNumber = u.number === undefined || (u.series === i.series && u.number === i.number);
+        if (sameNumber) u.pdfKey = i.pdfKey;
+      }
       // Sheet invoices no PDF matched this time lose what an earlier run gave them.
       let cleared = 0;
       for (const i of invoices) {

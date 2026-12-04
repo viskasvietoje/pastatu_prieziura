@@ -333,3 +333,13 @@ input.reading.legacy{color:#9a6d0b;background:#fffaf0;border-style:dashed}
 .occupant-period{font-variant-numeric:tabular-nums;color:#5d6b80}
 .occupant-form{margin-top:12px;padding:14px;background:#f8fafc;border-radius:10px}
 .pdf-link{color:#326ff0;text-decoration:none;border-bottom:1px dashed #9bb6f5}
+/* Sąskaitos PDF peržiūra */
+.pdf-preview-backdrop{z-index:40}
+.pdf-preview{width:min(900px,100%);height:min(92vh,1100px);padding:18px 20px;display:flex;flex-direction:column}
+.pdf-preview .modal-head{margin-bottom:12px;gap:12px}
+.pdf-preview .modal-head h3{font-size:17px;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pdf-preview-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.pdf-preview-frame{position:relative;flex:1;min-height:0;border:1px solid var(--border,#e2e5ee);border-radius:10px;overflow:hidden;background:#f4f5f8}
+.pdf-preview-frame iframe{width:100%;height:100%;border:0;display:block}
+.pdf-preview-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+@media (max-width:640px){.pdf-preview{padding:12px}.pdf-preview .pdf-download{display:none}}

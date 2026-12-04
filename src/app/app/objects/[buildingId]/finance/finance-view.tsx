@@ -318,6 +318,7 @@ function LedgerDialog({
   const router = useRouter();
   const [accountId, setAccountId] = useState<string | null>((unit.accounts.find((a) => a.current) ?? unit.accounts[0]).id);
   const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<{ url: string; title: string } | null>(null);
   const account = unit.accounts.find((a) => a.id === accountId) ?? unit.accounts[0];
   const multiple = unit.accounts.length > 1;
 
@@ -331,11 +332,13 @@ function LedgerDialog({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key !== "Escape") return;
+      if (preview) setPreview(null);
+      else onClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, preview]);
 
   const entries = [...account.entries].reverse();
 
@@ -425,7 +428,19 @@ function LedgerDialog({
                     <td>{e.dateLabel}</td>
                     <td>
                       {e.pdfUrl ? (
-                        <a href={e.pdfUrl} target="_blank" rel="noreferrer" className="pdf-link" title="Atidaryti sąskaitą (PDF)">
+                        <a
+                          href={e.pdfUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="pdf-link"
+                          title="Peržiūrėti sąskaitą (PDF)"
+                          onClick={(ev) => {
+                            // Ctrl/⌘-click still opens a new tab.
+                            if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return;
+                            ev.preventDefault();
+                            setPreview({ url: e.pdfUrl!, title: `${e.dateLabel} ${e.label}` });
+                          }}
+                        >
                           {e.label}
                         </a>
                       ) : (
@@ -456,6 +471,41 @@ function LedgerDialog({
               )}
             </tbody>
           </table>
+        </div>
+      </div>
+      {preview && <PdfPreview {...preview} onClose={() => setPreview(null)} />}
+    </div>
+  );
+}
+
+function PdfPreview({ url, title, onClose }: { url: string; title: string; onClose: () => void }) {
+  const [loaded, setLoaded] = useState(false);
+  return (
+    <div
+      className="modal-backdrop pdf-preview-backdrop"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClose();
+      }}
+    >
+      <div className="modal pdf-preview" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <h3>{title}</h3>
+          <div className="pdf-preview-actions">
+            <a href={`${url}?download=1`} className="btn pdf-download">
+              Atsisiųsti
+            </a>
+            <a href={url} target="_blank" rel="noreferrer" className="btn">
+              Naujame lange
+            </a>
+            <button type="button" className="link-btn" onClick={onClose} aria-label="Uždaryti peržiūrą">
+              <CloseIcon />
+            </button>
+          </div>
+        </div>
+        <div className="pdf-preview-frame">
+          {!loaded && <div className="muted pdf-preview-loading">Kraunama sąskaita…</div>}
+          <iframe src={url} title={title} onLoad={() => setLoaded(true)} />
         </div>
       </div>
     </div>
