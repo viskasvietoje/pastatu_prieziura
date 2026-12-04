@@ -25,6 +25,7 @@ export type InvoicePdfInfo = {
   series: string | null;
   number: number | null;
   issueDate: string | null; // YYYY-MM-DD
+  dueDate: string | null;
   grandTotalMilli: number | null;
 };
 
@@ -52,9 +53,13 @@ export function parseInvoiceText(text: string): Omit<InvoicePdfInfo, "code" | "y
     /Serija\s*:?\s*([A-ZĄČĘĖĮŠŲŪŽ]{2,5})\s*(?:Nr\.?|numeris)\s*:?\s*(\d{2,7})/i.exec(flat) ??
     /\b(MNK|KMN|ROM|E47)\s*(?:-|Nr\.?)?\s*(\d{3,7})\b/i.exec(flat);
 
-  const date =
-    /(?:Sąskaitos|Išrašymo|Išrašyta|Data)[^\d\n]{0,30}(\d{4})[-.](\d{2})[-.](\d{2})/i.exec(flat) ??
-    /\b(20\d{2})[-.](\d{2})[-.](\d{2})\b/.exec(flat);
+  // Issue date: the first date that is not the payment term ("apmokėjimo terminas").
+  const DATE = /\b(20\d{2})[-.](\d{2})[-.](\d{2})\b/;
+  const lines = flat.split("\n");
+  const termLine = lines.find((l) => /termin/i.test(l) && DATE.test(l));
+  const due = termLine ? DATE.exec(termLine) : null;
+  const dateLine = lines.find((l) => !/termin/i.test(l) && DATE.test(l));
+  const date = dateLine ? DATE.exec(dateLine) : null;
 
   // The "Bendra suma" line; the last amount on it is the total.
   let total: number | null = null;
@@ -71,6 +76,7 @@ export function parseInvoiceText(text: string): Omit<InvoicePdfInfo, "code" | "y
     series: num ? num[1].toUpperCase() : null,
     number: num ? Number(num[2]) : null,
     issueDate: date ? `${date[1]}-${date[2]}-${date[3]}` : null,
+    dueDate: due ? `${due[1]}-${due[2]}-${due[3]}` : null,
     grandTotalMilli: total,
     periodYear: period ? Number(period[1]) : null,
     periodMonth: period ? GENITIVE_MONTHS.indexOf(period[2].toLowerCase()) + 1 : null,

@@ -145,7 +145,7 @@ async function main() {
         invoices.filter((i) => i.series && i.number !== null).map((i) => [`${i.series}-${i.number}`, i.id])
       );
 
-      const updates: Array<{ id: string; data: { series?: string; number?: number; issueDate?: Date; pdfKey: string } }> = [];
+      const updates: Array<{ id: string; data: { series?: string; number?: number; issueDate?: Date; dueDate?: Date; pdfKey: string } }> = [];
       const problems: string[] = [];
       let alreadyNumbered = 0;
       for (const info of infos.sort((a, b) => a.file.path.localeCompare(b.file.path))) {
@@ -196,6 +196,7 @@ async function main() {
             series: info.series,
             number: info.number,
             ...(info.issueDate ? { issueDate: new Date(`${info.issueDate}T00:00:00Z`) } : {}),
+            ...(info.dueDate ? { dueDate: new Date(`${info.dueDate}T00:00:00Z`) } : {}),
             pdfKey: `drive:${info.file.id}`,
           },
         });
