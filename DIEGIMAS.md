@@ -322,6 +322,10 @@ numerį ir eilutes, tikslią mokėjimo datą ir mokėtoją. Senos sistemos mokė
 kurių nėra lape, neimportuojami (parodomi ataskaitoje). Ataskaita palygina lapo
 mėnesių sumas su J (VISO) stulpeliu ir likutį su K stulpeliu.
 
+Sąskaita išrašoma už praėjusį mėnesį. Rankiniu būdu pildytuose lapo stulpeliuose
+yra paslaugų mėnuo, o nuo tada, kai sąskaitas išrašė sena sistema, – išrašymo
+mėnuo. Riba nustatoma pagal pirmą senos sistemos sąskaitą, ataskaitoje ji parodoma.
+
 ### Sąskaitų numeriai iš Drive archyvo
 
 Sąskaitoms, kurios importuotos tik su suma iš Buh lapo, numeris, išrašymo data
@@ -335,5 +339,7 @@ docker compose exec app npm run import:drive-invoices -- --building "Monopolio N
 ```
 
 `--inspect` parodo kelių PDF nuskaitytą tekstą ir atpažintus laukus. Toliau ta pati
-komanda be `--inspect` (bandomasis paleidimas), tada su `--apply`. Pakartotinis
-`import:billing` priskirtų numerių nebeištrina.
+komanda be `--inspect` (bandomasis paleidimas), tada su `--apply`. Mėnuo imamas
+iš PDF teksto („Už 2026 m. spalio mėn.“). Kiekvienas paleidimas Buh lapo
+sąskaitų numerius perskaičiuoja iš naujo, todėl jį galima kartoti; po
+`import:billing` jį reikia paleisti dar kartą.
