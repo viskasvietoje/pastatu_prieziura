@@ -249,6 +249,8 @@ async function main() {
     >();
     const legacyPaymentDocs = new Map<string, Prisma.PaymentCreateManyInput[]>();
     let enrichedPayments = 0;
+    /** --only-sheets: legacy payments without an apartment (assigned by hand in the sheet). */
+    const unassignedLegacy: Prisma.PaymentCreateManyInput[] = [];
     if (legacy) {
       for (const a of legacy.apartments) {
         const unit = unitByCode.get(a.code);
@@ -408,10 +410,10 @@ async function main() {
               text: `${isoDay(date)} ${eur(p.amountMilli)} € „${p.payer}“${p.purpose ? ` (${p.purpose})` : ""}${p.writtenToSheets ? "" : " — senoje sistemoje pažymėtas kaip neįrašytas į lapą"}`,
             },
           ]);
+        } else if (onlySheets) {
+          unassignedLegacy.push(record);
         } else {
-          note(
-            `Mokėjimas ${isoDay(date)} ${p.payer} ${eur(p.amountMilli)} € nepriskirtas butui — ${onlySheets ? "neimportuojamas (lape jo nėra)" : "importuojamas be buto"}.`
-          );
+          note(`Mokėjimas ${isoDay(date)} ${p.payer} ${eur(p.amountMilli)} € nepriskirtas butui — importuojamas be buto.`);
         }
       }
 
@@ -561,6 +563,40 @@ async function main() {
         const a = buhByUnit.get(unitId);
         if (a && !a.months.some((m) => ymKey(m.year, m.month) === Number(key) && m.invoicedMilli))
           note(`${a.code} ${ymLabel(Number(key))}: senos sistemos sąskaitos nėra lape${onlySheets ? " — neimportuojama" : ""}.`);
+      }
+    }
+
+    // Payments the legacy app never assigned were put on an apartment by hand in
+    // the sheet: find that sheet entry (same month and amount) to get the date and payer.
+    for (const lp of unassignedLegacy) {
+      const d = lp.date as Date;
+      const candidates = payments.filter(
+        (p) =>
+          p.source === "SHEETS" &&
+          p.amountMilli === lp.amountMilli &&
+          (p.date as Date).getUTCFullYear() === d.getUTCFullYear() &&
+          (p.date as Date).getUTCMonth() === d.getUTCMonth()
+      );
+      const what = `Mokėjimas ${isoDay(d)} ${lp.payer} ${eur(lp.amountMilli)} € (senoje sistemoje be buto)`;
+      if (candidates.length === 1) {
+        const target = candidates[0];
+        const unit = units.find((u) => u.id === target.unitId);
+        Object.assign(target, {
+          date: lp.date,
+          payer: lp.payer,
+          purpose: lp.purpose,
+          dedupeKey: lp.dedupeKey,
+          legacyId: lp.legacyId,
+          source: "LEGACY_APP",
+          note: "Butas priskirtas Buh lape",
+        });
+        sheetPayments--;
+        enrichedPayments++;
+        note(`${what} — lape rastas prie ${unit?.projectNumber ?? "?"}, data ir mokėtojas paimti iš senos sistemos.`);
+      } else {
+        note(
+          `${what} — ${candidates.length === 0 ? "lape tokios sumos tą mėnesį nerasta" : `lape tinka ${candidates.length} butams, palikta pagal lapą`}.`
+        );
       }
     }
 
