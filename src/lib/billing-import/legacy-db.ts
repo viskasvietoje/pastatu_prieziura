@@ -12,6 +12,7 @@ export type LegacyProject = {
   kind: string;
   dataSheetId: string | null;
   paymentsSheetId: string | null;
+  driveArchiveFolderId: string | null;
 };
 
 export type LegacyApartment = {
@@ -126,7 +127,7 @@ export function yearMonthOf(d: Date) {
 export function readLegacyDb(path: string, projectSelector: string): LegacyData {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
-    const projects = db.prepare(`SELECT id, name, slug, kind, dataSheetId, paymentsSheetId FROM "Project"`).all() as unknown as LegacyProject[];
+    const projects = db.prepare(`SELECT id, name, slug, kind, dataSheetId, paymentsSheetId, driveArchiveFolderId FROM "Project"`).all() as unknown as LegacyProject[];
     // "monopolio-namai", "Monopolio namai" and "monopolio namai" all match.
     const norm = (v: string | null) => (v ?? "").toLowerCase().replace(/[^a-z0-9ąčęėįšųūž]+/g, " ").trim();
     const wanted = norm(projectSelector);

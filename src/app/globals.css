@@ -332,3 +332,4 @@ input.reading.legacy{color:#9a6d0b;background:#fffaf0;border-style:dashed}
 .occupant-list li{display:grid;grid-template-columns:120px 1fr auto;gap:10px;align-items:center;padding:8px 10px;border:1px solid #edf0f5;border-radius:8px;font-size:13px}
 .occupant-period{font-variant-numeric:tabular-nums;color:#5d6b80}
 .occupant-form{margin-top:12px;padding:14px;background:#f8fafc;border-radius:10px}
+.pdf-link{color:#326ff0;text-decoration:none;border-bottom:1px dashed #9bb6f5}

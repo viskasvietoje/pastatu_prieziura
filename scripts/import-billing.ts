@@ -173,6 +173,7 @@ async function main() {
     if (legacy) {
       console.log(`Sena sistema: projektas ${legacy.project.id} „${legacy.project.name}“ (${legacy.project.kind})`);
       console.log(`  rodmenų lentelė: ${legacy.project.dataSheetId ?? "—"}, mokėjimų (Buh) lentelė: ${legacy.project.paymentsSheetId ?? "—"}`);
+      console.log(`  sąskaitų archyvas Drive: ${legacy.project.driveArchiveFolderId ?? "—"}`);
       console.log(
         `  butų ${legacy.apartments.length}, paslaugų eilučių ${legacy.serviceLines.length}, tarifų ${legacy.tariffs.length}, ` +
           `sąskaitų ${legacy.invoices.length}, mokėjimų ${legacy.payments.length}, mokėtojų sinonimų ${legacy.payerAliases.length}`
@@ -697,6 +698,18 @@ async function main() {
     }
 
     const unitIds = [...new Set([...unitByLegacyApt.values()].map((u) => u.id))];
+
+    // Numbers and PDF links added later (import:drive-invoices) survive a re-import.
+    const kept = await prisma.invoice.findMany({
+      where: { buildingId: building.id, source: "SHEETS", OR: [{ number: { not: null } }, { pdfKey: { not: null } }] },
+      select: { unitId: true, year: true, month: true, grandTotalMilli: true, series: true, number: true, issueDate: true, pdfKey: true },
+    });
+    const keptBy = new Map(kept.map((k) => [`${k.unitId}|${k.year}|${k.month}|${cents(k.grandTotalMilli)}`, k]));
+    for (const inv of invoices) {
+      if (inv.source !== "SHEETS") continue;
+      const k = keptBy.get(`${inv.unitId}|${inv.year}|${inv.month}|${cents(inv.grandTotalMilli)}`);
+      if (k) Object.assign(inv, { series: k.series, number: k.number, issueDate: k.issueDate, pdfKey: k.pdfKey });
+    }
     await prisma.$transaction(
       async (tx) => {
         await tx.payment.deleteMany({ where: { buildingId: building.id, source: { in: ["LEGACY_APP", "SHEETS"] } } });

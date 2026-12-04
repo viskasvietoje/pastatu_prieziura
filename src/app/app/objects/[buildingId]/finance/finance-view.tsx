@@ -424,7 +424,13 @@ function LedgerDialog({
                   <tr key={e.id} className={`ledger-${e.kind}`}>
                     <td>{e.dateLabel}</td>
                     <td>
-                      {e.label}
+                      {e.pdfUrl ? (
+                        <a href={e.pdfUrl} target="_blank" rel="noreferrer" className="pdf-link" title="Atidaryti sąskaitą (PDF)">
+                          {e.label}
+                        </a>
+                      ) : (
+                        e.label
+                      )}
                       {e.note && <div className="muted small-note">{e.note}</div>}
                       {multiple && canManageFinance && e.kind === "payment" && (
                         <select

@@ -321,3 +321,19 @@ mokėjimus). Sena sistema tik papildo detales, kur sumos sutampa: sąskaitos
 numerį ir eilutes, tikslią mokėjimo datą ir mokėtoją. Senos sistemos mokėjimai,
 kurių nėra lape, neimportuojami (parodomi ataskaitoje). Ataskaita palygina lapo
 mėnesių sumas su J (VISO) stulpeliu ir likutį su K stulpeliu.
+
+### Sąskaitų numeriai iš Drive archyvo
+
+Sąskaitoms, kurios importuotos tik su suma iš Buh lapo, numeris, išrašymo data
+ir PDF nuoroda paimami iš senų PDF sąskaitų Google Drive. Aplanką reikia
+pasidalinti su service account (`client_email`, teisė „Viewer“), o Google Cloud
+projekte turi būti įjungtas „Google Drive API“.
+
+```bash
+docker compose exec app npm run import:drive-invoices -- --building "Monopolio Namai" \
+  --folder "<Drive aplanko nuoroda>" --inspect
+```
+
+`--inspect` parodo kelių PDF nuskaitytą tekstą ir atpažintus laukus. Toliau ta pati
+komanda be `--inspect` (bandomasis paleidimas), tada su `--apply`. Pakartotinis
+`import:billing` priskirtų numerių nebeištrina.

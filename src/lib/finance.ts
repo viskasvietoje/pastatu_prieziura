@@ -14,6 +14,8 @@ export type LedgerEntry = {
   balanceMilli: number;
   /** Payment explicitly assigned to an owner/tenant (not by its date). */
   assigned: boolean;
+  /** Link to the invoice PDF, when known. */
+  pdfUrl: string | null;
 };
 
 /** One owner's or tenant's account within a unit. */
@@ -109,6 +111,7 @@ export async function buildingFinance(buildingId: string, today = new Date()) {
         issueDate: true,
         dueDate: true,
         grandTotalMilli: true,
+        pdfKey: true,
       },
     }),
     prisma.payment.findMany({
@@ -162,6 +165,7 @@ export async function buildingFinance(buildingId: string, today = new Date()) {
       note: null,
       amountMilli: amount,
       assigned: false,
+      pdfUrl: i.pdfKey?.startsWith("drive:") ? `https://drive.google.com/file/d/${i.pdfKey.slice(6)}/view` : null,
       order: 0,
       notDue: i.dueDate && iso(i.dueDate) >= todayIso ? amount : 0,
       // An invoice belongs to whoever was responsible for its period.
@@ -198,6 +202,7 @@ export async function buildingFinance(buildingId: string, today = new Date()) {
       note: monthOnly ? null : p.purpose,
       amountMilli: -p.amountMilli,
       assigned: p.occupantId !== null,
+      pdfUrl: null,
       order: 1,
       notDue: 0,
       occupantId:
@@ -217,6 +222,7 @@ export async function buildingFinance(buildingId: string, today = new Date()) {
       note: a.reason,
       amountMilli: a.amountMilli,
       assigned: a.occupantId !== null,
+      pdfUrl: null,
       order: -1,
       notDue: 0,
       occupantId: a.occupantId ?? `period:${a.date.getUTCFullYear()}-${a.date.getUTCMonth() + 1}`,
@@ -247,6 +253,7 @@ export async function buildingFinance(buildingId: string, today = new Date()) {
           note: r.note,
           amountMilli: r.amountMilli,
           assigned: r.assigned,
+          pdfUrl: r.pdfUrl,
           balanceMilli: balance,
         };
       });

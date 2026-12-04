@@ -9,7 +9,8 @@
     "lint": "eslint",
     "db:seed": "tsx prisma/seed.ts",
     "import:readings": "tsx scripts/import-sheet-readings.ts",
-    "import:billing": "tsx scripts/import-billing.ts"
+    "import:billing": "tsx scripts/import-billing.ts",
+    "import:drive-invoices": "tsx scripts/import-drive-invoices.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
