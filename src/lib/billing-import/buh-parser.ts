@@ -35,7 +35,8 @@ export type BuhTab = {
 };
 
 const CODE = /^[A-ZĄČĘĖĮŠŲŪŽ]\d+-\d+$/i;
-const MONTH = /^(\d{2}|\d{4})[-.](\d{2})$/;
+// "25-1" (2025 tabs) and "26-01" (2026) are both used.
+const MONTH = /^(\d{2}|\d{4})[-.](\d{1,2})$/;
 const BALANCE_COL = 10; // K
 
 const toMilli = (eur: number) => Math.round(eur * 1000);
@@ -83,7 +84,7 @@ export function parseBuhTab(tab: string, values: unknown[][], formulas: unknown[
       const month = m ? Number(m[2]) : 0;
       if (m && month >= 1 && month <= 12) {
         const year = m[1].length === 2 ? 2000 + Number(m[1]) : Number(m[1]);
-        out.push({ col, year, month, label: `${String(year).slice(2)}-${m[2]}` });
+        out.push({ col, year, month, label: `${String(year).slice(2)}-${String(month).padStart(2, "0")}` });
       }
     });
     return out;
