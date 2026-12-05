@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { BuildingHeader } from "@/components/building-header";
 import { lastFinalMonth } from "@/lib/tariffs/sync";
 import { electricityPriceMicro, type ElectricityInputs } from "@/lib/tariffs/electricity";
-import type { CommonElectricityInputs } from "@/lib/tariffs/common-electricity";
+import { commonElectricityMethod, type CommonElectricityInputs } from "@/lib/tariffs/common-electricity";
 import { TariffsView, type TariffRow } from "./tariffs-view";
 
 /** Tariffs are kept from this month on (the Buh sheet history starts here). */
@@ -60,13 +60,17 @@ export default async function TariffsPage({ params }: { params: Promise<{ buildi
   const ymOf = (k: number) => `${Math.floor(k / 12)}-${String((k % 12) + 1).padStart(2, "0")}`;
   /** The price apartments were billed that month, else the one worked out from its invoices. */
   const priceOf = (k: number) => byKey.get(k)?.electricityMicro ?? (bills.has(k) ? electricityPriceMicro(bills.get(k)!) : null);
-  const commonOf = (k: number): CommonElectricityInputs => ({
-    commonKwh: commonKwh.get(k) ?? null,
-    priceMicro: priceOf(k - 1),
-    priceMonth: ymOf(k - 1),
-    powerFeeNetMilli: commonFee.get(k) ?? null,
-    area: building.totalArea,
-  });
+  const commonOf = (k: number): CommonElectricityInputs => {
+    const { priceKey, withPowerFee } = commonElectricityMethod(k);
+    return {
+      commonKwh: commonKwh.get(k) ?? null,
+      priceMicro: priceOf(priceKey),
+      priceMonth: ymOf(priceKey),
+      withPowerFee,
+      powerFeeNetMilli: commonFee.get(k) ?? null,
+      area: building.totalArea,
+    };
+  };
 
   const rows: TariffRow[] = [];
   for (let k = current; k >= first; k--) {

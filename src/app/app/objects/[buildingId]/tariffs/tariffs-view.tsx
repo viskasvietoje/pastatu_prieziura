@@ -35,7 +35,9 @@ const COLUMNS: Array<{ key: Field; label: string; unit: string; digits: number; 
     label: "Bendra elektra",
     unit: "€/m²",
     digits: 4,
-    source: "((visi kWh − butų kWh) × praėjusio mėnesio elektros kaina + laiptinių ir parkingo galios dedamoji) ÷ objekto plotas",
+    source:
+      "Nuo 2026-11: ((visi kWh − butų kWh) × to mėnesio elektros kaina + laiptinių ir parkingo galios dedamoji) ÷ objekto plotas. " +
+      "Iki 2026-10 – pagal lapą: bendros kWh × praėjusio mėnesio kaina ÷ plotas.",
   },
 ];
 
