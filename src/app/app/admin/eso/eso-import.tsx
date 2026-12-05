@@ -1,7 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { applyEsoAction, parseEsoAction, type EsoCheck, type EsoPreview, type EsoRow } from "@/lib/actions/eso-actions";
+import {
+  applyEsoAction,
+  parseEsoAction,
+  saveEsoBillAction,
+  type EsoBill,
+  type EsoCheck,
+  type EsoPreview,
+  type EsoRow,
+} from "@/lib/actions/eso-actions";
 import { MONTHS_LT } from "@/lib/readings";
 
 type Statement = Required<Pick<EsoPreview, "fileName">> & EsoPreview & { id: number };
@@ -20,6 +28,9 @@ const cleanMatch = (r: EsoRow) => r.check === "match" && !r.systemMeter && !r.wa
 const numFmt = new Intl.NumberFormat("lt-LT", { maximumFractionDigits: 3 });
 const fmt = (n: number | null | undefined) => (n === null || n === undefined ? "—" : numFmt.format(n));
 const period = (r: { year: number; month: number }) => `${MONTHS_LT[r.month - 1]} ${r.year}`;
+
+const eurFmt = new Intl.NumberFormat("lt-LT", { style: "currency", currency: "EUR" });
+const eur = (milli: number | null | undefined) => (milli === null || milli === undefined ? "—" : eurFmt.format(milli / 1000));
 
 let nextId = 1;
 
@@ -200,6 +211,8 @@ function StatementCard({
         </div>
       </div>
 
+      {statement.bill && <BillPanel buildingId={buildingId} series={statement.series ?? null} bill={statement.bill} />}
+
       <div className="scroll">
         <table className="eso-table">
           <thead>
@@ -309,6 +322,58 @@ function StatementCard({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** The month's ESO bill from the statement totals → Tarifai (electricity price). */
+function BillPanel({ buildingId, series, bill }: { buildingId: string; series: string | null; bill: EsoBill }) {
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const s = bill.stored;
+  const same = s !== null && s.esoMilli === bill.esoMilli && s.powerFeeMilli === bill.powerFeeMilli;
+
+  async function save() {
+    setSaving(true);
+    setMessage(null);
+    const { year, month, esoMilli, powerFeeMilli, apartmentsKwh, commonKwh } = bill;
+    const result = await saveEsoBillAction(buildingId, series, { year, month, esoMilli, powerFeeMilli, apartmentsKwh, commonKwh });
+    setSaving(false);
+    if (result.error) return setMessage({ ok: false, text: result.error });
+    setMessage({
+      ok: true,
+      text:
+        result.priceMicro != null
+          ? `Įrašyta. Elektros tarifas: ${(result.priceMicro / 1e6).toFixed(3)} €/kWh.`
+          : "Įrašyta. Tarifui dar trūksta tiekėjo (Enefit) sumos — įveskite ją Tarifų lape.",
+    });
+  }
+
+  return (
+    <div className="eso-bill">
+      <div>
+        <strong>
+          Sąskaita už {period(bill)}: {eur(bill.esoMilli)}
+        </strong>
+        <span className="muted">
+          {" "}
+          · galios dedamoji {eur(bill.powerFeeMilli)}
+          {bill.powerKw !== null ? ` (${fmt(bill.powerKw)} kW·mėn.)` : ""} · {fmt(bill.apartmentsKwh + bill.commonKwh)} kWh
+          (butai {fmt(bill.apartmentsKwh)}, bendros {fmt(bill.commonKwh)})
+        </span>
+        {s && (
+          <div className="muted small-note">
+            Tarifuose dabar: ESO {eur(s.esoMilli)}, dedamoji {eur(s.powerFeeMilli)}, Enefit {eur(s.supplierMilli)}
+            {s.kwh !== null ? `, ${fmt(s.kwh)} kWh` : ""}
+          </div>
+        )}
+      </div>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <button type="button" className="btn" disabled={saving} onClick={save}>
+          {saving ? "Saugoma…" : same ? "Įrašyti iš naujo" : "Įrašyti į tarifus"}
+        </button>
+        {message && <span className={`eso-message ${message.ok ? "ok" : "error"}`}>{message.text}</span>}
+      </div>
     </div>
   );
 }

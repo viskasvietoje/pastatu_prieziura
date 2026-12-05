@@ -411,7 +411,14 @@ export function ReadingsGrid({
                 const hasError =
                   FIELDS.some((f) => fieldProblem(u, f.key) !== null) || status?.state === "error";
                 return (
-                  <tr key={u.id} className={hasError ? "row-error" : `row-${state}`}>
+                  <tr
+                    key={u.id}
+                    className={`${hasError ? "row-error" : `row-${state}`} clickable-row`}
+                    onClick={(e) => {
+                      // Anywhere on the row opens the unit, except the fields and buttons in it.
+                      if (!(e.target as HTMLElement).closest("input, button, a, select, textarea, label")) setOpenUnitId(u.id);
+                    }}
+                  >
                     <td>
                       <button
                         type="button"

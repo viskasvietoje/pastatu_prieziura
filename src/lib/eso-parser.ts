@@ -19,8 +19,23 @@ export type EsoEntry = {
   warning?: string;
 };
 
+/** The statement's totals (last page) — what the building pays ESO for the month. */
+export type EsoTotals = {
+  /** „Iš viso aktyvioji suvartota“, kWh: every object on the contract. */
+  kwh: number | null;
+  /** „Priskaičiuota už el. energiją ir persiuntimo paslaugas“, without VAT. */
+  netMilli: number | null;
+  /** „Iš viso“ with VAT. */
+  totalMilli: number | null;
+  /** „Iš viso STO galios dedamoji“, kW·mėn. */
+  powerKw: number | null;
+  /** Sum of the objects' power charges („už STO galios dedamąją … Eur“), without VAT. */
+  powerFeeNetMilli: number | null;
+};
+
 export type EsoStatement = {
   series: string | null;
+  totals: EsoTotals;
   entries: EsoEntry[];
   /** Object blocks with no active-energy (+WsumT1) line we could read. */
   unreadable: Array<{ objectNr: string; description: string }>;
@@ -137,5 +152,33 @@ export function parseEsoText(text: string): EsoStatement {
   const read = new Set(entries.map((e) => e.objectNr));
   const seen = new Set<string>();
   const missing = unreadable.filter((u) => !read.has(u.objectNr) && !seen.has(u.objectNr) && seen.add(u.objectNr));
-  return { series, entries, unreadable: missing };
+  return { series, entries, unreadable: missing, totals: parseTotals(text) };
+}
+
+/** "1 716,77" / "2.077,29" / "5.284" → number. */
+function ltNumber(s: string): number {
+  const t = s.replace(/\s/g, "");
+  return Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t.replace(/\./g, ""));
+}
+
+function parseTotals(text: string): EsoTotals {
+  const flat = text.replace(/\u00a0/g, " ");
+  const n = (re: RegExp) => {
+    const m = re.exec(flat);
+    return m ? ltNumber(m[1]) : null;
+  };
+  const milli = (v: number | null) => (v === null || !Number.isFinite(v) ? null : Math.round(v * 1000));
+  let power = 0;
+  let found = false;
+  for (const m of flat.matchAll(/už STO galios dedamąją\s+[\d.,\s]+kW\*mėn,\s*([\d.\s]+,\d{2})\s*Eur/g)) {
+    power += ltNumber(m[1]);
+    found = true;
+  }
+  return {
+    kwh: n(/Iš viso aktyvioji suvartota:\s*([\d.\s]*\d)\s*kWh/),
+    netMilli: milli(n(/Priskaičiuota už el\. energiją ir persiuntimo paslaugas:\s*([\d.\s]*\d,\d{2})/)),
+    totalMilli: milli(n(/PVM \d+%:\s*[\d.\s]*\d,\d{2}\s+Iš viso:\s*([\d.\s]*\d,\d{2})/)),
+    powerKw: n(/Iš viso STO galios dedamoji:\s*([\d.\s]*\d(?:,\d+)?)\s*kW/),
+    powerFeeNetMilli: found ? Math.round(power * 1000) : null,
+  };
 }

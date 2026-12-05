@@ -11,6 +11,7 @@ import { requireUser } from "@/lib/current-user";
 import { logAction } from "@/lib/audit";
 import { MONTHS_LT, readingState } from "@/lib/readings";
 import { meterKey, parseEsoText } from "@/lib/eso-parser";
+import { electricityPriceMicro } from "@/lib/tariffs/electricity";
 
 const run = promisify(execFile);
 
@@ -47,10 +48,24 @@ export type EsoUnmatched = {
   difference: number | null;
 };
 
+/** The month's ESO bill, for the electricity price (Tarifai). Amounts with VAT. */
+export type EsoBill = {
+  year: number;
+  month: number;
+  esoMilli: number;
+  powerFeeMilli: number;
+  powerKw: number | null;
+  apartmentsKwh: number;
+  commonKwh: number;
+  /** What is stored for the month now. */
+  stored: { esoMilli: number | null; powerFeeMilli: number | null; supplierMilli: number | null; kwh: number | null } | null;
+};
+
 export type EsoPreview = {
   error?: string;
   fileName?: string;
   series?: string | null;
+  bill?: EsoBill | null;
   rows?: EsoRow[];
   unmatched?: EsoUnmatched[];
 };
@@ -203,7 +218,35 @@ export async function parseEsoAction(buildingId: string, formData: FormData): Pr
   }
 
   rows.sort((a, b) => a.unitLabel.localeCompare(b.unitLabel, "lt", { numeric: true }));
-  return { fileName: file.name, series: statement.series, rows, unmatched };
+
+  // The bill: apartments are the statement lines matched to units, everything else
+  // (stairwells, parking, construction supply) is common.
+  let bill: EsoBill | null = null;
+  const t = statement.totals;
+  if (periods.length === 1 && t.totalMilli !== null && t.powerFeeNetMilli !== null) {
+    const { year, month } = periods[0];
+    const apartmentsKwh = Math.round(matched.filter((m) => m.unit).reduce((sum, m) => sum + m.e.difference, 0));
+    const allKwh = t.kwh ?? Math.round(statement.entries.reduce((sum, e) => sum + e.difference, 0));
+    const stored = await prisma.electricityMonth.findUnique({ where: { buildingId_year_month: { buildingId, year, month } } });
+    bill = {
+      year,
+      month,
+      esoMilli: t.totalMilli,
+      powerFeeMilli: Math.round((t.powerFeeNetMilli * 1.21) / 10) * 10,
+      powerKw: t.powerKw,
+      apartmentsKwh,
+      commonKwh: allKwh - apartmentsKwh,
+      stored: stored
+        ? {
+            esoMilli: stored.esoMilli,
+            powerFeeMilli: stored.powerFeeMilli,
+            supplierMilli: stored.supplierMilli,
+            kwh: stored.apartmentsKwh === null && stored.commonKwh === null ? null : (stored.apartmentsKwh ?? 0) + (stored.commonKwh ?? 0),
+          }
+        : null,
+    };
+  }
+  return { fileName: file.name, series: statement.series, rows, unmatched, bill };
 }
 
 export type EsoApproval = {
@@ -323,4 +366,51 @@ export async function applyEsoAction(
 
   revalidatePath(`/app/objects/${buildingId}/readings`);
   return { applied };
+}
+
+/**
+ * Stores the statement's bill as the month's ESO amount, power fee and kWh
+ * (Tarifai), keeping the supplier's amount, and works the electricity price
+ * out again when everything is there.
+ */
+export async function saveEsoBillAction(
+  buildingId: string,
+  series: string | null,
+  bill: Pick<EsoBill, "year" | "month" | "esoMilli" | "powerFeeMilli" | "apartmentsKwh" | "commonKwh">
+): Promise<{ error?: string; priceMicro?: number | null }> {
+  const ctx = await requireAdminBuilding(buildingId);
+  if ("error" in ctx) return { error: ctx.error };
+  const { user, building } = ctx;
+  const { year, month } = bill;
+  const nums = [bill.esoMilli, bill.powerFeeMilli, bill.apartmentsKwh, bill.commonKwh];
+  if (nums.some((v) => !Number.isFinite(v) || v < 0) || month < 1 || month > 12) return { error: "Neteisingi sąskaitos duomenys." };
+
+  const where = { buildingId_year_month: { buildingId, year, month } };
+  const data = {
+    esoMilli: Math.round(bill.esoMilli),
+    powerFeeMilli: Math.round(bill.powerFeeMilli),
+    apartmentsKwh: Math.round(bill.apartmentsKwh),
+    commonKwh: Math.round(bill.commonKwh),
+  };
+  const saved = await prisma.electricityMonth.upsert({
+    where,
+    create: { buildingId, year, month, ...data, note: `ESO ${series ?? ""}`.trim() },
+    update: data,
+  });
+  const priceMicro = electricityPriceMicro(saved);
+  if (priceMicro !== null && saved.supplierMilli !== null) {
+    await prisma.tariffMonth.upsert({
+      where,
+      create: { buildingId, year, month, electricityMicro: priceMicro },
+      update: { electricityMicro: priceMicro },
+    });
+  }
+  await logAction(
+    { id: user.id, name: user.name, organizationId: user.organizationId },
+    "tariff.update",
+    `${building.name} ${year}-${String(month).padStart(2, "0")}: ESO sąskaita ${(data.esoMilli / 1000).toFixed(2)} €, galios dedamoji ${(data.powerFeeMilli / 1000).toFixed(2)} €, ${data.apartmentsKwh + data.commonKwh} kWh`,
+    { entityType: "building", entityId: buildingId }
+  );
+  revalidatePath(`/app/objects/${buildingId}/tariffs`);
+  return { priceMicro: saved.supplierMilli !== null ? priceMicro : null };
 }

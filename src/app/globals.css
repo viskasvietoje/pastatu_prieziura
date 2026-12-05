@@ -275,6 +275,7 @@ input.reading.legacy{color:#9a6d0b;background:#fffaf0;border-style:dashed}
 .foot .eso-message.error{padding:0}
 .eso-unmatched{padding:12px 20px 18px;border-top:1px solid #edf0f5;font-size:13px}
 .eso-unmatched ul{margin:10px 0 0;padding-left:18px;line-height:1.7}
+.eso-bill{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 20px;border-bottom:1px solid #edf0f5;background:#f8fafc;font-size:13px}
 /* Readings rows: same card look as units, coloured by fill state */
 .readings-cards tbody tr.row-empty{--row-accent:#c7cedb;--row-fill:#fcfcfd}
 .readings-cards tbody tr.row-pending{--row-accent:#e3b341;--row-fill:#fdf6e1}
