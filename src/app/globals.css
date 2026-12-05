@@ -432,3 +432,14 @@ input.reading.legacy{color:#9a6d0b;background:#fffaf0;border-style:dashed}
 .share-list strong{text-align:right}
 .share-pct{text-align:right;color:#65758a}
 .share-total{font-weight:700}
+.supplier-head-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px}
+.supplier-head-row h3{margin:0;font-size:16px}
+.chart-controls-gap{flex:1}
+.chart-controls .period-picker,.chart-controls .vat-toggle{align-self:flex-end}
+.chart-controls .vat-toggle{height:38px}
+.chart-controls .period-trigger{height:38px}
+.pie{display:flex;align-items:center;gap:40px;flex-wrap:wrap;margin-top:12px}
+.pie svg{flex-shrink:0}
+.pie path{cursor:default;transition:d .15s}
+.pie-label{font-size:12px;font-weight:700;fill:#fff;font-variant-numeric:tabular-nums;pointer-events:none}
+.pie .share-list{flex:1;min-width:300px;margin:0}

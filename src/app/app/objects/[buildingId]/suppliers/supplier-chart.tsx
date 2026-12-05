@@ -1,9 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Supplier } from "@prisma/client";
 import { SUPPLIERS } from "@/lib/suppliers";
-import { longMonth, shortMonth, yearOf, type MonthKey, type Range } from "./period-picker";
+import {
+  longMonth,
+  shortMonth,
+  yearOf,
+  type MonthKey,
+  type Range,
+} from "./period-picker";
 
 /** Fixed categorical slots: a supplier keeps its color whatever is shown. */
 export const SUPPLIER_COLOR: Record<Supplier, string> = {
@@ -12,34 +18,48 @@ export const SUPPLIER_COLOR: Record<Supplier, string> = {
   MIESTO_GIJOS: "#00b894",
   VILNIAUS_VANDENYS: "#f2a600",
 };
-const SINGLE_COLOR = "#257de0";
 
 export type ChartInvoice = {
   supplier: Supplier;
   key: MonthKey;
   netMilli: number;
   totalMilli: number;
-  kwh: number | null;
-  quantity: number | null;
 };
 
-type Metric = "cost" | "price" | "elec" | "heat" | "water";
-type Kind = "stacked" | "grouped" | "line" | "area" | "share";
+type Metric = "all" | "electricity" | "heating" | "water";
+type Kind = "stacked" | "grouped" | "line" | "area" | "pie" | "share";
 type Group = "month" | "quarter" | "year";
 
-const METRICS: Array<{ id: Metric; label: string }> = [
-  { id: "cost", label: "Išlaidos, €" },
-  { id: "price", label: "Elektros tarifas, €/kWh" },
-  { id: "elec", label: "Elektra, kWh (ESO)" },
-  { id: "heat", label: "Šiluma, kWh (Miesto gijos)" },
-  { id: "water", label: "Vanduo, m³ (Vilniaus vandenys)" },
+/** What each choice shows: the suppliers whose invoices make it up. */
+const METRICS: Array<{ id: Metric; label: string; suppliers: Supplier[] }> = [
+  {
+    id: "all",
+    label: "Visos išlaidos",
+    suppliers: ["ESO", "ENEFIT", "MIESTO_GIJOS", "VILNIAUS_VANDENYS"],
+  },
+  {
+    id: "electricity",
+    label: "Elektra (ESO ir Enefit)",
+    suppliers: ["ESO", "ENEFIT"],
+  },
+  {
+    id: "heating",
+    label: "Šildymas (Miesto gijos)",
+    suppliers: ["MIESTO_GIJOS"],
+  },
+  {
+    id: "water",
+    label: "Vanduo (Vilniaus vandenys)",
+    suppliers: ["VILNIAUS_VANDENYS"],
+  },
 ];
-const KINDS: Array<{ id: Kind; label: string }> = [
-  { id: "stacked", label: "Sudėti stulpeliai" },
-  { id: "grouped", label: "Stulpeliai greta" },
+const KINDS: Array<{ id: Kind; label: string; multi?: boolean }> = [
+  { id: "stacked", label: "Stulpeliai" },
+  { id: "grouped", label: "Stulpeliai greta", multi: true },
   { id: "line", label: "Linijos" },
   { id: "area", label: "Plotai" },
-  { id: "share", label: "Dalys" },
+  { id: "pie", label: "Skritulinė", multi: true },
+  { id: "share", label: "Dalys", multi: true },
 ];
 const GROUPS: Array<{ id: Group; label: string }> = [
   { id: "month", label: "Mėnesiai" },
@@ -48,18 +68,43 @@ const GROUPS: Array<{ id: Group; label: string }> = [
 ];
 
 type Series = { id: string; label: string; color: string };
-type Bucket = { key: string; label: string; sub: string | null; title: string; values: Record<string, number | null> };
+type Bucket = {
+  key: string;
+  label: string;
+  sub: string | null;
+  title: string;
+  values: Record<string, number | null>;
+};
 
-const eur = new Intl.NumberFormat("lt-LT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const eur = new Intl.NumberFormat("lt-LT", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
 const num = new Intl.NumberFormat("lt-LT", { maximumFractionDigits: 0 });
-const compact = new Intl.NumberFormat("lt-LT", { notation: "compact", maximumFractionDigits: 1 });
+const compact = new Intl.NumberFormat("lt-LT", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+const pct = (v: number) =>
+  `${v.toLocaleString("lt-LT", { maximumFractionDigits: 1 })} %`;
 
 function buckets(range: Range, group: Group) {
-  const out: Array<{ key: string; label: string; sub: string | null; title: string; months: MonthKey[] }> = [];
+  const out: Array<{
+    key: string;
+    label: string;
+    sub: string | null;
+    title: string;
+    months: MonthKey[];
+  }> = [];
   for (let k = range.from; k <= range.to; k++) {
     const y = yearOf(k);
     const q = Math.floor((k % 12) / 3);
-    const key = group === "month" ? String(k) : group === "quarter" ? `${y}-Q${q}` : String(y);
+    const key =
+      group === "month"
+        ? String(k)
+        : group === "quarter"
+          ? `${y}-Q${q}`
+          : String(y);
     const last = out[out.length - 1];
     if (last?.key === key) {
       last.months.push(k);
@@ -67,10 +112,22 @@ function buckets(range: Range, group: Group) {
     }
     out.push(
       group === "month"
-        ? { key, label: shortMonth(k), sub: k % 12 === 0 || k === range.from ? String(y) : null, title: longMonth(k), months: [k] }
+        ? {
+            key,
+            label: shortMonth(k),
+            sub: k % 12 === 0 || k === range.from ? String(y) : null,
+            title: longMonth(k),
+            months: [k],
+          }
         : group === "quarter"
-          ? { key, label: `${["I", "II", "III", "IV"][q]} ketv.`, sub: q === 0 || k === range.from ? String(y) : null, title: `${y} m. ${["I", "II", "III", "IV"][q]} ketv.`, months: [k] }
-          : { key, label: String(y), sub: null, title: `${y} m.`, months: [k] }
+          ? {
+              key,
+              label: `${["I", "II", "III", "IV"][q]} ketv.`,
+              sub: q === 0 || k === range.from ? String(y) : null,
+              title: `${y} m. ${["I", "II", "III", "IV"][q]} ketv.`,
+              months: [k],
+            }
+          : { key, label: String(y), sub: null, title: `${y} m.`, months: [k] },
     );
   }
   return out;
@@ -88,69 +145,77 @@ function niceTicks(max: number): number[] {
 
 export function SupplierChart({
   invoices,
-  prices,
   range,
   withVat,
+  filters,
 }: {
   invoices: ChartInvoice[];
-  prices: Map<MonthKey, number>;
   range: Range;
   withVat: boolean;
+  /** The period and VAT controls, shown first in the controls row. */
+  filters: React.ReactNode;
 }) {
-  const [metric, setMetric] = useState<Metric>("cost");
+  const [metric, setMetric] = useState<Metric>("all");
   const [kind, setKind] = useState<Kind>("stacked");
   const [group, setGroup] = useState<Group>("month");
   const [hidden, setHidden] = useState<Set<Supplier>>(new Set());
 
-  const multi = metric === "cost";
-  const kinds = multi ? KINDS : KINDS.filter((k) => k.id === "stacked" || k.id === "line" || k.id === "area");
+  const chosen = METRICS.find((m) => m.id === metric)!;
+  const multi = chosen.suppliers.length > 1;
+  const kinds = KINDS.filter((k) => multi || !k.multi);
   const shownKind: Kind = kinds.some((k) => k.id === kind) ? kind : "stacked";
+  const visibleKey = chosen.suppliers.filter((s) => !hidden.has(s)).join(",");
+  const visible = visibleKey.split(",") as Supplier[];
 
-  const { series, data } = useMemo(() => {
+  // Cheap to work out on every render.
+  const { series, data } = (() => {
     const bs = buckets(range, group);
-    const inv = invoices.filter((i) => i.key >= range.from && i.key <= range.to);
-    if (metric === "cost") {
-      const series: Series[] = SUPPLIERS.filter((s) => !hidden.has(s.id)).map((s) => ({ id: s.id, label: s.name, color: SUPPLIER_COLOR[s.id] }));
-      const data: Bucket[] = bs.map((b) => ({
-        ...b,
-        values: Object.fromEntries(
-          series.map((s) => {
-            const xs = inv.filter((i) => i.supplier === s.id && b.months.includes(i.key));
-            return [s.id, xs.length ? xs.reduce((a, i) => a + (withVat ? i.totalMilli : i.netMilli), 0) / 1000 : null];
-          })
-        ),
-      }));
-      return { series, data };
-    }
-    const label = METRICS.find((m) => m.id === metric)!.label;
-    const series: Series[] = [{ id: metric, label, color: SINGLE_COLOR }];
-    const data: Bucket[] = bs.map((b) => {
-      let v: number | null = null;
-      if (metric === "price") {
-        // Over a quarter or a year: the months' average.
-        const ps = b.months.map((k) => prices.get(k)).filter((p): p is number => p !== undefined);
-        v = ps.length ? ps.reduce((a, p) => a + p, 0) / ps.length / 1e6 : null;
-      } else {
-        const supplier: Supplier = metric === "elec" ? "ESO" : metric === "heat" ? "MIESTO_GIJOS" : "VILNIAUS_VANDENYS";
-        const xs = inv.filter((i) => i.supplier === supplier && b.months.includes(i.key));
-        const val = (i: ChartInvoice) => (metric === "elec" ? i.kwh : i.quantity);
-        const known = xs.filter((i) => val(i) !== null);
-        v = known.length ? known.reduce((a, i) => a + val(i)!, 0) : null;
-      }
-      return { ...b, values: { [metric]: v } };
-    });
+    const inv = invoices.filter(
+      (i) => i.key >= range.from && i.key <= range.to,
+    );
+    const series: Series[] = SUPPLIERS.filter((s) =>
+      visible.includes(s.id),
+    ).map((s) => ({ id: s.id, label: s.name, color: SUPPLIER_COLOR[s.id] }));
+    const data: Bucket[] = bs.map((b) => ({
+      ...b,
+      values: Object.fromEntries(
+        series.map((s) => {
+          const xs = inv.filter(
+            (i) => i.supplier === s.id && b.months.includes(i.key),
+          );
+          return [
+            s.id,
+            xs.length
+              ? xs.reduce(
+                  (a, i) => a + (withVat ? i.totalMilli : i.netMilli),
+                  0,
+                )
+              : null,
+          ];
+        }),
+      ),
+    }));
     return { series, data };
-  }, [invoices, prices, range, group, metric, hidden, withVat]);
+  })();
 
-  const fmt = (v: number) => (metric === "price" ? `${v.toLocaleString("lt-LT", { minimumFractionDigits: 3, maximumFractionDigits: 3 })} €/kWh` : metric === "cost" ? `${eur.format(v)} €` : `${num.format(v)} ${metric === "water" ? "m³" : "kWh"}`);
-  const empty = data.every((b) => Object.values(b.values).every((v) => v === null));
+  // Values are kept in milli-euros (whole numbers) so sums agree with the table to the cent.
+  const fmt = (v: number) => `${eur.format(v / 1000)} €`;
+  const empty = data.every((b) =>
+    Object.values(b.values).every((v) => v === null),
+  );
+  const whole = shownKind === "pie" || shownKind === "share";
 
   return (
     <div className="panel supplier-chart-panel">
       <div className="chart-controls">
+        {filters}
+        <span className="chart-controls-gap" />
         <label className="chart-control">
-          <span>Rodiklis</span>
-          <select value={metric} onChange={(e) => setMetric(e.target.value as Metric)}>
+          <span>Rodyti</span>
+          <select
+            value={metric}
+            onChange={(e) => setMetric(e.target.value as Metric)}
+          >
             {METRICS.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.label}
@@ -160,18 +225,24 @@ export function SupplierChart({
         </label>
         <label className="chart-control">
           <span>Grafikas</span>
-          <select value={shownKind} onChange={(e) => setKind(e.target.value as Kind)}>
+          <select
+            value={shownKind}
+            onChange={(e) => setKind(e.target.value as Kind)}
+          >
             {kinds.map((k) => (
               <option key={k.id} value={k.id}>
-                {multi ? k.label : k.id === "stacked" ? "Stulpeliai" : k.label}
+                {k.label}
               </option>
             ))}
           </select>
         </label>
-        {shownKind !== "share" && (
+        {!whole && (
           <label className="chart-control">
             <span>Grupuoti</span>
-            <select value={group} onChange={(e) => setGroup(e.target.value as Group)}>
+            <select
+              value={group}
+              onChange={(e) => setGroup(e.target.value as Group)}
+            >
               {GROUPS.map((g) => (
                 <option key={g.id} value={g.id}>
                   {g.label}
@@ -184,7 +255,7 @@ export function SupplierChart({
 
       {multi && (
         <div className="chart-legend" role="group" aria-label="Tiekėjai">
-          {SUPPLIERS.map((s) => {
+          {SUPPLIERS.filter((s) => chosen.suppliers.includes(s.id)).map((s) => {
             const off = hidden.has(s.id);
             return (
               <button
@@ -196,12 +267,15 @@ export function SupplierChart({
                   setHidden((h) => {
                     const n = new Set(h);
                     if (off) n.delete(s.id);
-                    else if (n.size < SUPPLIERS.length - 1) n.add(s.id);
+                    else if (visible.length > 1) n.add(s.id);
                     return n;
                   })
                 }
               >
-                <span className={shownKind === "line" ? "key-line" : "key-rect"} style={{ background: SUPPLIER_COLOR[s.id] }} />
+                <span
+                  className={shownKind === "line" ? "key-line" : "key-rect"}
+                  style={{ background: SUPPLIER_COLOR[s.id] }}
+                />
                 {s.name}
               </button>
             );
@@ -210,44 +284,174 @@ export function SupplierChart({
       )}
 
       {empty ? (
-        <div className="chart-empty muted">Pasirinktam laikotarpiui duomenų nėra.</div>
+        <div className="chart-empty muted">
+          Pasirinktam laikotarpiui sąskaitų nėra.
+        </div>
+      ) : shownKind === "pie" ? (
+        <Pie series={series} data={data} fmt={fmt} />
       ) : shownKind === "share" ? (
         <ShareBar series={series} data={data} fmt={fmt} />
       ) : (
-        <Plot series={series} data={data} kind={multi ? shownKind : shownKind === "stacked" ? "grouped" : shownKind} fmt={fmt} metric={metric} averaged={metric === "price" && group !== "month"} />
+        <Plot
+          series={series}
+          data={data}
+          kind={!multi && shownKind === "stacked" ? "grouped" : shownKind}
+          fmt={fmt}
+        />
       )}
     </div>
   );
 }
 
-/** One whole split into the suppliers' parts, with the figures beside. */
-function ShareBar({ series, data, fmt }: { series: Series[]; data: Bucket[]; fmt: (v: number) => string }) {
-  const totals = series.map((s) => ({ ...s, v: data.reduce((a, b) => a + (b.values[s.id] ?? 0), 0) }));
-  const all = totals.reduce((a, s) => a + s.v, 0);
-  const parts = totals.filter((s) => s.v > 0);
+type Part = Series & { v: number };
+const partsOf = (series: Series[], data: Bucket[]): Part[] =>
+  series.map((s) => ({
+    ...s,
+    v: data.reduce((a, b) => a + (b.values[s.id] ?? 0), 0),
+  }));
+
+function PartsList({
+  parts,
+  fmt,
+}: {
+  parts: Part[];
+  fmt: (v: number) => string;
+}) {
+  const all = parts.reduce((a, s) => a + s.v, 0);
+  return (
+    <ul className="share-list">
+      {parts.map((s) => (
+        <li key={s.id}>
+          <span className="key-rect" style={{ background: s.color }} />
+          <span className="share-name">{s.label}</span>
+          <strong>{fmt(s.v)}</strong>
+          <span className="share-pct">
+            {all > 0 ? pct((s.v / all) * 100) : "—"}
+          </span>
+        </li>
+      ))}
+      <li className="share-total">
+        <span />
+        <span className="share-name">Iš viso</span>
+        <strong>{fmt(all)}</strong>
+        <span className="share-pct">100 %</span>
+      </li>
+    </ul>
+  );
+}
+
+/** The period's total as a pie: one slice per supplier, a surface gap between slices. */
+function Pie({
+  series,
+  data,
+  fmt,
+}: {
+  series: Series[];
+  data: Bucket[];
+  fmt: (v: number) => string;
+}) {
+  const parts = partsOf(series, data);
+  const all = parts.reduce((a, s) => a + s.v, 0);
+  const [hover, setHover] = useState<string | null>(null);
+  const R = 120;
+  const C = R + 8;
+  const shown = parts.filter((p) => p.v > 0);
+  // Each slice starts where the ones before it end (clockwise from 12 o'clock).
+  const starts = shown.map(
+    (_, i) =>
+      -Math.PI / 2 +
+      (shown.slice(0, i).reduce((a, p) => a + p.v, 0) / all) * Math.PI * 2,
+  );
+  const slices = shown.map((p, i) => {
+    const sweep = (p.v / all) * Math.PI * 2;
+    const a0 = starts[i];
+    const angle = a0 + sweep;
+    const mid = a0 + sweep / 2;
+    const r = hover === p.id ? R + 6 : R;
+    const d =
+      sweep >= Math.PI * 2 - 1e-6
+        ? `M${C},${C - r}A${r},${r} 0 1 1 ${C - 0.01},${C - r}Z`
+        : `M${C},${C}L${C + r * Math.cos(a0)},${C + r * Math.sin(a0)}A${r},${r} 0 ${sweep > Math.PI ? 1 : 0} 1 ${C + r * Math.cos(angle)},${C + r * Math.sin(angle)}Z`;
+    const share = (p.v / all) * 100;
+    return {
+      ...p,
+      d,
+      share,
+      lx: C + R * 0.62 * Math.cos(mid),
+      ly: C + R * 0.62 * Math.sin(mid),
+      sweep,
+    };
+  });
+  return (
+    <div className="pie">
+      <svg
+        width={C * 2}
+        height={C * 2}
+        role="img"
+        aria-label="Tiekėjų dalys"
+        onMouseLeave={() => setHover(null)}
+      >
+        {slices.map((s) => (
+          <path
+            key={s.id}
+            d={s.d}
+            fill={s.color}
+            stroke="#fff"
+            strokeWidth={2}
+            strokeLinejoin="round"
+            onMouseEnter={() => setHover(s.id)}
+          >
+            <title>{`${s.label}: ${fmt(s.v)} (${pct(s.share)})`}</title>
+          </path>
+        ))}
+        {/* Only slices wide enough carry their share. */}
+        {slices
+          .filter((s) => s.sweep > 0.45)
+          .map((s) => (
+            <text
+              key={`t-${s.id}`}
+              x={s.lx}
+              y={s.ly}
+              dy="0.35em"
+              textAnchor="middle"
+              className="pie-label"
+            >
+              {pct(s.share)}
+            </text>
+          ))}
+      </svg>
+      <PartsList parts={parts} fmt={fmt} />
+    </div>
+  );
+}
+
+/** One whole split into the suppliers' parts, with the figures below. */
+function ShareBar({
+  series,
+  data,
+  fmt,
+}: {
+  series: Series[];
+  data: Bucket[];
+  fmt: (v: number) => string;
+}) {
+  const parts = partsOf(series, data);
+  const all = parts.reduce((a, s) => a + s.v, 0);
   return (
     <div className="share">
       <div className="share-bar" role="img" aria-label="Tiekėjų dalys">
-        {parts.map((s) => (
-          <div key={s.id} className="share-seg" style={{ flexGrow: s.v, background: s.color }} title={`${s.label}: ${fmt(s.v)} (${((s.v / all) * 100).toLocaleString("lt-LT", { maximumFractionDigits: 1 })} %)`} />
-        ))}
+        {parts
+          .filter((s) => s.v > 0)
+          .map((s) => (
+            <div
+              key={s.id}
+              className="share-seg"
+              style={{ flexGrow: s.v, background: s.color }}
+              title={`${s.label}: ${fmt(s.v)} (${pct((s.v / all) * 100)})`}
+            />
+          ))}
       </div>
-      <ul className="share-list">
-        {totals.map((s) => (
-          <li key={s.id}>
-            <span className="key-rect" style={{ background: s.color }} />
-            <span className="share-name">{s.label}</span>
-            <strong>{fmt(s.v)}</strong>
-            <span className="share-pct">{all > 0 ? `${((s.v / all) * 100).toLocaleString("lt-LT", { maximumFractionDigits: 1 })} %` : "—"}</span>
-          </li>
-        ))}
-        <li className="share-total">
-          <span />
-          <span className="share-name">Iš viso</span>
-          <strong>{fmt(all)}</strong>
-          <span className="share-pct">100 %</span>
-        </li>
-      </ul>
+      <PartsList parts={parts} fmt={fmt} />
     </div>
   );
 }
@@ -260,15 +464,11 @@ function Plot({
   data,
   kind,
   fmt,
-  metric,
-  averaged,
 }: {
   series: Series[];
   data: Bucket[];
-  kind: Exclude<Kind, "share">;
+  kind: Exclude<Kind, "share" | "pie">;
   fmt: (v: number) => string;
-  metric: Metric;
-  averaged: boolean;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
@@ -276,7 +476,9 @@ function Plot({
   useEffect(() => {
     const el = wrap.current;
     if (!el) return;
-    const ro = new ResizeObserver(([e]) => setWidth(Math.max(320, e.contentRect.width)));
+    const ro = new ResizeObserver(([e]) =>
+      setWidth(Math.max(320, e.contentRect.width)),
+    );
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -285,8 +487,10 @@ function Plot({
   const max = Math.max(
     0,
     ...data.map((b) =>
-      stacked ? series.reduce((a, s) => a + (b.values[s.id] ?? 0), 0) : Math.max(0, ...series.map((s) => b.values[s.id] ?? 0))
-    )
+      stacked
+        ? series.reduce((a, s) => a + (b.values[s.id] ?? 0), 0)
+        : Math.max(0, ...series.map((s) => b.values[s.id] ?? 0)),
+    ),
   );
   const ticks = niceTicks(max);
   const top = ticks[ticks.length - 1];
@@ -296,7 +500,7 @@ function Plot({
   const y = (v: number) => M.top + ih - (v / top) * ih;
   const cx = (i: number) => M.left + band * i + band / 2;
   const tickLabel = (v: number) =>
-    metric === "price" ? v.toLocaleString("lt-LT", { minimumFractionDigits: 2, maximumFractionDigits: 3 }) : top >= 10000 ? compact.format(v) : num.format(v);
+    top >= 10_000_000 ? compact.format(v / 1000) : num.format(v / 1000);
   // Thin the x labels so they never collide.
   const every = Math.max(1, Math.ceil(46 / band));
 
@@ -309,13 +513,28 @@ function Plot({
       const visible = series.filter((s) => (b.values[s.id] ?? 0) > 0);
       visible.forEach((s, j) => {
         const v = b.values[s.id]!;
-        const x = kind === "grouped" ? cx(i) - (n * bw + (n - 1) * 2) / 2 + series.indexOf(s) * (bw + 2) : cx(i) - bw / 2;
+        const x =
+          kind === "grouped"
+            ? cx(i) - (n * bw + (n - 1) * 2) / 2 + series.indexOf(s) * (bw + 2)
+            : cx(i) - bw / 2;
         const y0 = y(base);
         const y1 = y(base + v);
         // Stacks: a 2px surface gap above each lower segment; the top one gets the rounded end.
         const gap = kind === "stacked" && j < visible.length - 1 ? 2 : 0;
         const roundTop = kind === "grouped" || j === visible.length - 1;
-        marks.push(<path key={`${b.key}-${s.id}`} d={barPath(x, y1 + gap, bw, Math.max(0, y0 - y1 - gap), roundTop ? 4 : 0)} fill={s.color} />);
+        marks.push(
+          <path
+            key={`${b.key}-${s.id}`}
+            d={barPath(
+              x,
+              y1 + gap,
+              bw,
+              Math.max(0, y0 - y1 - gap),
+              roundTop ? 4 : 0,
+            )}
+            fill={s.color}
+          />,
+        );
         if (kind === "stacked") base += v;
       });
     });
@@ -323,31 +542,69 @@ function Plot({
     let below = data.map(() => 0);
     series.forEach((s) => {
       const vals = data.map((b) => b.values[s.id]);
-      const tops = vals.map((v, i) => (v === null ? null : (kind === "area" ? below[i] : 0) + v));
-      const pts = tops.map((t, i) => (t === null ? null : ([cx(i), y(t)] as const)));
+      const tops = vals.map((v, i) =>
+        v === null ? null : (kind === "area" ? below[i] : 0) + v,
+      );
+      const pts = tops.map((t, i) =>
+        t === null ? null : ([cx(i), y(t)] as const),
+      );
       const segments: Array<Array<readonly [number, number]>> = [];
       pts.forEach((p) => {
         if (!p) segments.push([]);
-        else (segments[segments.length - 1] ?? segments[segments.push([]) - 1]).push(p);
+        else
+          (
+            segments[segments.length - 1] ?? segments[segments.push([]) - 1]
+          ).push(p);
       });
       if (kind === "area") {
         const lower = below;
         segments.forEach((seg, si) => {
           if (seg.length < 2) return;
-          const idx = seg.map((p) => Math.round((p[0] - M.left - band / 2) / band));
-          const bottom = idx.map((i) => [cx(i), y(lower[i])] as const).reverse();
-          marks.push(<path key={`${s.id}-a${si}`} d={`M${[...seg, ...bottom].map((p) => p.join(",")).join("L")}Z`} fill={s.color} opacity={0.14} />);
+          const idx = seg.map((p) =>
+            Math.round((p[0] - M.left - band / 2) / band),
+          );
+          const bottom = idx
+            .map((i) => [cx(i), y(lower[i])] as const)
+            .reverse();
+          marks.push(
+            <path
+              key={`${s.id}-a${si}`}
+              d={`M${[...seg, ...bottom].map((p) => p.join(",")).join("L")}Z`}
+              fill={s.color}
+              opacity={0.14}
+            />,
+          );
         });
         below = below.map((b, i) => b + (vals[i] ?? 0));
       }
       segments.forEach((seg, si) => {
         if (seg.length > 1)
-          marks.push(<path key={`${s.id}-l${si}`} d={`M${seg.map((p) => p.join(",")).join("L")}`} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />);
+          marks.push(
+            <path
+              key={`${s.id}-l${si}`}
+              d={`M${seg.map((p) => p.join(",")).join("L")}`}
+              fill="none"
+              stroke={s.color}
+              strokeWidth={2}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+            />,
+          );
       });
       pts.forEach((p, i) => {
         const lonely = p && !pts[i - 1] && !pts[i + 1];
         if (p && (lonely || hover === i || data.length <= 18))
-          marks.push(<circle key={`${s.id}-d${i}`} cx={p[0]} cy={p[1]} r={hover === i ? 5 : 4} fill={s.color} stroke="#fff" strokeWidth={2} />);
+          marks.push(
+            <circle
+              key={`${s.id}-d${i}`}
+              cx={p[0]}
+              cy={p[1]}
+              r={hover === i ? 5 : 4}
+              fill={s.color}
+              stroke="#fff"
+              strokeWidth={2}
+            />,
+          );
       });
     });
   }
@@ -357,40 +614,85 @@ function Plot({
   // The tooltip sits beside the hovered column, never over it.
   const tipX = hover !== null ? cx(hover) : 0;
   const tipStyle: React.CSSProperties =
-    tipX + band / 2 + 240 < width ? { left: tipX + Math.max(band / 2, 8) + 8, top: M.top } : { right: width - tipX + Math.max(band / 2, 8) + 8, top: M.top };
+    tipX + band / 2 + 240 < width
+      ? { left: tipX + Math.max(band / 2, 8) + 8, top: M.top }
+      : { right: width - tipX + Math.max(band / 2, 8) + 8, top: M.top };
 
   return (
     <div className="plot" ref={wrap} onMouseLeave={() => setHover(null)}>
       <svg width={width} height={H} role="img" aria-label="Grafikas">
         {ticks.map((t) => (
           <g key={t}>
-            <line x1={M.left} x2={width - M.right} y1={y(t)} y2={y(t)} stroke="#e9edf3" strokeWidth={1} />
-            <text x={M.left - 8} y={y(t)} dy="0.32em" textAnchor="end" className="axis-text">
+            <line
+              x1={M.left}
+              x2={width - M.right}
+              y1={y(t)}
+              y2={y(t)}
+              stroke="#e9edf3"
+              strokeWidth={1}
+            />
+            <text
+              x={M.left - 8}
+              y={y(t)}
+              dy="0.32em"
+              textAnchor="end"
+              className="axis-text"
+            >
               {tickLabel(t)}
             </text>
           </g>
         ))}
         {hover !== null && (kind === "stacked" || kind === "grouped") && (
-          <rect x={M.left + band * hover} y={M.top} width={band} height={ih} fill="#f1f4f9" />
+          <rect
+            x={M.left + band * hover}
+            y={M.top}
+            width={band}
+            height={ih}
+            fill="#f1f4f9"
+          />
         )}
         {marks}
         {hover !== null && (kind === "line" || kind === "area") && (
-          <line x1={cx(hover)} x2={cx(hover)} y1={M.top} y2={M.top + ih} stroke="#9aa6b8" strokeWidth={1} />
+          <line
+            x1={cx(hover)}
+            x2={cx(hover)}
+            y1={M.top}
+            y2={M.top + ih}
+            stroke="#9aa6b8"
+            strokeWidth={1}
+          />
         )}
-        <line x1={M.left} x2={width - M.right} y1={M.top + ih} y2={M.top + ih} stroke="#c9d1dd" strokeWidth={1} />
+        <line
+          x1={M.left}
+          x2={width - M.right}
+          y1={M.top + ih}
+          y2={M.top + ih}
+          stroke="#c9d1dd"
+          strokeWidth={1}
+        />
         {data.map((b, i) =>
           i % every === 0 || b.sub ? (
             <g key={b.key}>
-              <text x={cx(i)} y={M.top + ih + 16} textAnchor="middle" className="axis-text">
+              <text
+                x={cx(i)}
+                y={M.top + ih + 16}
+                textAnchor="middle"
+                className="axis-text"
+              >
                 {i % every === 0 ? b.label : ""}
               </text>
               {b.sub && (
-                <text x={cx(i)} y={M.top + ih + 31} textAnchor="middle" className="axis-text axis-year">
+                <text
+                  x={cx(i)}
+                  y={M.top + ih + 31}
+                  textAnchor="middle"
+                  className="axis-text axis-year"
+                >
                   {b.sub}
                 </text>
               )}
             </g>
-          ) : null
+          ) : null,
         )}
         {data.map((b, i) => (
           <rect
@@ -414,7 +716,9 @@ function Plot({
           {series.map((s) => (
             <div key={s.id} className="chart-tip-row">
               <span className="key-line" style={{ background: s.color }} />
-              <strong>{hb.values[s.id] === null ? "—" : fmt(hb.values[s.id]!)}</strong>
+              <strong>
+                {hb.values[s.id] === null ? "—" : fmt(hb.values[s.id]!)}
+              </strong>
               {series.length > 1 && <span className="muted">{s.label}</span>}
             </div>
           ))}
@@ -425,7 +729,6 @@ function Plot({
               <span className="muted">iš viso</span>
             </div>
           )}
-          {averaged && <div className="muted">mėnesių vidurkis</div>}
         </div>
       )}
     </div>

@@ -52,13 +52,11 @@ function details(i: SupplierInvoiceRow) {
 export function SuppliersView({
   buildingId,
   invoices,
-  electricity,
   lastMonth,
   canEdit,
 }: {
   buildingId: string;
   invoices: SupplierInvoiceRow[];
-  electricity: Array<{ year: number; month: number; priceMicro: number }>;
   lastMonth: { year: number; month: number };
   canEdit: boolean;
 }) {
@@ -91,7 +89,6 @@ export function SuppliersView({
   }
 
   const byMonth = useMemo(() => new Map(invoices.map((i) => [`${i.supplier}|${keyOf(i.year, i.month)}`, i])), [invoices]);
-  const prices = useMemo(() => new Map(electricity.map((e) => [keyOf(e.year, e.month), e.priceMicro])), [electricity]);
   const amount = (i: SupplierInvoiceRow) => (withVat ? i.totalMilli : i.netMilli);
 
   // Months of the period, newest first; not past the current month unless invoices are there.
@@ -124,38 +121,23 @@ export function SuppliersView({
   return (
     <>
       <div className="panel supplier-head">
-        <div className="panel-title">
-          <div>
-            <h3>Tiekėjų sąskaitos</h3>
-            <span className="muted">
-              Visų keturių tiekėjų PDF nuskaitomi automatiškai; ESO išklotinė patikrinama pagal ESO sąskaitą. Įkėlus abi elektros
-              sąskaitas, apskaičiuojamas mėnesio elektros tarifas.
-            </span>
-          </div>
+        <div className="supplier-head-row">
+          <h3>Tiekėjų sąskaitos</h3>
           {canEdit && (
-            <div className="supplier-actions">
-              <label className={`btn${uploading ? " disabled" : ""}`}>
-                {uploading ? `Skaitoma: ${uploading}…` : "Įkelti PDF"}
-                <input
-                  type="file"
-                  accept="application/pdf,.pdf"
-                  multiple
-                  hidden
-                  disabled={uploading !== null}
-                  onChange={(e) => {
-                    void onFiles(e.target.files);
-                    e.target.value = "";
-                  }}
-                />
-              </label>
-              <button
-                type="button"
-                className="btn primary"
-                onClick={() => setEditing({ invoice: null, supplier: "MIESTO_GIJOS", period: ym(lastMonth.year, lastMonth.month) })}
-              >
-                Nauja sąskaita
-              </button>
-            </div>
+            <label className={`btn primary${uploading ? " disabled" : ""}`} title="ESO, Enefit, Miesto gijų ar Vilniaus vandenų sąskaitų PDF (galima kelis)">
+              {uploading ? `Skaitoma: ${uploading}…` : "Įkelti"}
+              <input
+                type="file"
+                accept="application/pdf,.pdf"
+                multiple
+                hidden
+                disabled={uploading !== null}
+                onChange={(e) => {
+                  void onFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+            </label>
           )}
         </div>
         {messages.length > 0 && (
@@ -169,44 +151,37 @@ export function SuppliersView({
             )}
           </div>
         )}
-        <div className="supplier-filters">
-          <PeriodPicker
-            value={range}
-            presetId={presetId}
-            options={options}
-            onChange={(r, id) => {
-              setRange(r);
-              setPresetId(id);
-              remember({ presetId: id, range: r, withVat });
-            }}
-          />
-          <label className="vat-toggle">
-            <input
-              type="checkbox"
-              checked={withVat}
-              onChange={(e) => {
-                setWithVat(e.target.checked);
-                remember({ presetId, range, withVat: e.target.checked });
-              }}
-            />
-            Su PVM
-          </label>
-          <span className="muted">Sumos {withVat ? "su PVM" : "be PVM"}, €</span>
-        </div>
       </div>
 
       <SupplierChart
-        invoices={invoices.map((i) => ({
-          supplier: i.supplier,
-          key: keyOf(i.year, i.month),
-          netMilli: i.netMilli,
-          totalMilli: i.totalMilli,
-          kwh: i.kwh,
-          quantity: i.quantity,
-        }))}
-        prices={prices}
+        invoices={invoices.map((i) => ({ supplier: i.supplier, key: keyOf(i.year, i.month), netMilli: i.netMilli, totalMilli: i.totalMilli }))}
         range={range}
         withVat={withVat}
+        filters={
+          <>
+            <PeriodPicker
+              value={range}
+              presetId={presetId}
+              options={options}
+              onChange={(r, id) => {
+                setRange(r);
+                setPresetId(id);
+                remember({ presetId: id, range: r, withVat });
+              }}
+            />
+            <label className="vat-toggle">
+              <input
+                type="checkbox"
+                checked={withVat}
+                onChange={(e) => {
+                  setWithVat(e.target.checked);
+                  remember({ presetId, range, withVat: e.target.checked });
+                }}
+              />
+              Su PVM
+            </label>
+          </>
+        }
       />
 
       <div className="panel">
@@ -222,10 +197,9 @@ export function SuppliersView({
                     <div className="th-unit">{s.what}</div>
                   </th>
                 ))}
-                <th className="num">Iš viso</th>
                 <th className="num">
-                  Elektra
-                  <div className="th-unit">€/kWh be PVM</div>
+                  Iš viso
+                  <div className="th-unit">{withVat ? "su PVM" : "be PVM"}, €</div>
                 </th>
               </tr>
             </thead>
@@ -249,9 +223,6 @@ export function SuppliersView({
                       );
                     })}
                     <td className="num">{row.some(Boolean) ? <strong>{eur(total)}</strong> : <span className="muted">—</span>}</td>
-                    <td className="num">
-                      {prices.has(k) ? (prices.get(k)! / 1e6).toLocaleString("lt-LT", { minimumFractionDigits: 3 }) : <span className="muted">—</span>}
-                    </td>
                   </tr>
                 );
               })}
@@ -273,7 +244,6 @@ export function SuppliersView({
                   <td className="num">
                     <strong>{eur(sumOf(inRange))}</strong>
                   </td>
-                  <td />
                 </tr>
               </tfoot>
             )}

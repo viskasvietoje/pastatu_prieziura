@@ -12,10 +12,7 @@ export default async function SuppliersPage({ params }: { params: Promise<{ buil
   if (!user.permissions.canViewFinance) notFound();
   const building = await requireBuilding(user, buildingId);
 
-  const [invoices, tariffs] = await Promise.all([
-    prisma.supplierInvoice.findMany({ where: { buildingId }, orderBy: [{ year: "desc" }, { month: "desc" }] }),
-    prisma.tariffMonth.findMany({ where: { buildingId, electricityMicro: { not: null } }, select: { year: true, month: true, electricityMicro: true } }),
-  ]);
+  const invoices = await prisma.supplierInvoice.findMany({ where: { buildingId }, orderBy: [{ year: "desc" }, { month: "desc" }] });
   const rows: SupplierInvoiceRow[] = invoices.map((i) => ({
     id: i.id,
     supplier: i.supplier,
@@ -40,7 +37,6 @@ export default async function SuppliersPage({ params }: { params: Promise<{ buil
       <SuppliersView
         buildingId={buildingId}
         invoices={rows}
-        electricity={tariffs.map((t) => ({ year: t.year, month: t.month, priceMicro: t.electricityMicro! }))}
         lastMonth={last}
         canEdit={user.permissions.canManageFinance}
       />
