@@ -390,6 +390,7 @@ model SupplierInvoice {
   totalMilli       Int // su PVM
   powerFeeNetMilli Int? // ESO: galios dedamoji be PVM
   kwh              Int? // ESO: visas persiųstas kiekis (kainos skaičiavimui); Enefit: tiektas kiekis
+  quantity         Float? // Miesto gijos: šiluma, kWh; Vilniaus vandenys: vanduo, m³
   pdfKey           String? // "b2:<key>"
   note             String?
   createdAt        DateTime  @default(now())

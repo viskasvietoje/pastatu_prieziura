@@ -20,6 +20,8 @@ export type ParsedSupplierPdf = {
   totalMilli: number;
   powerFeeNetMilli: number | null;
   kwh: number | null;
+  /** Miesto gijos: heat, kWh; Vilniaus vandenys: water, m³. */
+  quantity: number | null;
 };
 
 const MONTHS_GENITIVE = [
@@ -34,6 +36,8 @@ function ltNumber(s: string): number {
 }
 const milli = (s: string) => Math.round(ltNumber(s) * 1000);
 const AMOUNT = String.raw`(-?\d{1,3}(?:[ .]\d{3})*,\d{2})`;
+/** Vilniaus vandenys prints "289,6" and "660,1". */
+const AMOUNT_LOOSE = String.raw`(-?\d{1,3}(?:[ .]\d{3})*(?:,\d{1,2})?)`;
 
 function pick(text: string, re: RegExp): string | null {
   return re.exec(text)?.[1] ?? null;
@@ -77,6 +81,7 @@ function esoInvoice(text: string): ParsedSupplierPdf | null {
     totalMilli: milli(per[3]),
     powerFeeNetMilli: fee ? milli(fee) : null,
     kwh: found ? kwh : null,
+    quantity: null,
   };
 }
 
@@ -99,6 +104,7 @@ function esoStatement(text: string): ParsedSupplierPdf | null {
     totalMilli: t.totalMilli,
     powerFeeNetMilli: t.powerFeeNetMilli,
     kwh: t.kwh,
+    quantity: null,
   };
 }
 
@@ -124,11 +130,85 @@ function enefitInvoice(text: string): ParsedSupplierPdf | null {
     totalMilli: milli(total),
     powerFeeNetMilli: null,
     kwh: kwh ? ltNumber(kwh) : null,
+    quantity: null,
+  };
+}
+
+function periodOf(text: string): { year: number; month: number } | null {
+  const m = /(\d{4}) m\. (\S+) mėn\./.exec(text);
+  const month = m ? MONTHS_GENITIVE.indexOf(m[2].toLowerCase()) + 1 : 0;
+  return m && month ? { year: Number(m[1]), month } : null;
+}
+
+/** Sums every "<label> … <amount>" line (several VAT rates). */
+function sumLines(text: string, re: RegExp): number | null {
+  let sum = 0;
+  let found = false;
+  for (const m of text.matchAll(re)) {
+    sum += milli(m[1]);
+    found = true;
+  }
+  return found ? sum : null;
+}
+
+/** AB „Miesto gijos“ PVM sąskaita faktūra (heating, hot water). */
+function miestoGijosInvoice(full: string): ParsedSupplierPdf | null {
+  // Page 1 only: the „detalizacija“ repeats the lines.
+  const text = full.split(/detalizacija|TARPUSAVIO ATSISKAITYMŲ/)[0];
+  const period = periodOf(text);
+  const net = sumLines(text, new RegExp(`\\d+% PVM tarifu apmokestinama suma, Eur\\s+${AMOUNT}`, "g"));
+  const vat = sumLines(text, new RegExp(`\\d+% PVM, Eur\\s+${AMOUNT}`, "g"));
+  const total = pick(text, new RegExp(`Iš viso, Eur\\s+${AMOUNT}`));
+  if (!period || net === null || vat === null || !total) return null;
+  let heat = 0;
+  let found = false;
+  for (const m of text.matchAll(/^\s*\S.*?\s{2,}kWh\s+([\d ]+(?:,\d+)?)\s{2,}/gm)) {
+    heat += ltNumber(m[1]);
+    found = true;
+  }
+  return {
+    supplier: "MIESTO_GIJOS",
+    kind: "invoice",
+    ...period,
+    number: pick(text, /SĄSKAITA FAKTŪRA Nr\.\s*(\S+)/),
+    issueDate: pick(text, /Sąskaitos data\s+(\d{4}-\d{2}-\d{2})/),
+    netMilli: net,
+    vatMilli: vat,
+    totalMilli: milli(total),
+    powerFeeNetMilli: null,
+    kwh: null,
+    quantity: found ? Math.round(heat * 1000) / 1000 : null,
+  };
+}
+
+/** UAB „Vilniaus vandenys“ PVM sąskaita faktūra (cold water, sewage, monthly fee). */
+function vilniausVandenysInvoice(text: string): ParsedSupplierPdf | null {
+  const period = periodOf(text);
+  const net = sumLines(text, new RegExp(`Viso suma, apmokestinama PVM\\s+[\\d,]+%\\s+${AMOUNT_LOOSE}`, "g"));
+  const vat = sumLines(text, new RegExp(`PVM Suma\\s+[\\d,]+%\\s+${AMOUNT_LOOSE}`, "g"));
+  const total = pick(text, new RegExp(`Bendra suma, Eur\\s+${AMOUNT_LOOSE}`));
+  if (!period || net === null || vat === null || !total) return null;
+  const serija = /Serija\s+(\S+)\s+Nr\.\s*(\d+)/.exec(text);
+  const water = pick(text, /Vanduo, m³\s+([\d ]+(?:,\d+)?)/);
+  return {
+    supplier: "VILNIAUS_VANDENYS",
+    kind: "invoice",
+    ...period,
+    number: serija ? `${serija[1]} ${serija[2]}` : null,
+    issueDate: pick(text, /Serija\s+\S+\s+Nr\.\s*\d+\s+(\d{4}-\d{2}-\d{2})/),
+    netMilli: net,
+    vatMilli: vat,
+    totalMilli: milli(total),
+    powerFeeNetMilli: null,
+    kwh: null,
+    quantity: water ? ltNumber(water) : null,
   };
 }
 
 export function parseSupplierPdfText(text: string): ParsedSupplierPdf | null {
   const flat = text.replace(/ /g, " ");
+  if (/Miesto gijos/.test(flat) && /SĄSKAITA FAKTŪRA/i.test(flat)) return miestoGijosInvoice(flat);
+  if (/Vilniaus vandenys/.test(flat) && /PVM sąskaita faktūra/i.test(flat)) return vilniausVandenysInvoice(flat);
   if (/Enefit UAB/.test(flat) && /PVM sąskaita faktūra/.test(flat)) return enefitInvoice(flat);
   if (/IŠPLĖSTINĖ SKAIČIUOTĖ|išplėstinė skaičiuotė/.test(flat)) return esoStatement(flat);
   if (/Energijos skirstymo operatorius/.test(flat) && /PVM sąskaita faktūra/.test(flat)) return esoInvoice(flat);

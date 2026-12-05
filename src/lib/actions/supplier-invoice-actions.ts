@@ -8,7 +8,7 @@ import { logAction } from "@/lib/audit";
 import { b2Config, putObject } from "@/lib/storage/b2";
 import { NO_PDFTOTEXT, pdfToText } from "@/lib/pdf-text";
 import { parseSupplierPdfText, type ParsedSupplierPdf } from "@/lib/supplier-pdf";
-import { SUPPLIERS, supplierName } from "@/lib/suppliers";
+import { QUANTITY_UNIT, SUPPLIERS, supplierName, supplierPdfKey } from "@/lib/suppliers";
 import { recomputeElectricityPrice } from "@/lib/tariffs/electricity-price";
 
 export type SupplierActionResult = { error?: string; success?: string; warning?: string };
@@ -36,8 +36,7 @@ function revalidate(buildingId: string) {
 
 async function storePdf(buildingId: string, supplier: Supplier, year: number, month: number, number: string | null, bytes: Uint8Array) {
   if (!b2Config()) return { warning: "PDF neišsaugotas: Backblaze B2 nesukonfigūruotas." };
-  const slug = number ? `_${number.replace(/[^\w-]+/g, "-")}` : "";
-  const key = `suppliers/${buildingId}/${supplier.toLowerCase()}/${ym(year, month)}${slug}_${Date.now()}.pdf`;
+  const key = supplierPdfKey(buildingId, supplier, year, month, number);
   try {
     await putObject(key, bytes, "application/pdf");
     return { pdfKey: `b2:${key}` };
@@ -91,7 +90,7 @@ export async function uploadSupplierPdfAction(buildingId: string, fd: FormData):
   }
   if (!parsed) {
     return {
-      error: `${file.name}: neatpažinau sąskaitos. Automatiškai skaitomos ESO ir Enefit sąskaitos; kitas įveskite ranka („Nauja sąskaita“).`,
+      error: `${file.name}: neatpažinau sąskaitos (automatiškai skaitomos ESO, Enefit, Miesto gijų ir Vilniaus vandenų sąskaitos). Įveskite ją ranka („Nauja sąskaita“).`,
     };
   }
   const { supplier, year, month } = parsed;
@@ -118,6 +117,7 @@ export async function uploadSupplierPdfAction(buildingId: string, fd: FormData):
     totalMilli: parsed.totalMilli,
     powerFeeNetMilli: parsed.powerFeeNetMilli,
     kwh: parsed.kwh,
+    quantity: parsed.quantity,
     note: parsed.kind === "statement" ? "Iš ESO išklotinės" : null,
     ...("pdfKey" in stored ? { pdfKey: stored.pdfKey } : {}),
   };
@@ -126,7 +126,8 @@ export async function uploadSupplierPdfAction(buildingId: string, fd: FormData):
     `${supplierName(supplier)} ${ym(year, month)}${parsed.number ? ` (${parsed.number})` : ""}: ` +
     `be PVM ${eur(parsed.netMilli)}, PVM ${eur(parsed.vatMilli)}, su PVM ${eur(parsed.totalMilli)}` +
     (parsed.powerFeeNetMilli !== null ? `, galios dedamoji ${eur(parsed.powerFeeNetMilli)}` : "") +
-    (supplier === "ESO" && parsed.kwh !== null ? `, ${parsed.kwh} kWh` : "");
+    (supplier === "ESO" && parsed.kwh !== null ? `, ${parsed.kwh} kWh` : "") +
+    (parsed.quantity !== null ? `, ${parsed.quantity} ${QUANTITY_UNIT[supplier] ?? ""}` : "");
   await logAction(actor(user), "supplier.invoice", `${building.name}: ${existing ? "pakeista" : "įkelta"} ${what}`, {
     entityType: "building",
     entityId: buildingId,
@@ -183,6 +184,9 @@ export async function saveSupplierInvoiceAction(
   const kwhStr = String(fd.get("kwh") ?? "").replace(/\s/g, "");
   const kwh = kwhStr === "" ? null : Math.round(Number(kwhStr.replace(",", ".")));
   if (kwh !== null && (!Number.isFinite(kwh) || kwh < 0)) return { error: "Neteisingas kWh kiekis." };
+  const qStr = String(fd.get("quantity") ?? "").replace(/\s/g, "").replace(",", ".");
+  const quantity = qStr === "" || !QUANTITY_UNIT[supplier] ? null : Number(qStr);
+  if (quantity !== null && (!Number.isFinite(quantity) || quantity < 0)) return { error: "Neteisingas kiekis." };
   const issue = String(fd.get("issueDate") ?? "").trim();
   if (issue && !/^\d{4}-\d{2}-\d{2}$/.test(issue)) return { error: "Neteisinga išrašymo data." };
 
@@ -213,6 +217,7 @@ export async function saveSupplierInvoiceAction(
     totalMilli: total,
     powerFeeNetMilli: fee,
     kwh: supplier === "ESO" || supplier === "ENEFIT" ? kwh : null,
+    quantity,
     note: String(fd.get("note") ?? "").trim() || null,
     ...(pdfKey ? { pdfKey } : {}),
   };

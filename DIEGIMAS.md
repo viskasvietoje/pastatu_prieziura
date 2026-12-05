@@ -517,16 +517,31 @@ Vilniaus vandenys – po vieną kiekvieno tiekėjo per mėnesį (už kurį laiko
 išrašyta): suma be PVM, PVM, suma su PVM, PDF (Backblaze B2). Sumos rodomos
 pagal mėnesius, ketvirčius ir metus.
 
-- **Įkelti PDF** – ESO sąskaita („PVM sąskaita faktūra už persiuntimo
-  paslaugas“) ir Enefit sąskaita nuskaitomos automatiškai (sumos, galios
-  dedamoji be PVM, kWh). Tos pačios mėnesio sąskaitos įkėlimas ją pakeičia.
+- **Įkelti PDF** – nuskaitomos automatiškai: ESO sąskaita („PVM sąskaita
+  faktūra už persiuntimo paslaugas“: sumos, galios dedamoji be PVM, kWh),
+  Enefit, Miesto gijos (šiluma, kWh) ir Vilniaus vandenys (vanduo, m³). Tos
+  pačios mėnesio sąskaitos įkėlimas ją pakeičia.
 - **ESO išklotinė** – kontrolė: palyginama su ESO sąskaita (sumos, dedamoji,
   kWh), ir parodoma, ar sutampa. Jei sąskaitos dar nėra, laikinai įrašomos
   išklotinės sumos. Administratoriaus panelėje → ESO išklotinė dar įrašo kWh
   padalijimą (butai / bendros patalpos).
-- **Nauja sąskaita** – ranka (Miesto gijos, Vilniaus vandenys ar bet kuri kita);
-  užtenka dviejų iš trijų sumų.
+- **Nauja sąskaita** – ranka; užtenka dviejų iš trijų sumų.
 
 Kai mėnesiui yra ir ESO, ir Enefit sąskaita, elektros tarifas „Tarifuose“
 perskaičiuojamas automatiškai. Istorija iš „Elektra“ lapo perkelta į ESO ir
 Enefit sąskaitas (PVM apskaičiuotas, pažymėta „iš lapo“).
+
+Visos sąskaitos iš Google Drive aplanko (poaplankiai „VV saskaitos“ – Vilniaus
+vandenys, „VST saskaitos“ – Miesto gijos, „ESO saskaitos“, „Enefit Saskaitos“;
+aplankas turi būti pasidalintas su service account):
+
+```bash
+docker compose exec app npm run import:supplier-invoices -- --building "Monopolio Namai" \
+  --folder https://drive.google.com/drive/folders/1FC1PQz3Mj13wQP1FDPEZkpK5zWDPVLvV
+```
+
+Ataskaitoje – kiekviena sąskaita ir ką su ja darys, ESO išklotinių patikra,
+neatpažinti PDF ir mėnesiai, kuriems rastos kelios skirtingos sąskaitos. Tada ta
+pati komanda su `--apply` (PDF nukopijuojami į B2). Jau iš PDF įkeltos sąskaitos
+nekeičiamos (`--replace` – pakeisti). Elektros tarifas iš sąskaitų palyginamas su
+įrašytu; perrašomas tik su `--recompute-prices`.

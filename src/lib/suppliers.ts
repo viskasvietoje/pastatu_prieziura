@@ -8,3 +8,12 @@ export const SUPPLIERS: Array<{ id: Supplier; name: string; what: string }> = [
 ];
 
 export const supplierName = (s: Supplier) => SUPPLIERS.find((x) => x.id === s)?.name ?? s;
+
+/** Miesto gijos bill heat in kWh, Vilniaus vandenys water in m³. */
+export const QUANTITY_UNIT: Partial<Record<Supplier, string>> = { MIESTO_GIJOS: "kWh", VILNIAUS_VANDENYS: "m³" };
+
+/** Where an invoice's PDF is kept in B2. */
+export function supplierPdfKey(buildingId: string, supplier: Supplier, year: number, month: number, number: string | null) {
+  const slug = number ? `_${number.replace(/[^\w-]+/g, "-")}` : "";
+  return `suppliers/${buildingId}/${supplier.toLowerCase()}/${year}-${String(month).padStart(2, "0")}${slug}_${Date.now()}.pdf`;
+}

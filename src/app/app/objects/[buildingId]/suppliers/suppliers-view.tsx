@@ -4,7 +4,7 @@ import { useActionState, useEffect, useMemo, useState } from "react";
 import type { Supplier } from "@prisma/client";
 import { CloseIcon } from "@/components/icons";
 import { MONTHS_LT } from "@/lib/readings";
-import { SUPPLIERS } from "@/lib/suppliers";
+import { QUANTITY_UNIT, SUPPLIERS } from "@/lib/suppliers";
 import {
   deleteSupplierInvoiceAction,
   saveSupplierInvoiceAction,
@@ -24,6 +24,7 @@ export type SupplierInvoiceRow = {
   totalMilli: number;
   powerFeeNetMilli: number | null;
   kwh: number | null;
+  quantity: number | null;
   note: string | null;
   hasPdf: boolean;
 };
@@ -134,7 +135,7 @@ export function SuppliersView({
         <div>
           <h3>Tiekėjų sąskaitos</h3>
           <span className="muted">
-            Sumos be PVM, PVM ir su PVM. ESO ir Enefit PDF nuskaitomi automatiškai; ESO išklotinė patikrinama pagal ESO sąskaitą.
+            Sumos be PVM, PVM ir su PVM. Visų keturių tiekėjų PDF nuskaitomi automatiškai; ESO išklotinė patikrinama pagal ESO sąskaitą.
             Įkėlus abi elektros sąskaitas, apskaičiuojamas mėnesio elektros tarifas.
           </span>
         </div>
@@ -240,6 +241,11 @@ export function SuppliersView({
                         <div className="supplier-split">
                           dedamoji {eur(inv.powerFeeNetMilli)}
                           {inv.kwh !== null ? ` · ${inv.kwh.toLocaleString("lt-LT")} kWh` : ""}
+                        </div>
+                      )}
+                      {inv?.quantity != null && (
+                        <div className="supplier-split">
+                          {inv.quantity.toLocaleString("lt-LT", { maximumFractionDigits: 3 })} {QUANTITY_UNIT[inv.supplier]}
                         </div>
                       )}
                       {inv?.note?.includes("lapo") && <div className="supplier-split">iš lapo</div>}
@@ -395,6 +401,12 @@ function InvoiceDialog({
               <div className="field">
                 <label htmlFor="si-kwh">{supplier === "ESO" ? "Persiųsta kWh (visi objektai)" : "Tiekta kWh"}</label>
                 <input id="si-kwh" name="kwh" inputMode="numeric" defaultValue={invoice?.kwh ?? ""} readOnly={ro} />
+              </div>
+            )}
+            {QUANTITY_UNIT[supplier] && (
+              <div className="field">
+                <label htmlFor="si-qty">{supplier === "MIESTO_GIJOS" ? "Šiluma, kWh" : "Vanduo, m³"}</label>
+                <input id="si-qty" name="quantity" inputMode="decimal" defaultValue={invoice?.quantity?.toString().replace(".", ",") ?? ""} readOnly={ro} />
               </div>
             )}
             <div className="field">

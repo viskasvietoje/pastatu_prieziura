@@ -28,6 +28,7 @@ export default async function SuppliersPage({ params }: { params: Promise<{ buil
     totalMilli: i.totalMilli,
     powerFeeNetMilli: i.powerFeeNetMilli,
     kwh: i.kwh,
+    quantity: i.quantity,
     note: i.note,
     hasPdf: Boolean(i.pdfKey?.startsWith("b2:")),
   }));
