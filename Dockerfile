@@ -6,7 +6,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl poppler
 
 FROM base AS deps
 COPY package.json package-lock.json ./
-RUN npm ci
+# esbuild's install step can hit ETXTBSY on Docker's overlay filesystem (a race
+# when it runs the binary it has just written); a retry gets past it.
+RUN npm ci || (sleep 3 && npm ci) || (sleep 10 && npm ci)
 
 FROM base AS builder
 COPY --from=deps /app/node_modules ./node_modules
