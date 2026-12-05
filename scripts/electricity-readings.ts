@@ -111,7 +111,7 @@ async function main() {
     const byEsoMeter = new Map(units.filter((u) => u.meterNumber).map((u) => [meterKey(u.meterNumber!), u]));
     const esoByUnit = new Map<string, NonNullable<typeof eso>["entries"][number]>();
     for (const e of eso?.entries ?? []) {
-      const unit = (e.meterNumber && byEsoMeter.get(meterKey(e.meterNumber))) || (e.projectNumber && byProject.get(e.projectNumber)) || null;
+      const unit = byEsoMeter.get(meterKey(e.objectNr)) || (e.meterNumber && byEsoMeter.get(meterKey(e.meterNumber))) || (e.projectNumber && byProject.get(e.projectNumber)) || null;
       if (unit) esoByUnit.set(unit.id, e);
     }
     const shifted: string[] = [];

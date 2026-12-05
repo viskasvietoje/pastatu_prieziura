@@ -115,7 +115,9 @@ export async function parseEsoAction(buildingId: string, formData: FormData): Pr
 
   const matched = statement.entries.map((e) => ({
     e,
-    unit: (e.meterNumber && byMeter.get(meterKey(e.meterNumber))) || (e.projectNumber && byProject.get(e.projectNumber)) || null,
+    // The unit card's „Skaitliuko nr.“ is usually the ESO object number.
+    unit:
+      byMeter.get(meterKey(e.objectNr)) || (e.meterNumber && byMeter.get(meterKey(e.meterNumber))) || (e.projectNumber && byProject.get(e.projectNumber)) || null,
   }));
 
   const periods = [...new Set(statement.entries.map((e) => `${e.year}-${e.month}`))].map((k) => {
@@ -184,7 +186,8 @@ export async function parseEsoAction(buildingId: string, formData: FormData): Pr
       unitId: unit.id,
       unitLabel: unit.projectNumber ?? unit.number,
       meterNumber: e.meterNumber,
-      systemMeter: systemMeter && e.meterNumber && systemMeter !== meterKey(e.meterNumber) ? unit.meterNumber : null,
+      systemMeter:
+        systemMeter && systemMeter !== meterKey(e.objectNr) && (!e.meterNumber || systemMeter !== meterKey(e.meterNumber)) ? unit.meterNumber : null,
       year: e.year,
       month: e.month,
       from: e.from,
