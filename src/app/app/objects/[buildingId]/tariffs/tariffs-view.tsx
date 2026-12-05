@@ -3,7 +3,6 @@
 import { useActionState, useEffect, useState } from "react";
 import { CloseIcon, EditIcon } from "@/components/icons";
 import { MONTHS_LT } from "@/lib/readings";
-import Link from "next/link";
 import { electricityExplain, electricityPriceMicro, type ElectricityInputs } from "@/lib/tariffs/electricity";
 import { commonElectricityExplain, commonElectricityMicro, type CommonElectricityInputs } from "@/lib/tariffs/common-electricity";
 import { commonHeatingExplain, commonHeatingMicro, type CommonHeatingInputs } from "@/lib/tariffs/common-heating";
@@ -169,7 +168,6 @@ export function TariffsView({
 
 function EditDialog({ buildingId, row, onClose }: { buildingId: string; row: TariffRow; onClose: () => void }) {
   const [state, action, pending] = useActionState(saveTariffMonthAction.bind(null, buildingId, row.year, row.month), {});
-  const computed = row.electricity ? electricityPriceMicro(row.electricity) : null;
   const common = computedOf(row, "commonElectricityMicro");
   const heating = computedOf(row, "commonHeatingMicro");
   useEffect(() => {
@@ -213,19 +211,6 @@ function EditDialog({ buildingId, row, onClose }: { buildingId: string; row: Tar
                 </div>
             ))}
           </div>
-          <p className="muted small-note" style={{ marginTop: 12 }}>
-            {computed !== null ? `Iš sąskaitų: ${electricityExplain(row.electricity!)}. ` : ""}
-            Elektros kaina apskaičiuojama iš ESO ir Enefit sąskaitų (lapas{" "}
-            <Link href={`/app/objects/${buildingId}/suppliers`}>Tiekėjai</Link>), kai mėnesiui jos dar nėra; įrašytos kainos
-            nekeičiamos automatiškai.
-          </p>
-          <p className="muted small-note">
-            Bendra elektra: {common ? common.explain : "trūksta duomenų"}.
-            <br />
-            Bendras šildymas: {heating?.explain}
-            <br />
-            Palikus tuščią, rodoma apskaičiuota reikšmė; įrašoma tik tai, ką įvedate.
-          </p>
           {state.error && <div className="notice error" style={{ marginTop: 12 }}>{state.error}</div>}
           <div className="tariff-modal-actions">
             <button type="button" className="btn" onClick={onClose}>
