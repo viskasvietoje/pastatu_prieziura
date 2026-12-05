@@ -11,7 +11,8 @@ import { requireUser } from "@/lib/current-user";
 import { logAction } from "@/lib/audit";
 import { MONTHS_LT, readingState } from "@/lib/readings";
 import { meterKey, parseEsoText } from "@/lib/eso-parser";
-import { recomputeElectricityPrice } from "@/lib/tariffs/electricity-price";
+import { priceSentence, recomputeElectricityPrice } from "@/lib/tariffs/electricity-price";
+import { ESO_TOLERANCE_MILLI } from "@/lib/suppliers";
 
 const run = promisify(execFile);
 
@@ -282,7 +283,7 @@ export async function parseEsoAction(buildingId: string, formData: FormData): Pr
         ["kWh", inv.kwh, allKwh, false],
       ];
       for (const [label, a, b, money] of pairs) {
-        if (a !== null && b !== null && a !== b) bill.differences.push(`${label}: ${money ? eur(a) : a} (sąskaita) ≠ ${money ? eur(b) : b} (išklotinė)`);
+        if (a !== null && b !== null && Math.abs(a - b) > (money ? ESO_TOLERANCE_MILLI : 0)) bill.differences.push(`${label}: ${money ? eur(a) : a} (sąskaita) ≠ ${money ? eur(b) : b} (išklotinė)`);
       }
     }
   }
@@ -455,7 +456,7 @@ export async function saveEsoBillAction(
     await prisma.supplierInvoice.upsert({ where, create: { buildingId, supplier: "ESO", year, month, ...data }, update: data });
     invoiceNote = "ESO sąskaitos sumos įrašytos iš išklotinės (įkėlus sąskaitos PDF, bus patikrinta).";
   }
-  const { priceMicro } = await recomputeElectricityPrice(buildingId, year, month);
+  const price = priceSentence(ym, await recomputeElectricityPrice(buildingId, year, month));
   await logAction(
     { id: user.id, name: user.name, organizationId: user.organizationId },
     "supplier.invoice",
@@ -468,8 +469,6 @@ export async function saveEsoBillAction(
   return {
     message:
       `Įrašyta: butai ${split.apartmentsKwh} kWh, bendros patalpos ${split.commonKwh} kWh. ${invoiceNote} ` +
-      (priceMicro !== null
-        ? `Elektros tarifas ${ym}: ${(priceMicro / 1e6).toFixed(3)} €/kWh be PVM.`
-        : "Elektros tarifui dar trūksta Enefit sąskaitos (Tiekėjai)."),
+      price,
   };
 }

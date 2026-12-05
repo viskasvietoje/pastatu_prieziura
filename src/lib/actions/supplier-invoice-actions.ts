@@ -8,8 +8,8 @@ import { logAction } from "@/lib/audit";
 import { b2Config, putObject } from "@/lib/storage/b2";
 import { NO_PDFTOTEXT, pdfToText } from "@/lib/pdf-text";
 import { parseSupplierPdfText, type ParsedSupplierPdf } from "@/lib/supplier-pdf";
-import { QUANTITY_UNIT, SUPPLIERS, supplierName, supplierPdfKey } from "@/lib/suppliers";
-import { recomputeElectricityPrice } from "@/lib/tariffs/electricity-price";
+import { ESO_TOLERANCE_MILLI, QUANTITY_UNIT, SUPPLIERS, supplierName, supplierPdfKey } from "@/lib/suppliers";
+import { priceSentence, recomputeElectricityPrice } from "@/lib/tariffs/electricity-price";
 
 export type SupplierActionResult = { error?: string; success?: string; warning?: string };
 
@@ -49,11 +49,7 @@ async function storePdf(buildingId: string, supplier: Supplier, year: number, mo
 /** After an ESO or Enefit invoice changes: the electricity price, as a message. */
 async function priceNote(buildingId: string, supplier: Supplier, year: number, month: number) {
   if (supplier !== "ESO" && supplier !== "ENEFIT") return "";
-  const { priceMicro, inputs } = await recomputeElectricityPrice(buildingId, year, month);
-  if (priceMicro !== null) return ` Elektros tarifas ${ym(year, month)}: ${(priceMicro / 1e6).toFixed(3)} €/kWh be PVM.`;
-  if (inputs.esoNetMilli === null) return " Elektros tarifui dar trūksta ESO sąskaitos.";
-  if (inputs.supplierNetMilli === null) return " Elektros tarifui dar trūksta Enefit sąskaitos.";
-  return " Elektros tarifui trūksta kWh kiekio.";
+  return ` ${priceSentence(ym(year, month), await recomputeElectricityPrice(buildingId, year, month))}`;
 }
 
 /** Differences between the ESO invoice and the statement (išklotinė), as text. */
@@ -65,7 +61,8 @@ function esoDifferences(inv: SupplierInvoice, s: ParsedSupplierPdf): string[] {
     ["suma su PVM", inv.totalMilli, s.totalMilli],
     ["galios dedamoji", inv.powerFeeNetMilli, s.powerFeeNetMilli],
   ];
-  for (const [label, a, b] of money) if (a !== null && b !== null && a !== b) out.push(`${label}: sąskaitoje ${eur(a)}, išklotinėje ${eur(b)}`);
+  // ESO rounds per object: differences of a few cents are not a mismatch.
+  for (const [label, a, b] of money) if (a !== null && b !== null && Math.abs(a - b) > ESO_TOLERANCE_MILLI) out.push(`${label}: sąskaitoje ${eur(a)}, išklotinėje ${eur(b)}`);
   if (inv.kwh !== null && s.kwh !== null && inv.kwh !== s.kwh) out.push(`kWh: sąskaitoje ${inv.kwh}, išklotinėje ${s.kwh}`);
   return out;
 }

@@ -88,14 +88,16 @@ export function TariffsView({
                   </td>
                   {COLUMNS.map((c) => {
                     const v = fmt(r[c.key], c.digits);
-                    const calc =
-                      c.key === "electricityMicro" && r.electricity && electricityPriceMicro(r.electricity) !== null
-                        ? electricityExplain(r.electricity)
-                        : null;
+                    const fromBills = c.key === "electricityMicro" && r.electricity ? electricityPriceMicro(r.electricity) : null;
+                    const calc = fromBills !== null ? `Iš sąskaitų: ${electricityExplain(r.electricity!)}` : null;
                     return (
                       <td key={c.key} className={`num${v === null && !r.preliminary ? " tariff-missing" : ""}`} title={calc ?? undefined}>
                         {v ?? <span className="muted">—</span>}
-                        {calc && <div className="th-unit">pagal sąskaitas</div>}
+                        {calc && (
+                          <div className="th-unit">
+                            {fromBills === r[c.key] ? "pagal sąskaitas" : `iš sąskaitų ${fmt(fromBills, 3)}`}
+                          </div>
+                        )}
                       </td>
                     );
                   })}
@@ -142,15 +144,7 @@ function EditDialog({ buildingId, row, onClose }: { buildingId: string; row: Tar
         </div>
         <form action={action}>
           <div className="field-grid-2">
-            {COLUMNS.map((c) =>
-              c.key === "electricityMicro" && computed !== null ? (
-                <div className="field" key={c.key}>
-                  <label htmlFor={c.key}>
-                    {c.label}, {c.unit}
-                  </label>
-                  <input id={c.key} value={((row.electricityMicro ?? computed) / 1e6).toLocaleString("lt-LT", { minimumFractionDigits: 3 })} readOnly disabled />
-                </div>
-              ) : (
+            {COLUMNS.map((c) => (
                 <div className="field" key={c.key}>
                   <label htmlFor={c.key}>
                     {c.label}, {c.unit}
@@ -163,13 +157,13 @@ function EditDialog({ buildingId, row, onClose }: { buildingId: string; row: Tar
                     placeholder="nenustatyta"
                   />
                 </div>
-              )
-            )}
+            ))}
           </div>
           <p className="muted small-note" style={{ marginTop: 12 }}>
-            {computed !== null ? `Elektros kaina apskaičiuota iš sąskaitų: ${electricityExplain(row.electricity!)}. ` : ""}
-            Elektros kaina skaičiuojama iš ESO ir Enefit sąskaitų — jas įkelkite lape{" "}
-            <Link href={`/app/objects/${buildingId}/suppliers`}>Tiekėjai</Link>.
+            {computed !== null ? `Iš sąskaitų: ${electricityExplain(row.electricity!)}. ` : ""}
+            Elektros kaina apskaičiuojama iš ESO ir Enefit sąskaitų (lapas{" "}
+            <Link href={`/app/objects/${buildingId}/suppliers`}>Tiekėjai</Link>), kai mėnesiui jos dar nėra; įrašytos kainos
+            nekeičiamos automatiškai.
           </p>
           {state.error && <div className="notice error" style={{ marginTop: 12 }}>{state.error}</div>}
           <div className="tariff-modal-actions">

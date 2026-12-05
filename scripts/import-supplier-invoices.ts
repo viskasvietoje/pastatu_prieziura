@@ -4,22 +4,21 @@
  * stored as that month's invoice and the PDF copied to Backblaze B2.
  *
  *   npm run import:supplier-invoices -- --building "Monopolio Namai" \
- *     --folder https://drive.google.com/drive/folders/<id> [--apply] [--replace] [--recompute-prices]
+ *     --folder https://drive.google.com/drive/folders/<id> [--apply] [--replace] [--dump]
  *
  * - An invoice already uploaded from its PDF is kept unless --replace; ones from
  *   the „Elektra“ sheet or an ESO statement are replaced.
  * - ESO statements (išklotinės) only check the ESO invoice; a month without an
  *   ESO invoice takes the statement's amounts.
- * - Electricity prices worked out from the invoices are compared with the stored
- *   ones; --recompute-prices stores them (past months were billed with the sheet's).
+ * - Electricity prices are not touched: apartments were billed with the stored ones.
+ * - --dump prints the whole text of PDFs that were not recognised.
  */
 import { PrismaClient, type Supplier } from "@prisma/client";
 import { driveClient } from "../src/lib/storage/drive";
 import { b2Config, putObject } from "../src/lib/storage/b2";
 import { pdfToText } from "../src/lib/pdf-text";
 import { parseSupplierPdfText, type ParsedSupplierPdf } from "../src/lib/supplier-pdf";
-import { supplierName, supplierPdfKey } from "../src/lib/suppliers";
-import { electricityPriceMicro } from "../src/lib/tariffs/electricity";
+import { ESO_TOLERANCE_MILLI, supplierName, supplierPdfKey } from "../src/lib/suppliers";
 
 const DRIVE = "https://www.googleapis.com/drive/v3/files";
 const ALL_DRIVES = "supportsAllDrives=true&includeItemsFromAllDrives=true";
@@ -51,9 +50,9 @@ async function main() {
   const folderId = folderArg ? (/folders\/([\w-]+)/.exec(folderArg)?.[1] ?? folderArg.trim()) : null;
   const apply = flag("apply");
   const replace = flag("replace");
-  const recompute = flag("recompute-prices");
+  const dump = flag("dump");
   if (!buildingName || !folderId) {
-    console.error('Naudojimas: --building "<objektas>" --folder <Drive aplanko ID arba nuoroda> [--apply] [--replace] [--recompute-prices]');
+    console.error('Naudojimas: --building "<objektas>" --folder <Drive aplanko ID arba nuoroda> [--apply] [--replace] [--dump]');
     process.exit(1);
   }
   const client = driveClient();
@@ -75,7 +74,7 @@ async function main() {
 
   // ---------- read every PDF ----------
   const found: Found[] = [];
-  const unreadable: string[] = [];
+  const unreadable: Array<{ path: string; text: string }> = [];
   const misplaced: string[] = [];
   for (const top of await list(folderId)) {
     if (!isFolder(top)) continue;
@@ -95,9 +94,10 @@ async function main() {
         count++;
         const res = await client.request<ArrayBuffer>({ url: `${DRIVE}/${f.id}?alt=media&${ALL_DRIVES}`, responseType: "arraybuffer" });
         const bytes = new Uint8Array(res.data);
-        const parsed = parseSupplierPdfText(await pdfToText(bytes));
+        const text = await pdfToText(bytes);
+        const parsed = parseSupplierPdfText(text);
         if (!parsed) {
-          unreadable.push(path);
+          unreadable.push({ path, text });
           continue;
         }
         if (parsed.supplier !== expected) misplaced.push(`${path}: atpažinta kaip ${supplierName(parsed.supplier)}`);
@@ -175,9 +175,11 @@ async function main() {
       const inv = chosen.find((f) => f.parsed.kind === "invoice" && `${f.parsed.supplier}|${ym(f.parsed.year, f.parsed.month)}` === key)?.parsed;
       if (!inv) continue;
       const d: string[] = [];
-      if (inv.netMilli !== s.parsed.netMilli) d.push(`be PVM ${eur(inv.netMilli)} ≠ ${eur(s.parsed.netMilli)}`);
-      if (inv.totalMilli !== s.parsed.totalMilli) d.push(`su PVM ${eur(inv.totalMilli)} ≠ ${eur(s.parsed.totalMilli)}`);
-      if (inv.powerFeeNetMilli !== s.parsed.powerFeeNetMilli) d.push(`dedamoji ${eur(inv.powerFeeNetMilli)} ≠ ${eur(s.parsed.powerFeeNetMilli)}`);
+      // ESO rounds per object: up to 5 ct is a match.
+      const off = (a: number | null, b: number | null) => a !== null && b !== null && Math.abs(a - b) > ESO_TOLERANCE_MILLI;
+      if (off(inv.netMilli, s.parsed.netMilli)) d.push(`be PVM ${eur(inv.netMilli)} ≠ ${eur(s.parsed.netMilli)}`);
+      if (off(inv.totalMilli, s.parsed.totalMilli)) d.push(`su PVM ${eur(inv.totalMilli)} ≠ ${eur(s.parsed.totalMilli)}`);
+      if (off(inv.powerFeeNetMilli, s.parsed.powerFeeNetMilli)) d.push(`dedamoji ${eur(inv.powerFeeNetMilli)} ≠ ${eur(s.parsed.powerFeeNetMilli)}`);
       if (inv.kwh !== s.parsed.kwh) d.push(`kWh ${inv.kwh} ≠ ${s.parsed.kwh}`);
       checks.push(`${key.replace("|", " ")}: ${d.length ? `NESUTAMPA — ${d.join("; ")}` : "sutampa"}`);
     }
@@ -195,37 +197,11 @@ async function main() {
     }
     if (unreadable.length) {
       console.log("\nNeatpažinti PDF:");
-      for (const u of unreadable) console.log(`  - ${u}`);
-    }
-
-    // ---------- electricity price from the invoices ----------
-    const after = new Map(existing);
-    for (const f of todo) after.set(`${f.parsed.supplier}|${ym(f.parsed.year, f.parsed.month)}`, { ...f.parsed } as never);
-    const tariffs = new Map(
-      (await prisma.tariffMonth.findMany({ where: { buildingId: building.id } })).map((t) => [ym(t.year, t.month), t.electricityMicro])
-    );
-    const months = [...new Set([...after.keys()].filter((k) => k.startsWith("ESO|")).map((k) => k.slice(4)))].sort();
-    const prices: Array<{ month: string; price: number }> = [];
-    const priceLines: string[] = [];
-    for (const m of months) {
-      const eso = after.get(`ESO|${m}`) as { netMilli: number; powerFeeNetMilli: number | null; kwh: number | null } | undefined;
-      const enefit = after.get(`ENEFIT|${m}`) as { netMilli: number } | undefined;
-      const price = electricityPriceMicro({
-        esoNetMilli: eso?.netMilli ?? null,
-        powerFeeNetMilli: eso?.powerFeeNetMilli ?? null,
-        supplierNetMilli: enefit?.netMilli ?? null,
-        kwh: eso?.kwh ?? null,
-      });
-      if (price === null) continue;
-      const stored = tariffs.get(m) ?? null;
-      if (stored !== price) {
-        priceLines.push(`${m}: iš sąskaitų ${(price / 1e6).toFixed(3)}, dabar ${stored === null ? "—" : (stored / 1e6).toFixed(3)}`);
-        prices.push({ month: m, price });
+      for (const u of unreadable) {
+        const lines = u.text.split("\n").map((l) => l.trim().replace(/\s{2,}/g, "  ")).filter(Boolean);
+        console.log(`  - ${u.path}: ${lines.length === 0 ? "PDF be teksto (skenuotas?)" : lines.slice(0, 4).join(" | ").slice(0, 200)}`);
+        if (dump && lines.length) console.log(u.text);
       }
-    }
-    if (priceLines.length) {
-      console.log(`\nElektros tarifas iš sąskaitų skiriasi nuo įrašyto${recompute ? " (bus perrašytas)" : " (neperrašoma; --recompute-prices)"}:`);
-      for (const l of priceLines) console.log(`  - ${l}`);
     }
 
     console.log(`\nĮrašytinų sąskaitų: ${todo.length} iš ${chosen.length}.`);
@@ -261,16 +237,6 @@ async function main() {
         update: data,
       });
     }
-    if (recompute) {
-      for (const { month, price } of prices) {
-        const [year, mm] = month.split("-").map(Number);
-        await prisma.tariffMonth.upsert({
-          where: { buildingId_year_month: { buildingId: building.id, year, month: mm } },
-          create: { buildingId: building.id, year, month: mm, electricityMicro: price },
-          update: { electricityMicro: price },
-        });
-      }
-    }
     await prisma.auditLog.create({
       data: {
         organizationId: building.organizationId,
@@ -278,7 +244,7 @@ async function main() {
         action: "supplier.invoice",
         entityType: "building",
         entityId: building.id,
-        summary: `${building.name}: tiekėjų sąskaitos iš Google Drive — ${todo.length} įrašyta${recompute && prices.length ? `, ${prices.length} elektros tarifai perskaičiuoti` : ""}`,
+        summary: `${building.name}: tiekėjų sąskaitos iš Google Drive — ${todo.length} įrašyta`,
       },
     });
     console.log("Įrašyta.");

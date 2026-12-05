@@ -527,8 +527,8 @@ pagal mėnesius, ketvirčius ir metus.
   padalijimą (butai / bendros patalpos).
 - **Nauja sąskaita** – ranka; užtenka dviejų iš trijų sumų.
 
-Kai mėnesiui yra ir ESO, ir Enefit sąskaita, elektros tarifas „Tarifuose“
-perskaičiuojamas automatiškai. Istorija iš „Elektra“ lapo perkelta į ESO ir
+Kai mėnesiui yra ir ESO, ir Enefit sąskaita, o tarifas dar neįrašytas, elektros
+tarifas „Tarifuose“ apskaičiuojamas automatiškai. Istorija iš „Elektra“ lapo perkelta į ESO ir
 Enefit sąskaitas (PVM apskaičiuotas, pažymėta „iš lapo“).
 
 Visos sąskaitos iš Google Drive aplanko (poaplankiai „VV saskaitos“ – Vilniaus
@@ -543,5 +543,9 @@ docker compose exec app npm run import:supplier-invoices -- --building "Monopoli
 Ataskaitoje – kiekviena sąskaita ir ką su ja darys, ESO išklotinių patikra,
 neatpažinti PDF ir mėnesiai, kuriems rastos kelios skirtingos sąskaitos. Tada ta
 pati komanda su `--apply` (PDF nukopijuojami į B2). Jau iš PDF įkeltos sąskaitos
-nekeičiamos (`--replace` – pakeisti). Elektros tarifas iš sąskaitų palyginamas su
-įrašytu; perrašomas tik su `--recompute-prices`.
+nekeičiamos (`--replace` – pakeisti). ESO išklotinės ir sąskaitos skirtumai iki
+5 ct laikomi sutapimu (apvalinimas). Neatpažintų PDF visą tekstą parodo `--dump`.
+
+Elektros tarifas iš sąskaitų įrašomas tik tiems mėnesiams, kurie tarifo dar
+neturi – jau įrašytų (pagal juos išrašytos sąskaitos butams) niekas automatiškai
+nekeičia; prireikus jį galima pakeisti ranka Tarifų lange.

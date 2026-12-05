@@ -17,3 +17,6 @@ export function supplierPdfKey(buildingId: string, supplier: Supplier, year: num
   const slug = number ? `_${number.replace(/[^\w-]+/g, "-")}` : "";
   return `suppliers/${buildingId}/${supplier.toLowerCase()}/${year}-${String(month).padStart(2, "0")}${slug}_${Date.now()}.pdf`;
 }
+
+/** The ESO statement and invoice may differ by rounding: up to 5 ct is a match. */
+export const ESO_TOLERANCE_MILLI = 50;
