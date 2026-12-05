@@ -10,6 +10,7 @@ import {
   ReadingsIcon,
   FinanceIcon,
   TariffIcon,
+  SupplierIcon,
   UsersIcon,
   RightsIcon,
   LogoutIcon,
@@ -42,6 +43,7 @@ function activeSection(pathname: string) {
   if (pathname.includes("/readings")) return "readings";
   if (pathname.includes("/finance")) return "finance";
   if (pathname.includes("/tariffs")) return "tariffs";
+  if (pathname.includes("/suppliers")) return "suppliers";
   if (pathname.includes("/rooms")) return "rooms";
   if (pathname.startsWith("/app/objects")) return "objects";
   return "overview";
@@ -90,6 +92,12 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
           <Link href="/app/tariffs" className={`nav ${active === "tariffs" ? "active" : ""}`}>
             <TariffIcon />
             <span>Tarifai</span>
+          </Link>
+        )}
+        {user.canViewFinance && (
+          <Link href="/app/suppliers" className={`nav ${active === "suppliers" ? "active" : ""}`}>
+            <SupplierIcon />
+            <span>Tiekėjai</span>
           </Link>
         )}
 

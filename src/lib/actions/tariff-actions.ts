@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireUser, canAccessBuilding } from "@/lib/current-user";
 import { logAction } from "@/lib/audit";
-import { electricityPriceMicro, type ElectricityInputs } from "@/lib/tariffs/electricity";
 
 export type TariffActionResult = { error?: string; success?: string };
 
@@ -49,35 +48,15 @@ export async function saveTariffMonthAction(
     if (Number.isNaN(v)) return { error: `${label}: neteisinga kaina.` };
     data[key] = v;
   }
-  const bills = {} as ElectricityInputs;
-  for (const [key, label, money] of [
-    ["esoMilli", "Sumokėta ESO", true],
-    ["powerFeeMilli", "Galios dedamoji", true],
-    ["supplierMilli", "Sumokėta tiekėjui", true],
-    ["apartmentsKwh", "Butų kWh", false],
-    ["commonKwh", "Bendrų patalpų kWh", false],
-  ] as const) {
-    const s = String(fd.get(key) ?? "").trim().replace(/\s/g, "").replace(",", ".");
-    const n = Number(s);
-    if (s !== "" && (!Number.isFinite(n) || n < 0)) return { error: `${label}: neteisinga reikšmė.` };
-    bills[key] = s === "" ? null : Math.round(money ? n * 1000 : n);
-  }
-  const hasBills = Object.values(bills).some((v) => v !== null);
-  const computed = electricityPriceMicro(bills);
-  if (computed !== null) data.electricityMicro = computed;
+  // Electricity worked out from the supplier invoices is not in the form: keep it.
+  if (!fd.has("electricityMicro")) delete data.electricityMicro;
   const before = await prisma.tariffMonth.findUnique({ where: { buildingId_year_month: { buildingId, year, month } } });
   await prisma.tariffMonth.upsert({
     where: { buildingId_year_month: { buildingId, year, month } },
     create: { buildingId, year, month, ...data },
     update: data,
   });
-  const key = { buildingId_year_month: { buildingId, year, month } };
-  if (hasBills) {
-    await prisma.electricityMonth.upsert({ where: key, create: { buildingId, year, month, ...bills }, update: bills });
-  } else {
-    await prisma.electricityMonth.deleteMany({ where: { buildingId, year, month } });
-  }
-  const changes = FIELDS.filter(([k]) => (before?.[k] ?? null) !== data[k]).map(
+  const changes = FIELDS.filter(([k]) => k in data && (before?.[k] ?? null) !== data[k]).map(
     ([k, label]) => `${label}: ${before?.[k] == null ? "—" : before[k]! / 1e6} → ${data[k] == null ? "—" : data[k]! / 1e6}`
   );
   if (changes.length) {

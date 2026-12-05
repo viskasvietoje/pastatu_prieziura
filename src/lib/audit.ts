@@ -13,6 +13,7 @@ export const ACTION_CATEGORIES: Record<string, string> = {
   import: "Importai",
   payment: "Finansai",
   tariff: "Tarifai",
+  supplier: "Tiekėjai",
 };
 
 export const ACTION_LABELS: Record<string, string> = {
@@ -37,6 +38,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "unit.occupant": "Savininko / nuomininko keitimas",
   "payment.assign": "Mokėjimo priskyrimas",
   "tariff.update": "Tarifai",
+  "supplier.invoice": "Tiekėjo sąskaita",
 };
 
 /**

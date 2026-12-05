@@ -3,12 +3,8 @@
 import { useActionState, useEffect, useState } from "react";
 import { CloseIcon, EditIcon } from "@/components/icons";
 import { MONTHS_LT } from "@/lib/readings";
-import {
-  electricityForKwhMilli,
-  electricityPriceMicro,
-  electricityTotalKwh,
-  type ElectricityInputs,
-} from "@/lib/tariffs/electricity";
+import Link from "next/link";
+import { electricityExplain, electricityPriceMicro, type ElectricityInputs } from "@/lib/tariffs/electricity";
 import { saveTariffMonthAction } from "@/lib/actions/tariff-actions";
 
 export type TariffRow = {
@@ -24,33 +20,13 @@ export type TariffRow = {
   preliminary: boolean;
 };
 
-const BILL_FIELDS: Array<{ key: keyof ElectricityInputs; label: string; money: boolean }> = [
-  { key: "esoMilli", label: "Sumokėta ESO, € su PVM", money: true },
-  { key: "powerFeeMilli", label: "Galios dedamoji, € su PVM", money: true },
-  { key: "supplierMilli", label: "Sumokėta tiekėjui (Enefit), € su PVM", money: true },
-  { key: "apartmentsKwh", label: "Butų kWh", money: false },
-  { key: "commonKwh", label: "Bendrų patalpų kWh (laiptinės, parkingas, statyba)", money: false },
-];
-
-const eurStr = (milli: number) => (milli / 1000).toLocaleString("lt-LT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-/** How the price was worked out, for the cell's tooltip and the edit dialog. */
-function electricityExplain(e: ElectricityInputs) {
-  const forKwh = electricityForKwhMilli(e);
-  const kwh = electricityTotalKwh(e);
-  const price = electricityPriceMicro(e);
-  return (
-    `(${eurStr(e.esoMilli ?? 0)} − ${eurStr(e.powerFeeMilli ?? 0)} + ${eurStr(e.supplierMilli ?? 0)}) € = ${eurStr(forKwh)} € ÷ ` +
-    `${kwh.toLocaleString("lt-LT")} kWh ÷ 1,21 = ${price === null ? "—" : (price / 1e6).toLocaleString("lt-LT", { minimumFractionDigits: 3 })} €/kWh`
-  );
-}
-
 type Field = "heatingMicro" | "hotWaterMicro" | "coldWaterMicro" | "meterFeeMicro" | "electricityMicro";
 const COLUMNS: Array<{ key: Field; label: string; unit: string; digits: number; source: string }> = [
   { key: "heatingMicro", label: "Šildymas", unit: "€/kWh", digits: 4, source: "Miesto gijos" },
   { key: "hotWaterMicro", label: "Karštas vanduo", unit: "€/m³", digits: 2, source: "Miesto gijos" },
   { key: "coldWaterMicro", label: "Šaltas vanduo", unit: "€/m³", digits: 2, source: "Vilniaus vandenys" },
   { key: "meterFeeMicro", label: "Skaitiklio mokestis", unit: "€/mėn.", digits: 2, source: "Vilniaus vandenys" },
-  { key: "electricityMicro", label: "Elektra", unit: "€/kWh", digits: 3, source: "ESO sąskaita" },
+  { key: "electricityMicro", label: "Elektra", unit: "€/kWh", digits: 3, source: "ESO ir Enefit sąskaitos (Tiekėjai)" },
 ];
 
 const fmt = (micro: number | null, digits: number) =>
@@ -112,7 +88,10 @@ export function TariffsView({
                   </td>
                   {COLUMNS.map((c) => {
                     const v = fmt(r[c.key], c.digits);
-                    const calc = c.key === "electricityMicro" && r.electricity ? electricityExplain(r.electricity) : null;
+                    const calc =
+                      c.key === "electricityMicro" && r.electricity && electricityPriceMicro(r.electricity) !== null
+                        ? electricityExplain(r.electricity)
+                        : null;
                     return (
                       <td key={c.key} className={`num${v === null && !r.preliminary ? " tariff-missing" : ""}`} title={calc ?? undefined}>
                         {v ?? <span className="muted">—</span>}
@@ -142,24 +121,7 @@ export function TariffsView({
 
 function EditDialog({ buildingId, row, onClose }: { buildingId: string; row: TariffRow; onClose: () => void }) {
   const [state, action, pending] = useActionState(saveTariffMonthAction.bind(null, buildingId, row.year, row.month), {});
-  const [bills, setBills] = useState<Record<keyof ElectricityInputs, string>>(() => {
-    const e = row.electricity;
-    const v = (x: number | null | undefined, money: boolean) => (x == null ? "" : String(money ? x / 1000 : x).replace(".", ","));
-    return {
-      esoMilli: v(e?.esoMilli, true),
-      powerFeeMilli: v(e?.powerFeeMilli, true),
-      supplierMilli: v(e?.supplierMilli, true),
-      apartmentsKwh: v(e?.apartmentsKwh, false),
-      commonKwh: v(e?.commonKwh, false),
-    };
-  });
-  const parsed = Object.fromEntries(
-    BILL_FIELDS.map((f) => {
-      const n = Number(bills[f.key].replace(/\s/g, "").replace(",", "."));
-      return [f.key, bills[f.key].trim() === "" || !Number.isFinite(n) ? null : Math.round(f.money ? n * 1000 : n)];
-    })
-  ) as ElectricityInputs;
-  const computed = electricityPriceMicro(parsed);
+  const computed = row.electricity ? electricityPriceMicro(row.electricity) : null;
   useEffect(() => {
     if (state.success) onClose();
   }, [state, onClose]);
@@ -186,7 +148,7 @@ function EditDialog({ buildingId, row, onClose }: { buildingId: string; row: Tar
                   <label htmlFor={c.key}>
                     {c.label}, {c.unit}
                   </label>
-                  <input id={c.key} value={(computed / 1e6).toLocaleString("lt-LT", { minimumFractionDigits: 3 })} readOnly disabled />
+                  <input id={c.key} value={((row.electricityMicro ?? computed) / 1e6).toLocaleString("lt-LT", { minimumFractionDigits: 3 })} readOnly disabled />
                 </div>
               ) : (
                 <div className="field" key={c.key}>
@@ -204,25 +166,11 @@ function EditDialog({ buildingId, row, onClose }: { buildingId: string; row: Tar
               )
             )}
           </div>
-          <h4 className="tariff-section">Elektros kaina iš sąskaitų</h4>
-          <p className="muted" style={{ margin: "0 0 12px" }}>
-            Kaip „Elektra“ lape: (ESO − galios dedamoji + tiekėjas) ÷ visi kWh ÷ 1,21. Užpildžius, elektros kaina apskaičiuojama.
+          <p className="muted small-note" style={{ marginTop: 12 }}>
+            {computed !== null ? `Elektros kaina apskaičiuota iš sąskaitų: ${electricityExplain(row.electricity!)}. ` : ""}
+            Elektros kaina skaičiuojama iš ESO ir Enefit sąskaitų — jas įkelkite lape{" "}
+            <Link href={`/app/objects/${buildingId}/suppliers`}>Tiekėjai</Link>.
           </p>
-          <div className="field-grid-2">
-            {BILL_FIELDS.map((f) => (
-              <div className="field" key={f.key}>
-                <label htmlFor={f.key}>{f.label}</label>
-                <input
-                  id={f.key}
-                  name={f.key}
-                  inputMode="decimal"
-                  value={bills[f.key]}
-                  onChange={(e) => setBills((b) => ({ ...b, [f.key]: e.target.value }))}
-                />
-              </div>
-            ))}
-          </div>
-          {computed !== null && <div className="notice" style={{ marginTop: 10 }}>{electricityExplain(parsed)}</div>}
           {state.error && <div className="notice error" style={{ marginTop: 12 }}>{state.error}</div>}
           <div className="tariff-modal-actions">
             <button type="button" className="btn" onClick={onClose}>

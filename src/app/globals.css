@@ -359,3 +359,13 @@ input.reading.legacy{color:#9a6d0b;background:#fffaf0;border-style:dashed}
 .tariff-section{font-size:14px;margin:22px 0 4px;color:#1d2a3c}
 .common-meters td.num,.common-meters th.num{text-align:right}
 .common-meters input.reading{margin-left:auto;text-align:right}
+
+/* Supplier invoices */
+.supplier-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.supplier-modes{padding:12px 20px;border-bottom:1px solid #edf0f5}
+.supplier-table .supplier-split{font-size:11px;color:#8a96a8;white-space:nowrap;font-weight:500}
+.supplier-table td.clickable-cell{cursor:pointer}
+.supplier-table td.clickable-cell:hover{background:#f3f6fc}
+.supplier-table tfoot td{border-top:2px solid #dbe1ea;background:#fafbfd}
+.notice.warn{color:#9a6700}
+.btn.disabled{opacity:.6;pointer-events:none}

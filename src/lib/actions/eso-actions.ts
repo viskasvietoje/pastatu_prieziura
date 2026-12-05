@@ -11,7 +11,7 @@ import { requireUser } from "@/lib/current-user";
 import { logAction } from "@/lib/audit";
 import { MONTHS_LT, readingState } from "@/lib/readings";
 import { meterKey, parseEsoText } from "@/lib/eso-parser";
-import { electricityPriceMicro } from "@/lib/tariffs/electricity";
+import { recomputeElectricityPrice } from "@/lib/tariffs/electricity-price";
 
 const run = promisify(execFile);
 
@@ -52,13 +52,29 @@ export type EsoUnmatched = {
 export type EsoBill = {
   year: number;
   month: number;
-  esoMilli: number;
-  powerFeeMilli: number;
+  number: string | null;
+  issueDate: string | null;
+  netMilli: number;
+  vatMilli: number;
+  totalMilli: number;
+  /** Galios dedamoji, without VAT. */
+  powerFeeNetMilli: number;
   powerKw: number | null;
   apartmentsKwh: number;
   commonKwh: number;
-  /** What is stored for the month now. */
-  stored: { esoMilli: number | null; powerFeeMilli: number | null; supplierMilli: number | null; kwh: number | null } | null;
+  /** The month's ESO invoice in Tiekėjai, if any. */
+  stored: {
+    number: string | null;
+    netMilli: number;
+    vatMilli: number;
+    totalMilli: number;
+    powerFeeNetMilli: number | null;
+    kwh: number | null;
+    /** Entered from the sheet or an earlier statement – the statement may replace it. */
+    provisional: boolean;
+  } | null;
+  /** Where the statement and the stored invoice disagree. */
+  differences: string[];
 };
 
 export type EsoPreview = {
@@ -227,24 +243,48 @@ export async function parseEsoAction(buildingId: string, formData: FormData): Pr
     const { year, month } = periods[0];
     const apartmentsKwh = Math.round(matched.filter((m) => m.unit).reduce((sum, m) => sum + m.e.difference, 0));
     const allKwh = t.kwh ?? Math.round(statement.entries.reduce((sum, e) => sum + e.difference, 0));
-    const stored = await prisma.electricityMonth.findUnique({ where: { buildingId_year_month: { buildingId, year, month } } });
+    const inv = await prisma.supplierInvoice.findUnique({
+      where: { buildingId_supplier_year_month: { buildingId, supplier: "ESO", year, month } },
+    });
+    const netMilli = t.netMilli ?? Math.round(t.totalMilli / 1.21 / 10) * 10;
     bill = {
       year,
       month,
-      esoMilli: t.totalMilli,
-      powerFeeMilli: Math.round((t.powerFeeNetMilli * 1.21) / 10) * 10,
+      number: statement.series?.replace(/\s+Nr\.\s+/, " ") ?? null,
+      issueDate: /Sąskaita išrašyta\s+(\d{4}-\d{2}-\d{2})/.exec(text)?.[1] ?? null,
+      netMilli,
+      vatMilli: t.totalMilli - netMilli,
+      totalMilli: t.totalMilli,
+      powerFeeNetMilli: t.powerFeeNetMilli,
       powerKw: t.powerKw,
       apartmentsKwh,
       commonKwh: allKwh - apartmentsKwh,
-      stored: stored
+      stored: inv
         ? {
-            esoMilli: stored.esoMilli,
-            powerFeeMilli: stored.powerFeeMilli,
-            supplierMilli: stored.supplierMilli,
-            kwh: stored.apartmentsKwh === null && stored.commonKwh === null ? null : (stored.apartmentsKwh ?? 0) + (stored.commonKwh ?? 0),
+            number: inv.number,
+            netMilli: inv.netMilli,
+            vatMilli: inv.vatMilli,
+            totalMilli: inv.totalMilli,
+            powerFeeNetMilli: inv.powerFeeNetMilli,
+            kwh: inv.kwh,
+            provisional: provisional(inv.note),
           }
         : null,
+      differences: [],
     };
+    if (inv) {
+      const eur = (m: number | null) => (m === null ? "—" : `${(m / 1000).toFixed(2).replace(".", ",")} €`);
+      const pairs: Array<[string, number | null, number | null, boolean]> = [
+        ["suma be PVM", inv.netMilli, bill.netMilli, true],
+        ["PVM", inv.vatMilli, bill.vatMilli, true],
+        ["suma su PVM", inv.totalMilli, bill.totalMilli, true],
+        ["galios dedamoji be PVM", inv.powerFeeNetMilli, bill.powerFeeNetMilli, true],
+        ["kWh", inv.kwh, allKwh, false],
+      ];
+      for (const [label, a, b, money] of pairs) {
+        if (a !== null && b !== null && a !== b) bill.differences.push(`${label}: ${money ? eur(a) : a} (sąskaita) ≠ ${money ? eur(b) : b} (išklotinė)`);
+      }
+    }
   }
   return { fileName: file.name, series: statement.series, rows, unmatched, bill };
 }
@@ -368,49 +408,68 @@ export async function applyEsoAction(
   return { applied };
 }
 
+/** An ESO invoice that came from the „Elektra“ sheet or a statement, not from the invoice PDF. */
+const provisional = (note: string | null) => Boolean(note && /lapo|išklotinės/.test(note));
+
 /**
- * Stores the statement's bill as the month's ESO amount, power fee and kWh
- * (Tarifai), keeping the supplier's amount, and works the electricity price
- * out again when everything is there.
+ * Stores the statement's kWh split (apartments / common areas) and, while there
+ * is no ESO invoice from its PDF yet, the statement's amounts as that invoice.
+ * An invoice uploaded in Tiekėjai is never replaced: the statement only checks it.
  */
 export async function saveEsoBillAction(
   buildingId: string,
-  series: string | null,
-  bill: Pick<EsoBill, "year" | "month" | "esoMilli" | "powerFeeMilli" | "apartmentsKwh" | "commonKwh">
-): Promise<{ error?: string; priceMicro?: number | null }> {
+  bill: Pick<
+    EsoBill,
+    "year" | "month" | "number" | "issueDate" | "netMilli" | "vatMilli" | "totalMilli" | "powerFeeNetMilli" | "apartmentsKwh" | "commonKwh"
+  >
+): Promise<{ error?: string; message?: string }> {
   const ctx = await requireAdminBuilding(buildingId);
   if ("error" in ctx) return { error: ctx.error };
   const { user, building } = ctx;
   const { year, month } = bill;
-  const nums = [bill.esoMilli, bill.powerFeeMilli, bill.apartmentsKwh, bill.commonKwh];
+  const nums = [bill.netMilli, bill.vatMilli, bill.totalMilli, bill.powerFeeNetMilli, bill.apartmentsKwh, bill.commonKwh];
   if (nums.some((v) => !Number.isFinite(v) || v < 0) || month < 1 || month > 12) return { error: "Neteisingi sąskaitos duomenys." };
 
-  const where = { buildingId_year_month: { buildingId, year, month } };
-  const data = {
-    esoMilli: Math.round(bill.esoMilli),
-    powerFeeMilli: Math.round(bill.powerFeeMilli),
-    apartmentsKwh: Math.round(bill.apartmentsKwh),
-    commonKwh: Math.round(bill.commonKwh),
-  };
-  const saved = await prisma.electricityMonth.upsert({
-    where,
-    create: { buildingId, year, month, ...data, note: `ESO ${series ?? ""}`.trim() },
-    update: data,
+  const ym = `${year}-${String(month).padStart(2, "0")}`;
+  const split = { apartmentsKwh: Math.round(bill.apartmentsKwh), commonKwh: Math.round(bill.commonKwh) };
+  await prisma.electricityMonth.upsert({
+    where: { buildingId_year_month: { buildingId, year, month } },
+    create: { buildingId, year, month, ...split, note: "Iš ESO išklotinės" },
+    update: split,
   });
-  const priceMicro = electricityPriceMicro(saved);
-  if (priceMicro !== null && saved.supplierMilli !== null) {
-    await prisma.tariffMonth.upsert({
-      where,
-      create: { buildingId, year, month, electricityMicro: priceMicro },
-      update: { electricityMicro: priceMicro },
-    });
+
+  const where = { buildingId_supplier_year_month: { buildingId, supplier: "ESO" as const, year, month } };
+  const inv = await prisma.supplierInvoice.findUnique({ where });
+  let invoiceNote = "ESO sąskaita jau įkelta — išklotinė jos nekeičia.";
+  if (!inv || provisional(inv.note)) {
+    const data = {
+      number: bill.number,
+      issueDate: bill.issueDate ? new Date(`${bill.issueDate}T00:00:00Z`) : null,
+      netMilli: Math.round(bill.netMilli),
+      vatMilli: Math.round(bill.vatMilli),
+      totalMilli: Math.round(bill.totalMilli),
+      powerFeeNetMilli: Math.round(bill.powerFeeNetMilli),
+      kwh: split.apartmentsKwh + split.commonKwh,
+      note: "Iš ESO išklotinės",
+    };
+    await prisma.supplierInvoice.upsert({ where, create: { buildingId, supplier: "ESO", year, month, ...data }, update: data });
+    invoiceNote = "ESO sąskaitos sumos įrašytos iš išklotinės (įkėlus sąskaitos PDF, bus patikrinta).";
   }
+  const { priceMicro } = await recomputeElectricityPrice(buildingId, year, month);
   await logAction(
     { id: user.id, name: user.name, organizationId: user.organizationId },
-    "tariff.update",
-    `${building.name} ${year}-${String(month).padStart(2, "0")}: ESO sąskaita ${(data.esoMilli / 1000).toFixed(2)} €, galios dedamoji ${(data.powerFeeMilli / 1000).toFixed(2)} €, ${data.apartmentsKwh + data.commonKwh} kWh`,
+    "supplier.invoice",
+    `${building.name} ${ym}: ESO išklotinė — butai ${split.apartmentsKwh} kWh, bendros ${split.commonKwh} kWh; ` +
+      `suma be PVM ${(bill.netMilli / 1000).toFixed(2)} €, galios dedamoji ${(bill.powerFeeNetMilli / 1000).toFixed(2)} €`,
     { entityType: "building", entityId: buildingId }
   );
   revalidatePath(`/app/objects/${buildingId}/tariffs`);
-  return { priceMicro: saved.supplierMilli !== null ? priceMicro : null };
+  revalidatePath(`/app/objects/${buildingId}/suppliers`);
+  return {
+    message:
+      `Įrašyta: butai ${split.apartmentsKwh} kWh, bendros patalpos ${split.commonKwh} kWh. ${invoiceNote} ` +
+      (priceMicro !== null
+        ? `Elektros tarifas ${ym}: ${(priceMicro / 1e6).toFixed(3)} €/kWh be PVM.`
+        : "Elektros tarifui dar trūksta Enefit sąskaitos (Tiekėjai)."),
+  };
 }

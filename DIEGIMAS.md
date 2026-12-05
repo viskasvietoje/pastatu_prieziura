@@ -461,10 +461,9 @@ Puslapis „Tarifai“ rodo kiekvieno mėnesio kainas be PVM nuo 2025-01:
 - šaltas vanduo (€/m³) ir skaitiklio mokestis – Vilniaus vandenys (sąrašas
   `src/lib/tariffs/vilniaus-vandenys.ts`: šaltas vanduo 1,87 €, nuo 2026-02 – 2,05 €;
   skaitiklio mokestis 2025 m. 1,87 €, nuo 2026-01 – 0,89 €);
-- elektra (€/kWh) – skaičiuojama iš mėnesio sąskaitų kaip „Elektra“ lape:
-  (sumokėta ESO − galios dedamoji + sumokėta tiekėjui) ÷ visi kWh (butai +
-  laiptinės, parkingas, statyba) ÷ 1,21, suapvalinta iki 3 skaitmenų. Sąskaitų
-  sumos ir kWh įvedamos mėnesio redagavimo lange.
+- elektra (€/kWh) – skaičiuojama iš mėnesio ESO ir Enefit sąskaitų (lapas
+  „Tiekėjai“), sumos be PVM: (ESO − galios dedamoji + Enefit) ÷ visi ESO
+  sąskaitos kWh (butai + laiptinės, parkingas, statyba), suapvalinta iki 3 skaitmenų.
 
 Šildymo ir karšto vandens kainos atnaujinamos automatiškai: kiekvieno mėnesio
 2 d. nuo 12:00 (Vilniaus laiku) programa nuskaito praėjusio mėnesio galutines
@@ -477,8 +476,9 @@ docker compose exec app npm run import:tariffs -- --building "Monopolio Namai" -
 docker compose exec app npm run import:tariffs -- --building "Monopolio Namai" --from 2025-01 --apply
 ```
 
-Elektros kainos neliečia. Elektros sąskaitos ir kWh iš „Elektra“ lapo (sistemos
-apskaičiuota kaina palyginama su lapo):
+Elektros kainos neliečia. Elektros sąskaitos ir kWh iš „Elektra“ lapo (sumos su PVM
+paverčiamos į be PVM ir PVM; sąskaitos, įkeltos iš PDF, neperrašomos; kaina imama
+lapo):
 
 ```bash
 docker compose exec app npm run import:electricity -- --building "Monopolio Namai" \
@@ -509,3 +509,24 @@ docker compose exec app npm run import:common-meters -- --building "Monopolio Na
 
 Tada ta pati komanda su `--apply`. Bendrą plotą galima keisti ir objekto
 redagavimo lange.
+
+## Tiekėjų sąskaitos
+
+Lapas „Tiekėjai“ saugo objekto tiekėjų sąskaitas – ESO, Enefit, Miesto gijos,
+Vilniaus vandenys – po vieną kiekvieno tiekėjo per mėnesį (už kurį laikotarpį
+išrašyta): suma be PVM, PVM, suma su PVM, PDF (Backblaze B2). Sumos rodomos
+pagal mėnesius, ketvirčius ir metus.
+
+- **Įkelti PDF** – ESO sąskaita („PVM sąskaita faktūra už persiuntimo
+  paslaugas“) ir Enefit sąskaita nuskaitomos automatiškai (sumos, galios
+  dedamoji be PVM, kWh). Tos pačios mėnesio sąskaitos įkėlimas ją pakeičia.
+- **ESO išklotinė** – kontrolė: palyginama su ESO sąskaita (sumos, dedamoji,
+  kWh), ir parodoma, ar sutampa. Jei sąskaitos dar nėra, laikinai įrašomos
+  išklotinės sumos. Administratoriaus panelėje → ESO išklotinė dar įrašo kWh
+  padalijimą (butai / bendros patalpos).
+- **Nauja sąskaita** – ranka (Miesto gijos, Vilniaus vandenys ar bet kuri kita);
+  užtenka dviejų iš trijų sumų.
+
+Kai mėnesiui yra ir ESO, ir Enefit sąskaita, elektros tarifas „Tarifuose“
+perskaičiuojamas automatiškai. Istorija iš „Elektra“ lapo perkelta į ESO ir
+Enefit sąskaitas (PVM apskaičiuotas, pažymėta „iš lapo“).

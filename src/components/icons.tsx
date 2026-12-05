@@ -38,6 +38,7 @@ export const FinanceIcon = base(
   '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>'
 );
 export const TariffIcon = base('<path d="M13 3 5 14h6l-1 7 8-11h-6l1-7Z"/>');
+export const SupplierIcon = base('<path d="M4 3h12l4 4v14H4zM15 3v5h5M8 12h8m-8 4h5"/>');
 export const UsersIcon = base(
   '<circle cx="9" cy="7" r="3"/><path d="M2 21v-3a7 7 0 0 1 14 0v3M17 4a3 3 0 0 1 0 6m1 4a5 5 0 0 1 4 5v2"/>'
 );

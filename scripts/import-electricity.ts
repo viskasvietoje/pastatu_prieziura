@@ -1,6 +1,7 @@
 /**
- * Brings the electricity bills and kWh from the „Elektra“ sheet into
- * ElectricityMonth and works out each month's price per kWh (TariffMonth).
+ * Brings the electricity bills and kWh from the „Elektra“ sheet: ESO and Enefit
+ * invoices (SupplierInvoice, VAT worked out at 21 %, an invoice uploaded from its
+ * PDF is kept), the kWh split (ElectricityMonth) and each month's price (TariffMonth).
  *
  *   npm run import:electricity -- --building "Monopolio Namai" \
  *     --sheet 1uN7slL9H-XJgFn1QFRw0izzkwrPFCNO4_PXxiF4Jxbo [--tab Elektra] [--from 2025-01] [--apply]
@@ -12,7 +13,23 @@
 import { readFileSync } from "node:fs";
 import { JWT } from "google-auth-library";
 import { PrismaClient } from "@prisma/client";
-import { electricityPriceMicro, type ElectricityInputs } from "../src/lib/tariffs/electricity";
+
+/** The sheet's own way: amounts with VAT, (ESO − dedamoji + Enefit) ÷ kWh ÷ 1,21. */
+type ElectricityInputs = {
+  esoMilli: number | null;
+  powerFeeMilli: number | null;
+  supplierMilli: number | null;
+  apartmentsKwh: number | null;
+  commonKwh: number | null;
+};
+function electricityPriceMicro(e: ElectricityInputs): number | null {
+  const kwh = (e.apartmentsKwh ?? 0) + (e.commonKwh ?? 0);
+  if ((!e.esoMilli && !e.supplierMilli) || kwh <= 0) return null;
+  const forKwh = (e.esoMilli ? e.esoMilli - (e.powerFeeMilli ?? 0) : 0) + (e.supplierMilli ?? 0);
+  const eur = forKwh / 1000 / kwh / 1.21;
+  return Math.round(Number((eur * 1000).toPrecision(12))) * 1000;
+}
+const netOf = (gross: number) => Math.round(gross / 1.21 / 10) * 10;
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -136,21 +153,56 @@ async function main() {
       console.log("Nieko neįrašyta (bandomasis paleidimas). Įrašyti: pridėkite --apply.");
       return;
     }
+    const NOTE = `Iš „${tab}“ lapo, PVM apskaičiuotas`;
+    let kept = 0;
     for (const m of months) {
       const where = { buildingId_year_month: { buildingId: building.id, year: m.year, month: m.month } };
+      const { apartmentsKwh, commonKwh, esoMilli, powerFeeMilli, supplierMilli } = m.inputs;
       await prisma.electricityMonth.upsert({
         where,
-        create: { buildingId: building.id, year: m.year, month: m.month, ...m.inputs, note: `Iš lapo „${tab}“` },
-        update: { ...m.inputs },
+        create: { buildingId: building.id, year: m.year, month: m.month, apartmentsKwh, commonKwh, note: `Iš lapo „${tab}“` },
+        update: { apartmentsKwh, commonKwh },
       });
-      if (m.price !== null) {
+      const invoices: Array<["ESO" | "ENEFIT", number | null]> = [
+        ["ESO", esoMilli],
+        ["ENEFIT", supplierMilli],
+      ];
+      let fromPdf = false;
+      for (const [supplier, gross] of invoices) {
+        if (gross === null) continue;
+        const key = { buildingId_supplier_year_month: { buildingId: building.id, supplier, year: m.year, month: m.month } };
+        const existing = await prisma.supplierInvoice.findUnique({ where: key });
+        if (existing && !existing.note?.includes("lapo")) {
+          kept++;
+          fromPdf = true;
+          continue; // uploaded from the invoice PDF or a statement
+        }
+        const net = netOf(gross);
+        const data = {
+          netMilli: net,
+          vatMilli: gross - net,
+          totalMilli: gross,
+          powerFeeNetMilli: supplier === "ESO" && powerFeeMilli !== null ? netOf(powerFeeMilli) : null,
+          kwh: supplier === "ESO" && (apartmentsKwh !== null || commonKwh !== null) ? (apartmentsKwh ?? 0) + (commonKwh ?? 0) : null,
+          note: NOTE,
+        };
+        await prisma.supplierInvoice.upsert({
+          where: key,
+          create: { buildingId: building.id, supplier, year: m.year, month: m.month, ...data },
+          update: data,
+        });
+      }
+      // The sheet's own price is what was billed; a month with invoices from PDF keeps its own.
+      const price = m.sheet ?? m.price;
+      if (price !== null && !fromPdf) {
         await prisma.tariffMonth.upsert({
           where,
-          create: { buildingId: building.id, year: m.year, month: m.month, electricityMicro: m.price },
-          update: { electricityMicro: m.price },
+          create: { buildingId: building.id, year: m.year, month: m.month, electricityMicro: price },
+          update: { electricityMicro: price },
         });
       }
     }
+    if (kept) console.log(`Paliktos ${kept} sąskaitos, įkeltos iš PDF (tų mėnesių kaina neperrašyta).`);
     await prisma.auditLog.create({
       data: {
         organizationId: building.organizationId,

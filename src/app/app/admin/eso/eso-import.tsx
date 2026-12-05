@@ -211,7 +211,7 @@ function StatementCard({
         </div>
       </div>
 
-      {statement.bill && <BillPanel buildingId={buildingId} series={statement.series ?? null} bill={statement.bill} />}
+      {statement.bill && <BillPanel buildingId={buildingId} bill={statement.bill} />}
 
       <div className="scroll">
         <table className="eso-table">
@@ -326,51 +326,58 @@ function StatementCard({
   );
 }
 
-/** The month's ESO bill from the statement totals → Tarifai (electricity price). */
-function BillPanel({ buildingId, series, bill }: { buildingId: string; series: string | null; bill: EsoBill }) {
+/** The statement's totals: checked against the month's ESO invoice; stores the kWh split. */
+function BillPanel({ buildingId, bill }: { buildingId: string; bill: EsoBill }) {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const s = bill.stored;
-  const same = s !== null && s.esoMilli === bill.esoMilli && s.powerFeeMilli === bill.powerFeeMilli;
 
   async function save() {
     setSaving(true);
     setMessage(null);
-    const { year, month, esoMilli, powerFeeMilli, apartmentsKwh, commonKwh } = bill;
-    const result = await saveEsoBillAction(buildingId, series, { year, month, esoMilli, powerFeeMilli, apartmentsKwh, commonKwh });
-    setSaving(false);
-    if (result.error) return setMessage({ ok: false, text: result.error });
-    setMessage({
-      ok: true,
-      text:
-        result.priceMicro != null
-          ? `Įrašyta. Elektros tarifas: ${(result.priceMicro / 1e6).toFixed(3)} €/kWh.`
-          : "Įrašyta. Tarifui dar trūksta tiekėjo (Enefit) sumos — įveskite ją Tarifų lape.",
+    const { year, month, number, issueDate, netMilli, vatMilli, totalMilli, powerFeeNetMilli, apartmentsKwh, commonKwh } = bill;
+    const result = await saveEsoBillAction(buildingId, {
+      year,
+      month,
+      number,
+      issueDate,
+      netMilli,
+      vatMilli,
+      totalMilli,
+      powerFeeNetMilli,
+      apartmentsKwh,
+      commonKwh,
     });
+    setSaving(false);
+    setMessage(result.error ? { ok: false, text: result.error } : { ok: true, text: result.message ?? "Įrašyta." });
   }
 
   return (
     <div className="eso-bill">
       <div>
         <strong>
-          Sąskaita už {period(bill)}: {eur(bill.esoMilli)}
+          Išklotinė už {period(bill)}: {eur(bill.netMilli)} be PVM, {eur(bill.totalMilli)} su PVM
         </strong>
         <span className="muted">
           {" "}
-          · galios dedamoji {eur(bill.powerFeeMilli)}
+          · galios dedamoji be PVM {eur(bill.powerFeeNetMilli)}
           {bill.powerKw !== null ? ` (${fmt(bill.powerKw)} kW·mėn.)` : ""} · {fmt(bill.apartmentsKwh + bill.commonKwh)} kWh
           (butai {fmt(bill.apartmentsKwh)}, bendros {fmt(bill.commonKwh)})
         </span>
-        {s && (
-          <div className="muted small-note">
-            Tarifuose dabar: ESO {eur(s.esoMilli)}, dedamoji {eur(s.powerFeeMilli)}, Enefit {eur(s.supplierMilli)}
-            {s.kwh !== null ? `, ${fmt(s.kwh)} kWh` : ""}
-          </div>
+        {!s && <div className="muted small-note">ESO sąskaitos už šį mėnesį dar nėra (Tiekėjai) — įrašius bus paimtos išklotinės sumos.</div>}
+        {s && s.provisional && (
+          <div className="muted small-note">Dabar įrašyta iš lapo / išklotinės: {eur(s.totalMilli)} su PVM — bus pakeista išklotinės sumomis.</div>
+        )}
+        {s && !s.provisional && bill.differences.length === 0 && (
+          <div className="eso-message ok">Sutampa su ESO sąskaita {s.number ?? ""}.</div>
+        )}
+        {bill.differences.length > 0 && !s?.provisional && (
+          <div className="eso-warn">Nesutampa su ESO sąskaita {s?.number ?? ""}: {bill.differences.join("; ")}</div>
         )}
       </div>
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         <button type="button" className="btn" disabled={saving} onClick={save}>
-          {saving ? "Saugoma…" : same ? "Įrašyti iš naujo" : "Įrašyti į tarifus"}
+          {saving ? "Saugoma…" : "Įrašyti kWh padalijimą"}
         </button>
         {message && <span className={`eso-message ${message.ok ? "ok" : "error"}`}>{message.text}</span>}
       </div>

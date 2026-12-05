@@ -4,6 +4,7 @@ import { requireBuilding } from "@/lib/building-guard";
 import { prisma } from "@/lib/prisma";
 import { BuildingHeader } from "@/components/building-header";
 import { lastFinalMonth } from "@/lib/tariffs/sync";
+import type { ElectricityInputs } from "@/lib/tariffs/electricity";
 import { TariffsView, type TariffRow } from "./tariffs-view";
 
 /** Tariffs are kept from this month on (the Buh sheet history starts here). */
@@ -16,9 +17,21 @@ export default async function TariffsPage({ params }: { params: Promise<{ buildi
   const building = await requireBuilding(user, buildingId);
 
   const stored = await prisma.tariffMonth.findMany({ where: { buildingId } });
-  const bills = new Map(
-    (await prisma.electricityMonth.findMany({ where: { buildingId } })).map((e) => [e.year * 12 + e.month - 1, e])
-  );
+  // The electricity price's inputs, from the month's ESO and Enefit invoices.
+  const bills = new Map<number, ElectricityInputs>();
+  const bill = (k: number) => {
+    if (!bills.has(k)) bills.set(k, { esoNetMilli: null, powerFeeNetMilli: null, supplierNetMilli: null, kwh: null });
+    return bills.get(k)!;
+  };
+  for (const i of await prisma.supplierInvoice.findMany({ where: { buildingId, supplier: { in: ["ESO", "ENEFIT"] } } })) {
+    const b = bill(i.year * 12 + i.month - 1);
+    if (i.supplier === "ESO") Object.assign(b, { esoNetMilli: i.netMilli, powerFeeNetMilli: i.powerFeeNetMilli, kwh: i.kwh ?? b.kwh });
+    else b.supplierNetMilli = i.netMilli;
+  }
+  for (const e of await prisma.electricityMonth.findMany({ where: { buildingId } })) {
+    const b = bills.get(e.year * 12 + e.month - 1);
+    if (b && b.kwh === null && (e.apartmentsKwh !== null || e.commonKwh !== null)) b.kwh = (e.apartmentsKwh ?? 0) + (e.commonKwh ?? 0);
+  }
   const byKey = new Map(stored.map((t) => [t.year * 12 + t.month - 1, t]));
   const last = lastFinalMonth();
   const current = last.year * 12 + last.month; // the month after the last final one
@@ -36,15 +49,7 @@ export default async function TariffsPage({ params }: { params: Promise<{ buildi
       meterFeeMicro: t?.meterFeeMicro ?? null,
       electricityMicro: t?.electricityMicro ?? null,
       note: t?.note ?? null,
-      electricity: bills.has(k)
-        ? (({ esoMilli, powerFeeMilli, supplierMilli, apartmentsKwh, commonKwh }) => ({
-            esoMilli,
-            powerFeeMilli,
-            supplierMilli,
-            apartmentsKwh,
-            commonKwh,
-          }))(bills.get(k)!)
-        : null,
+      electricity: bills.get(k) ?? null,
       preliminary: k === current,
     });
   }
