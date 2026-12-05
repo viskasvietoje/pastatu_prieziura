@@ -91,11 +91,14 @@ async function main() {
     });
     const invoices = await prisma.invoice.findMany({
       where: { buildingId: b.id, year, month },
-      select: { status: true, source: true, lines: { select: { service: true, name: true, sumMilli: true } } },
+      select: { status: true, source: true, unit: { select: { number: true, issueInvoice: true } }, lines: { select: { service: true, name: true, sumMilli: true } } },
     });
     const isHeating = (l: { service: string | null; name: string }) =>
       l.service === "HEATING" || (/šild|sild/i.test(l.name) && !/bendr/i.test(l.name));
-    const counted = invoices.filter((i) => i.status !== "DRAFT");
+    const counted = invoices.filter((i) => i.status !== "DRAFT" && i.unit.issueInvoice);
+    const unmarked = invoices.filter((i) => !i.unit.issueInvoice);
+    if (unmarked.length) console.log(`  (neskaičiuojamos – butas be „Rašoma sąskaita“: ${unmarked.map((i) => i.unit.number).join(", ")})`);
+    const marked = await prisma.unit.count({ where: { buildingId: b.id, issueInvoice: true } });
     const byName = new Map<string, { n: number; milli: number }>();
     for (const i of counted) for (const l of i.lines.filter(isHeating)) {
       const s = byName.get(l.name) ?? { n: 0, milli: 0 };
@@ -109,14 +112,14 @@ async function main() {
     console.log("BENDRAS ŠILDYMAS");
     console.log(`  Miesto gijos (Tiekėjai): ${mg ? `be PVM ${eur(mg.netMilli)} €, su PVM ${eur(mg.totalMilli)} €, nr. ${mg.number ?? "—"}${mg.note ? ` (${mg.note})` : ""}` : "sąskaitos nėra"}`);
     console.log(`  KMN lapo VST (senoji sistema): ${typeof vst === "number" ? `${vst.toFixed(2).replace(".", ",")} € su PVM → ${(vst / 1.21).toFixed(2).replace(".", ",")} € be PVM` : vst}`);
-    console.log(`  butų sąskaitos: ${invoices.length} (${[...statuses].map(([k, v]) => `${k} ${v}`).join(", ") || "—"}); skaičiuojamos ${counted.length}`);
+    console.log(`  butų sąskaitos: ${invoices.length} (${[...statuses].map(([k, v]) => `${k} ${v}`).join(", ") || "—"}); skaičiuojamos ${counted.length}; butų su „Rašoma sąskaita“: ${marked}`);
     for (const [name, s] of byName) console.log(`    „${name}“: ${s.n} eil., ${eur(s.milli)} €`);
     console.log(`  butų šildymas iš viso: ${eur(apartments)} €`);
     const bySource = new Map<string, number>();
     for (const i of counted) bySource.set(i.source, (bySource.get(i.source) ?? 0) + i.lines.filter(isHeating).reduce((s, l) => s + l.sumMilli, 0));
     console.log(`  pagal šaltinį: ${[...bySource].map(([k, v]) => `${k} ${eur(v)} €`).join(", ")}`);
     const noHeat = counted.filter((i) => !i.lines.some(isHeating));
-    for (const i of noHeat) console.log(`  be šildymo eilutės (${i.status}/${i.source}): ${i.lines.map((l) => l.name).join("; ") || "eilučių nėra"}`);
+    for (const i of noHeat) console.log(`  be šildymo eilutės, butas ${i.unit.number} (${i.status}/${i.source}): ${i.lines.map((l) => l.name).join("; ") || "eilučių nėra"}`);
     console.log(`  programa: (${eur(mg?.netMilli)} − ${eur(apartments)}) ÷ ${area ?? "—"} = ${dec(appHeat)} €/m²; įrašyta tarifuose: ${dec(t?.commonHeatingMicro == null ? null : t.commonHeatingMicro / 1e6)}`);
     if (typeof vst === "number" && area) {
       console.log(`  senuoju būdu (KMN VST ÷ 1,21 − butų šildymas): ${dec((vst / 1.21 - apartments / 1000) / area)} €/m²`);

@@ -19,6 +19,8 @@ export type UnitRow = {
   ownerVatCode: string | null;
   meterNumber: string | null;
   trackElectricity: boolean;
+  /** „Rašoma sąskaita“: the unit gets a monthly invoice. */
+  issueInvoice: boolean;
   registryNumber: string | null;
   uniqueNumber: string | null;
   invoiceEmail: string | null;
@@ -152,6 +154,7 @@ export function UnitsTable({
                   <span className={`pill ${STATUS_PILL[u.occupancyStatus]}`}>
                     {STATUS_LABEL[u.occupancyStatus]}
                   </span>
+                  {u.issueInvoice && <div className="muted">rašoma sąskaita</div>}
                 </td>
                 <td>{u.ownerName ?? <span className="muted">—</span>}</td>
                 {canManageUnits && (

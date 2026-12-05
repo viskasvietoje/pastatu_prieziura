@@ -44,6 +44,7 @@ function parseUnitFields(formData: FormData) {
     uniqueNumber: stringOrNull(formData, "uniqueNumber"),
     meterNumber: stringOrNull(formData, "meterNumber"),
     trackElectricity: formData.get("trackElectricity") === "on",
+    issueInvoice: formData.get("issueInvoice") === "on",
   } as const;
 }
 
@@ -70,6 +71,7 @@ function unitDiff(before: Partial<Record<keyof UnitFields, unknown>>, after: Uni
     { label: "Unikalus nr.", from: before.uniqueNumber, to: after.uniqueNumber },
     { label: "Skaitliuko nr.", from: before.meterNumber, to: after.meterNumber },
     { label: "Elektra sekama", from: yesNo(before.trackElectricity), to: yesNo(after.trackElectricity) },
+    { label: "Rašoma sąskaita", from: yesNo(before.issueInvoice), to: yesNo(after.issueInvoice) },
   ]);
 }
 

@@ -57,6 +57,10 @@ export function UnitFields({ defaults }: { defaults?: Partial<UnitRow> }) {
           />
           Elektra sekama (rodmenys privalomi)
         </label>
+        <label className="checkrow" htmlFor={`${id}-issueInvoice`}>
+          <input id={`${id}-issueInvoice`} name="issueInvoice" type="checkbox" defaultChecked={defaults?.issueInvoice ?? false} />
+          Rašoma sąskaita
+        </label>
       </div>
 
       <div className="auth-field">

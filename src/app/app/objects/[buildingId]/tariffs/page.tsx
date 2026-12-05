@@ -81,7 +81,8 @@ export default async function TariffsPage({ params }: { params: Promise<{ buildi
   const isHeating = (l: { service: string | null; name: string }) =>
     l.service === "HEATING" || (/šild|sild/i.test(l.name) && !/bendr/i.test(l.name));
   for (const inv of await prisma.invoice.findMany({
-    where: { buildingId, status: { not: "DRAFT" } },
+    // Only the units marked „Rašoma sąskaita“: the apartments actually billed.
+    where: { buildingId, status: { not: "DRAFT" }, unit: { issueInvoice: true } },
     select: { year: true, month: true, lines: { select: { service: true, name: true, sumMilli: true } } },
   })) {
     const k = inv.year * 12 + inv.month - 1;
