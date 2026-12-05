@@ -3,7 +3,6 @@
 import { useActionState, useEffect, useMemo, useState } from "react";
 import type { Supplier } from "@prisma/client";
 import { CloseIcon } from "@/components/icons";
-import { MONTHS_LT } from "@/lib/readings";
 import { QUANTITY_UNIT, SUPPLIERS } from "@/lib/suppliers";
 import {
   deleteSupplierInvoiceAction,
@@ -11,6 +10,8 @@ import {
   uploadSupplierPdfAction,
   type SupplierActionResult,
 } from "@/lib/actions/supplier-invoice-actions";
+import { PeriodPicker, keyOf, longMonth, monthOf, presets, yearOf, type MonthKey, type Range } from "./period-picker";
+import { SupplierChart, SUPPLIER_COLOR } from "./supplier-chart";
 
 export type SupplierInvoiceRow = {
   id: string;
@@ -29,57 +30,23 @@ export type SupplierInvoiceRow = {
   hasPdf: boolean;
 };
 
-type Mode = "month" | "quarter" | "year";
-type Sum = { net: number; vat: number; total: number; count: number };
-type Period = { key: string; label: string; year: number; month: number | null; cells: Map<Supplier, Sum>; all: Sum };
-
 const eurFmt = new Intl.NumberFormat("lt-LT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const eur = (milli: number) => eurFmt.format(milli / 1000);
 const ym = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
-const QUARTERS = ["I", "II", "III", "IV"];
-const empty = (): Sum => ({ net: 0, vat: 0, total: 0, count: 0 });
-const add = (s: Sum, i: { netMilli: number; vatMilli: number; totalMilli: number }) => {
-  s.net += i.netMilli;
-  s.vat += i.vatMilli;
-  s.total += i.totalMilli;
-  s.count += 1;
-};
+const PERIOD_STORE = "suppliers.period";
 
-function periods(invoices: SupplierInvoiceRow[], mode: Mode, last: { year: number; month: number }): Period[] {
-  const k = (y: number, m: number) => y * 12 + m - 1;
-  const top = Math.max(k(last.year, last.month), ...invoices.map((i) => k(i.year, i.month)));
-  const bottom = invoices.length ? Math.min(...invoices.map((i) => k(i.year, i.month))) : top - 11;
-  const map = new Map<string, Period>();
-  for (let x = top; x >= bottom; x--) {
-    const year = Math.floor(x / 12);
-    const month = (x % 12) + 1;
-    const q = Math.floor((month - 1) / 3);
-    const key = mode === "month" ? ym(year, month) : mode === "quarter" ? `${year}-Q${q + 1}` : String(year);
-    if (map.has(key)) continue;
-    const label = mode === "month" ? `${MONTHS_LT[month - 1]} ${year}` : mode === "quarter" ? `${year} m. ${QUARTERS[q]} ketv.` : `${year} m.`;
-    map.set(key, { key, label, year, month: mode === "month" ? month : null, cells: new Map(), all: empty() });
-  }
-  for (const i of invoices) {
-    const q = Math.floor((i.month - 1) / 3);
-    const key = mode === "month" ? ym(i.year, i.month) : mode === "quarter" ? `${i.year}-Q${q + 1}` : String(i.year);
-    const p = map.get(key);
-    if (!p) continue;
-    if (!p.cells.has(i.supplier)) p.cells.set(i.supplier, empty());
-    add(p.cells.get(i.supplier)!, i);
-    add(p.all, i);
-  }
-  return [...map.values()];
-}
-
-function Amounts({ s }: { s: Sum }) {
-  return (
-    <>
-      <strong>{eur(s.total)}</strong>
-      <div className="supplier-split">
-        be PVM {eur(s.net)} · PVM {eur(s.vat)}
-      </div>
-    </>
-  );
+/** Everything about an invoice, for the cell's tooltip. */
+function details(i: SupplierInvoiceRow) {
+  return [
+    i.number && `Nr. ${i.number}`,
+    `be PVM ${eur(i.netMilli)} €, PVM ${eur(i.vatMilli)} €, su PVM ${eur(i.totalMilli)} €`,
+    i.powerFeeNetMilli !== null && `galios dedamoji ${eur(i.powerFeeNetMilli)} € be PVM`,
+    i.supplier === "ESO" && i.kwh !== null && `${i.kwh.toLocaleString("lt-LT")} kWh`,
+    i.quantity !== null && `${i.quantity.toLocaleString("lt-LT", { maximumFractionDigits: 3 })} ${QUANTITY_UNIT[i.supplier]}`,
+    i.note,
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 export function SuppliersView({
@@ -95,22 +62,47 @@ export function SuppliersView({
   lastMonth: { year: number; month: number };
   canEdit: boolean;
 }) {
-  const [mode, setMode] = useState<Mode>("month");
+  const current = keyOf(lastMonth.year, lastMonth.month) + 1;
+  const first = invoices.length ? Math.min(...invoices.map((i) => keyOf(i.year, i.month))) : current - 12;
+  const options = useMemo(() => presets(current, first), [current, first]);
+  const [presetId, setPresetId] = useState<string | null>("last-12");
+  const [range, setRange] = useState<Range>(options.find((o) => o.id === "last-12")!.range);
+  const [withVat, setWithVat] = useState(false);
   const [editing, setEditing] = useState<{ invoice: SupplierInvoiceRow | null; supplier: Supplier; period: string } | null>(null);
   const [uploading, setUploading] = useState<string | null>(null);
   const [messages, setMessages] = useState<SupplierActionResult[]>([]);
 
-  const rows = useMemo(() => periods(invoices, mode, lastMonth), [invoices, mode, lastMonth]);
-  const byMonth = useMemo(() => new Map(invoices.map((i) => [`${i.supplier}|${ym(i.year, i.month)}`, i])), [invoices]);
-  const price = useMemo(() => new Map(electricity.map((e) => [ym(e.year, e.month), e.priceMicro])), [electricity]);
-  const grand = useMemo(() => {
-    const s = { all: empty(), cells: new Map(SUPPLIERS.map((x) => [x.id, empty()])) };
-    for (const i of invoices) {
-      add(s.all, i);
-      add(s.cells.get(i.supplier)!, i);
-    }
-    return s;
-  }, [invoices]);
+  // The chosen period and VAT switch survive a reload (this browser only).
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(PERIOD_STORE) ?? "null") as { presetId: string | null; range: Range; withVat: boolean } | null;
+      if (!saved) return;
+      const preset = saved.presetId ? options.find((o) => o.id === saved.presetId) : null;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- restoring the viewer's choice after hydration
+      setPresetId(preset ? preset.id : null);
+      setRange(preset ? preset.range : saved.range);
+      setWithVat(Boolean(saved.withVat));
+    } catch {}
+  }, [options]);
+  function remember(next: { presetId: string | null; range: Range; withVat: boolean }) {
+    try {
+      localStorage.setItem(PERIOD_STORE, JSON.stringify(next));
+    } catch {}
+  }
+
+  const byMonth = useMemo(() => new Map(invoices.map((i) => [`${i.supplier}|${keyOf(i.year, i.month)}`, i])), [invoices]);
+  const prices = useMemo(() => new Map(electricity.map((e) => [keyOf(e.year, e.month), e.priceMicro])), [electricity]);
+  const amount = (i: SupplierInvoiceRow) => (withVat ? i.totalMilli : i.netMilli);
+
+  // Months of the period, newest first; not past the current month unless invoices are there.
+  const lastShown = Math.min(range.to, Math.max(current, ...invoices.map((i) => keyOf(i.year, i.month))));
+  const months: MonthKey[] = [];
+  for (let k = lastShown; k >= range.from; k--) months.push(k);
+  const inRange = invoices.filter((i) => {
+    const k = keyOf(i.year, i.month);
+    return k >= range.from && k <= range.to;
+  });
+  const sumOf = (xs: SupplierInvoiceRow[]) => xs.reduce((a, i) => a + amount(i), 0);
 
   async function onFiles(files: FileList | null) {
     if (!files?.length) return;
@@ -130,159 +122,163 @@ export function SuppliersView({
   }
 
   return (
-    <div className="panel">
-      <div className="panel-title">
-        <div>
-          <h3>Tiekėjų sąskaitos</h3>
-          <span className="muted">
-            Sumos be PVM, PVM ir su PVM. Visų keturių tiekėjų PDF nuskaitomi automatiškai; ESO išklotinė patikrinama pagal ESO sąskaitą.
-            Įkėlus abi elektros sąskaitas, apskaičiuojamas mėnesio elektros tarifas.
-          </span>
-        </div>
-        {canEdit && (
-          <div className="supplier-actions">
-            <label className={`btn${uploading ? " disabled" : ""}`}>
-              {uploading ? `Skaitoma: ${uploading}…` : "Įkelti PDF"}
-              <input
-                type="file"
-                accept="application/pdf,.pdf"
-                multiple
-                hidden
-                disabled={uploading !== null}
-                onChange={(e) => {
-                  void onFiles(e.target.files);
-                  e.target.value = "";
-                }}
-              />
-            </label>
-            <button
-              type="button"
-              className="btn primary"
-              onClick={() => setEditing({ invoice: null, supplier: "MIESTO_GIJOS", period: ym(lastMonth.year, lastMonth.month) })}
-            >
-              Nauja sąskaita
-            </button>
+    <>
+      <div className="panel supplier-head">
+        <div className="panel-title">
+          <div>
+            <h3>Tiekėjų sąskaitos</h3>
+            <span className="muted">
+              Visų keturių tiekėjų PDF nuskaitomi automatiškai; ESO išklotinė patikrinama pagal ESO sąskaitą. Įkėlus abi elektros
+              sąskaitas, apskaičiuojamas mėnesio elektros tarifas.
+            </span>
           </div>
-        )}
-      </div>
-
-      {messages.length > 0 && (
-        <div className="tariff-messages">
-          {messages.flatMap((m, i) =>
-            [
-              m.error && <div key={`${i}e`} className="notice error">{m.error}</div>,
-              m.success && <div key={`${i}s`} className="notice success">{m.success}</div>,
-              m.warning && <div key={`${i}w`} className="notice warn">{m.warning}</div>,
-            ].filter(Boolean)
+          {canEdit && (
+            <div className="supplier-actions">
+              <label className={`btn${uploading ? " disabled" : ""}`}>
+                {uploading ? `Skaitoma: ${uploading}…` : "Įkelti PDF"}
+                <input
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  multiple
+                  hidden
+                  disabled={uploading !== null}
+                  onChange={(e) => {
+                    void onFiles(e.target.files);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => setEditing({ invoice: null, supplier: "MIESTO_GIJOS", period: ym(lastMonth.year, lastMonth.month) })}
+              >
+                Nauja sąskaita
+              </button>
+            </div>
           )}
         </div>
-      )}
-
-      <div className="supplier-modes toggle-group">
-        {(
-          [
-            ["month", "Mėnesiai"],
-            ["quarter", "Ketvirčiai"],
-            ["year", "Metai"],
-          ] as const
-        ).map(([m, l]) => (
-          <label key={m} className="toggle-bubble">
-            <input type="radio" name="supplier-mode" checked={mode === m} onChange={() => setMode(m)} />
-            {l}
+        {messages.length > 0 && (
+          <div className="tariff-messages">
+            {messages.flatMap((m, i) =>
+              [
+                m.error && <div key={`${i}e`} className="notice error">{m.error}</div>,
+                m.success && <div key={`${i}s`} className="notice success">{m.success}</div>,
+                m.warning && <div key={`${i}w`} className="notice warn">{m.warning}</div>,
+              ].filter(Boolean)
+            )}
+          </div>
+        )}
+        <div className="supplier-filters">
+          <PeriodPicker
+            value={range}
+            presetId={presetId}
+            options={options}
+            onChange={(r, id) => {
+              setRange(r);
+              setPresetId(id);
+              remember({ presetId: id, range: r, withVat });
+            }}
+          />
+          <label className="vat-toggle">
+            <input
+              type="checkbox"
+              checked={withVat}
+              onChange={(e) => {
+                setWithVat(e.target.checked);
+                remember({ presetId, range, withVat: e.target.checked });
+              }}
+            />
+            Su PVM
           </label>
-        ))}
+          <span className="muted">Sumos {withVat ? "su PVM" : "be PVM"}, €</span>
+        </div>
       </div>
 
-      <div className="scroll">
-        <table className="tariffs-table supplier-table">
-          <thead>
-            <tr>
-              <th>Laikotarpis</th>
-              {SUPPLIERS.map((s) => (
-                <th key={s.id} className="num">
-                  {s.name}
-                  <div className="th-unit">{s.what}</div>
-                </th>
-              ))}
-              <th className="num">
-                Iš viso
-                <div className="th-unit">su PVM</div>
-              </th>
-              {mode === "month" && (
+      <SupplierChart
+        invoices={invoices.map((i) => ({
+          supplier: i.supplier,
+          key: keyOf(i.year, i.month),
+          netMilli: i.netMilli,
+          totalMilli: i.totalMilli,
+          kwh: i.kwh,
+          quantity: i.quantity,
+        }))}
+        prices={prices}
+        range={range}
+        withVat={withVat}
+      />
+
+      <div className="panel">
+        <div className="scroll">
+          <table className="tariffs-table supplier-table">
+            <thead>
+              <tr>
+                <th>Mėnuo</th>
+                {SUPPLIERS.map((s) => (
+                  <th key={s.id} className="num">
+                    <span className="th-key" style={{ background: SUPPLIER_COLOR[s.id] }} />
+                    {s.name}
+                    <div className="th-unit">{s.what}</div>
+                  </th>
+                ))}
+                <th className="num">Iš viso</th>
                 <th className="num">
                   Elektra
                   <div className="th-unit">€/kWh be PVM</div>
                 </th>
-              )}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((p) => (
-              <tr key={p.key}>
-                <td>
-                  <strong>{p.label}</strong>
-                </td>
-                {SUPPLIERS.map((s) => {
-                  const sum = p.cells.get(s.id);
-                  const inv = p.month !== null ? byMonth.get(`${s.id}|${ym(p.year, p.month)}`) : undefined;
-                  const open =
-                    p.month !== null && (inv || canEdit)
-                      ? () => setEditing({ invoice: inv ?? null, supplier: s.id, period: ym(p.year, p.month!) })
-                      : undefined;
-                  return (
-                    <td
-                      key={s.id}
-                      className={`num${open ? " clickable-cell" : ""}`}
-                      onClick={open}
-                      title={inv ? [inv.number, inv.note].filter(Boolean).join(" · ") || undefined : undefined}
-                    >
-                      {sum ? <Amounts s={sum} /> : <span className="muted">{open && canEdit ? "+" : "—"}</span>}
-                      {inv?.powerFeeNetMilli != null && (
-                        <div className="supplier-split">
-                          dedamoji {eur(inv.powerFeeNetMilli)}
-                          {inv.kwh !== null ? ` · ${inv.kwh.toLocaleString("lt-LT")} kWh` : ""}
-                        </div>
-                      )}
-                      {inv?.quantity != null && (
-                        <div className="supplier-split">
-                          {inv.quantity.toLocaleString("lt-LT", { maximumFractionDigits: 3 })} {QUANTITY_UNIT[inv.supplier]}
-                        </div>
-                      )}
-                      {inv?.note?.includes("lapo") && <div className="supplier-split">iš lapo</div>}
+              </tr>
+            </thead>
+            <tbody>
+              {months.map((k) => {
+                const row = SUPPLIERS.map((s) => byMonth.get(`${s.id}|${k}`));
+                const total = row.reduce((a, i) => a + (i ? amount(i) : 0), 0);
+                return (
+                  <tr key={k}>
+                    <td>
+                      <strong>{longMonth(k)}</strong>
                     </td>
-                  );
-                })}
-                <td className="num">{p.all.count ? <Amounts s={p.all} /> : <span className="muted">—</span>}</td>
-                {mode === "month" && (
-                  <td className="num">
-                    {price.has(p.key) ? (
-                      (price.get(p.key)! / 1e6).toLocaleString("lt-LT", { minimumFractionDigits: 3 })
-                    ) : (
-                      <span className="muted">—</span>
-                    )}
+                    {SUPPLIERS.map((s, j) => {
+                      const inv = row[j];
+                      const open =
+                        inv || canEdit ? () => setEditing({ invoice: inv ?? null, supplier: s.id, period: ym(yearOf(k), monthOf(k)) }) : undefined;
+                      return (
+                        <td key={s.id} className={`num${open ? " clickable-cell" : ""}`} onClick={open} title={inv ? details(inv) : undefined}>
+                          {inv ? eur(amount(inv)) : <span className="muted">—</span>}
+                        </td>
+                      );
+                    })}
+                    <td className="num">{row.some(Boolean) ? <strong>{eur(total)}</strong> : <span className="muted">—</span>}</td>
+                    <td className="num">
+                      {prices.has(k) ? (prices.get(k)! / 1e6).toLocaleString("lt-LT", { minimumFractionDigits: 3 }) : <span className="muted">—</span>}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+            {inRange.length > 0 && (
+              <tfoot>
+                <tr>
+                  <td>
+                    <strong>Iš viso</strong>
                   </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-          {invoices.length > 0 && (
-            <tfoot>
-              <tr>
-                <td>
-                  <strong>Iš viso</strong>
-                </td>
-                {SUPPLIERS.map((s) => {
-                  const sum = grand.cells.get(s.id)!;
-                  return <td key={s.id} className="num">{sum.count ? <Amounts s={sum} /> : <span className="muted">—</span>}</td>;
-                })}
-                <td className="num">
-                  <Amounts s={grand.all} />
-                </td>
-                {mode === "month" && <td />}
-              </tr>
-            </tfoot>
-          )}
-        </table>
+                  {SUPPLIERS.map((s) => {
+                    const xs = inRange.filter((i) => i.supplier === s.id);
+                    return (
+                      <td key={s.id} className="num">
+                        {xs.length ? <strong>{eur(sumOf(xs))}</strong> : <span className="muted">—</span>}
+                      </td>
+                    );
+                  })}
+                  <td className="num">
+                    <strong>{eur(sumOf(inRange))}</strong>
+                  </td>
+                  <td />
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
       </div>
 
       {editing && (
@@ -300,7 +296,7 @@ export function SuppliersView({
           }}
         />
       )}
-    </div>
+    </>
   );
 }
 

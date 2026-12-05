@@ -362,10 +362,73 @@ input.reading.legacy{color:#9a6d0b;background:#fffaf0;border-style:dashed}
 
 /* Supplier invoices */
 .supplier-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.supplier-modes{padding:12px 20px;border-bottom:1px solid #edf0f5}
-.supplier-table .supplier-split{font-size:11px;color:#8a96a8;white-space:nowrap;font-weight:500}
 .supplier-table td.clickable-cell{cursor:pointer}
 .supplier-table td.clickable-cell:hover{background:#f3f6fc}
 .supplier-table tfoot td{border-top:2px solid #dbe1ea;background:#fafbfd}
 .notice.warn{color:#9a6700}
 .btn.disabled{opacity:.6;pointer-events:none}
+.supplier-filters{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:14px 20px;border-top:1px solid #edf0f5}
+.vat-toggle{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#2b3445;cursor:pointer}
+.vat-toggle input{width:16px;height:16px;margin:0}
+.supplier-table .th-key{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+
+/* Period picker */
+.panel.supplier-head{overflow:visible}
+.period-picker{position:relative}
+.period-trigger{display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border:1px solid #dbe1ea;border-radius:10px;background:#fff;font:inherit;font-size:13px;font-weight:600;color:#1d2a3c;cursor:pointer}
+.period-trigger:hover{border-color:#b9c3d3}
+.period-caret{color:#8a96a8;font-size:11px}
+.period-pop{position:absolute;top:calc(100% + 6px);left:0;z-index:20;display:flex;background:#fff;border:1px solid #e2e7ef;border-radius:12px;box-shadow:0 12px 32px rgba(15,25,45,.14);overflow:hidden}
+.period-presets{list-style:none;margin:0;padding:6px;min-width:330px;border-right:1px solid #edf0f5}
+.period-presets button{white-space:nowrap;display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;border:0;border-radius:8px;background:none;font:inherit;font-size:13px;color:#1d2a3c;text-align:left;cursor:pointer}
+.period-presets button:hover{background:#f4f6fa}
+.period-presets button.selected{font-weight:700}
+.period-presets button svg{margin-left:auto;color:#2d5bd7;flex-shrink:0}
+.period-preset-range{color:#8a96a8;font-size:12px;font-weight:500;margin-left:auto}
+.period-presets button.selected .period-preset-range{margin-left:auto}
+.period-presets button.selected svg{margin-left:6px}
+.period-custom{padding:12px 14px;width:250px}
+.period-year{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.period-year .link-btn{font-size:18px;padding:0 8px}
+.period-months{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.period-months button{padding:9px 0;border:0;border-radius:8px;background:none;font:inherit;font-size:13px;color:#2b3445;cursor:pointer}
+.period-months button:hover{background:#f4f6fa}
+.period-months button.in-range{background:#e7edfb;color:#2d4ea0}
+.period-months button.edge{background:#2d5bd7;color:#fff;font-weight:700}
+.period-hint{font-size:12px;margin-top:10px;line-height:1.4}
+@media (max-width:640px){.period-pop{flex-direction:column}.period-presets{border-right:0;border-bottom:1px solid #edf0f5}}
+
+/* Supplier charts */
+.supplier-chart-panel{padding:16px 20px 20px}
+.chart-controls{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}
+.chart-control{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#65758a;font-weight:600}
+.chart-control select{min-width:180px}
+.chart-legend{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0 4px}
+.legend-item{display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border:1px solid transparent;border-radius:999px;background:none;font:inherit;font-size:13px;color:#2b3445;cursor:pointer}
+.legend-item:hover{background:#f4f6fa}
+.legend-item.off{color:#a3adbd}
+.legend-item.off .key-rect,.legend-item.off .key-line{opacity:.25}
+.key-rect{display:inline-block;width:10px;height:10px;border-radius:2px;flex-shrink:0}
+.key-line{display:inline-block;width:14px;height:2px;border-radius:1px;flex-shrink:0}
+.plot{position:relative;margin-top:8px}
+.plot svg{display:block;overflow:visible}
+.plot rect:focus{outline:none}
+.axis-text{font-size:11px;fill:#7c889b;font-variant-numeric:tabular-nums}
+.axis-year{fill:#a3adbd}
+.chart-tip{position:absolute;pointer-events:none;background:#fff;border:1px solid #e2e7ef;border-radius:10px;box-shadow:0 8px 24px rgba(15,25,45,.12);padding:10px 12px;font-size:12px;min-width:170px;z-index:5}
+.chart-tip-title{font-weight:700;margin-bottom:6px;color:#1d2a3c}
+.chart-tip-row{display:grid;grid-template-columns:14px auto 1fr;align-items:center;gap:8px;padding:2px 0;font-variant-numeric:tabular-nums}
+.chart-tip-row strong{color:#1d2a3c;text-align:right}
+.chart-tip-total{border-top:1px solid #edf0f5;margin-top:4px;padding-top:6px}
+.chart-empty{padding:48px 0;text-align:center}
+.share{margin-top:12px}
+.share-bar{display:flex;gap:2px;height:40px}
+.share-seg{min-width:2px}
+.share-seg:first-child{border-radius:4px 0 0 4px}
+.share-seg:last-child{border-radius:0 4px 4px 0}
+.share-seg:only-child{border-radius:4px}
+.share-list{list-style:none;margin:16px 0 0;padding:0;max-width:560px}
+.share-list li{display:grid;grid-template-columns:14px 1fr auto 70px;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid #f0f2f6;font-size:13px;font-variant-numeric:tabular-nums}
+.share-list strong{text-align:right}
+.share-pct{text-align:right;color:#65758a}
+.share-total{font-weight:700}
