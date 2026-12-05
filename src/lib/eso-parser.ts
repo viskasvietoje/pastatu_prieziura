@@ -45,6 +45,20 @@ const NUMBER = /^-?\d{1,3}(?: \d{3})*(?:,\d+)?$|^-?\d+(?:,\d+)?$/;
 const toNumber = (s: string) => Number(s.replace(/ /g, "").replace(",", "."));
 
 export const normalizeMeter = (s: string) => s.replace(/\s/g, "").toUpperCase();
+/**
+ * Meter number for matching: digits only, no leading zeros. ESO prints
+ * "SAG1030100529190", the sheets and the unit card often just "1030100529190".
+ */
+export const meterKey = (s: string) => s.replace(/\D/g, "").replace(/^0+/, "");
+
+/**
+ * "29-C5-07 PROJEKTINIS", "29-CO-03 PROJEKTINIS" (letter O for zero),
+ * "29-B2-01PROJEKTINIS", "29-C0-02 PROEKTINIS", "BUTAS NR.B3-03 PROJEKTINIS" → "C5-07" etc.
+ */
+export function projectNumberOf(header: string): string | null {
+  const m = /(?:\d-|NR\.?\s*)([A-ZĄČĘĖĮŠŲŪŽ])([0-9O]{1,2})-(\d{1,3})(?![\d-])/i.exec(header);
+  return m ? `${m[1].toUpperCase()}${m[2].toUpperCase().replace(/O/g, "0")}-${m[3]}` : null;
+}
 
 /** "Už lapkričio mėn." + the certificate date → the billed month. */
 function billedPeriod(block: string): { year: number; month: number } | null {
@@ -76,7 +90,7 @@ export function parseEsoText(text: string): EsoStatement {
       .filter(Boolean)
       .slice(1)
       .join(" · ");
-    const projectNumber = /-([A-ZĄČĘĖĮŠŲŪŽ]\d+-\d+)\s+PROJEKTINIS/i.exec(header)?.[1].toUpperCase() ?? null;
+    const projectNumber = projectNumberOf(header);
     const period = billedPeriod(part);
 
     const i = lines.findIndex((l) => /\+WsumT1/.test(l));

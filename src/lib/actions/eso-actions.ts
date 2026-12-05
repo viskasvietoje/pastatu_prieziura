@@ -10,7 +10,7 @@ import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/current-user";
 import { logAction } from "@/lib/audit";
 import { MONTHS_LT, readingState } from "@/lib/readings";
-import { normalizeMeter, parseEsoText } from "@/lib/eso-parser";
+import { meterKey, parseEsoText } from "@/lib/eso-parser";
 
 const run = promisify(execFile);
 
@@ -111,11 +111,11 @@ export async function parseEsoAction(buildingId: string, formData: FormData): Pr
     select: { id: true, number: true, projectNumber: true, meterNumber: true },
   });
   const byProject = new Map(units.filter((u) => u.projectNumber).map((u) => [u.projectNumber!.toUpperCase(), u]));
-  const byMeter = new Map(units.filter((u) => u.meterNumber).map((u) => [normalizeMeter(u.meterNumber!), u]));
+  const byMeter = new Map(units.filter((u) => u.meterNumber).map((u) => [meterKey(u.meterNumber!), u]));
 
   const matched = statement.entries.map((e) => ({
     e,
-    unit: (e.projectNumber && byProject.get(e.projectNumber)) || (e.meterNumber && byMeter.get(e.meterNumber)) || null,
+    unit: (e.meterNumber && byMeter.get(meterKey(e.meterNumber))) || (e.projectNumber && byProject.get(e.projectNumber)) || null,
   }));
 
   const periods = [...new Set(statement.entries.map((e) => `${e.year}-${e.month}`))].map((k) => {
@@ -178,13 +178,13 @@ export async function parseEsoAction(buildingId: string, formData: FormData): Pr
     else if (!legacy) check = value === e.to ? "approved" : "conflict";
     else check = value === e.difference ? "match" : "mismatch";
 
-    const systemMeter = unit.meterNumber ? normalizeMeter(unit.meterNumber) : null;
+    const systemMeter = unit.meterNumber ? meterKey(unit.meterNumber) : null;
     rows.push({
       objectNr: e.objectNr,
       unitId: unit.id,
       unitLabel: unit.projectNumber ?? unit.number,
       meterNumber: e.meterNumber,
-      systemMeter: systemMeter && e.meterNumber && systemMeter !== e.meterNumber ? unit.meterNumber : null,
+      systemMeter: systemMeter && e.meterNumber && systemMeter !== meterKey(e.meterNumber) ? unit.meterNumber : null,
       year: e.year,
       month: e.month,
       from: e.from,

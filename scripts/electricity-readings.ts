@@ -22,7 +22,7 @@ import { readFileSync } from "node:fs";
 import { JWT } from "google-auth-library";
 import { PrismaClient } from "@prisma/client";
 import { normalizeMeterNumber, parseElectricitySheet } from "../src/lib/sheet-readings-parser";
-import { normalizeMeter } from "../src/lib/eso-parser";
+import { meterKey } from "../src/lib/eso-parser";
 import { readEsoPdf } from "../src/lib/eso-file";
 
 function arg(name: string): string | undefined {
@@ -108,10 +108,10 @@ async function main() {
 
     // Statement lines by apartment.
     const byProject = new Map(units.filter((u) => u.projectNumber).map((u) => [u.projectNumber!.toUpperCase(), u]));
-    const byEsoMeter = new Map(units.filter((u) => u.meterNumber).map((u) => [normalizeMeter(u.meterNumber!), u]));
+    const byEsoMeter = new Map(units.filter((u) => u.meterNumber).map((u) => [meterKey(u.meterNumber!), u]));
     const esoByUnit = new Map<string, NonNullable<typeof eso>["entries"][number]>();
     for (const e of eso?.entries ?? []) {
-      const unit = (e.projectNumber && byProject.get(e.projectNumber)) || (e.meterNumber && byEsoMeter.get(e.meterNumber)) || null;
+      const unit = (e.meterNumber && byEsoMeter.get(meterKey(e.meterNumber))) || (e.projectNumber && byProject.get(e.projectNumber)) || null;
       if (unit) esoByUnit.set(unit.id, e);
     }
     const shifted: string[] = [];
