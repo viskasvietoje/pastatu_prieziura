@@ -16,6 +16,9 @@
  *   service lines are taken from the legacy app, owner details only fill gaps;
  * - tariffs become one TariffMonth per month from the first validFrom on;
  * - legacy invoices (with lines) and payments are copied as they are;
+ * - with --only-sheets an issued invoice whose amount differs from the sheet by
+ *   up to 1 € is kept with its lines, the difference booked as a correction;
+ *   a bigger difference takes the sheet's amount (no lines);
  * - Buh months the legacy app has no invoice for become SHEETS invoices
  *   (amount only, for the month before the column); Buh payment terms the
  *   legacy app does not have become SHEETS payments in the month the money came
@@ -48,6 +51,8 @@ const flag = (name: string) => process.argv.includes(`--${name}`);
 const eur = (milli: number) => (milli / 1000).toFixed(2);
 /** Invoices are paid and written to the ledger sheet in whole cents. */
 const cents = (milli: number) => Math.round(milli / 10) * 10;
+/** --only-sheets: up to this much between the sheet and the issued invoice is rounding (the invoice is kept). */
+const ROUNDING_MILLI = 1000;
 const ymKey = (year: number, month: number) => year * 12 + (month - 1);
 const ymLabel = (key: number) => `${Math.floor(key / 12)}-${String((key % 12) + 1).padStart(2, "0")}`;
 const normCode = (s: string | null | undefined) => (s ?? "").trim().toUpperCase();
@@ -511,6 +516,26 @@ async function main() {
                 invoices.push(d.invoice);
                 invoiceLines.push(...d.lines);
               }
+            } else if (onlySheets && fromApp !== undefined && Math.abs(cents(m.invoicedMilli) - fromApp) <= ROUNDING_MILLI) {
+              // A rounding difference: keep the issued invoice with its lines (heating
+              // etc. are needed for the common tariffs), book the difference so the
+              // balance stays what the sheet says.
+              for (const d of legacyInvoiceDocs.get(k) ?? []) {
+                invoices.push(d.invoice);
+                invoiceLines.push(...d.lines);
+              }
+              const diff = cents(m.invoicedMilli) - fromApp;
+              const numbers = (legacyInvoiceDocs.get(k) ?? []).map((d) => `${d.invoice.series}-${d.invoice.number}`).join(", ");
+              adjustments.push({
+                buildingId: building.id,
+                unitId: unit.id,
+                date: new Date(Date.UTC(m.year, m.month - 1, 1)),
+                amountMilli: diff,
+                reason: `Pataisa pagal „${tab.tab}“ ${ymLabel(key)}: lape ${eur(m.invoicedMilli)} €, sąskaitoje ${eur(fromApp)} €`,
+                imported: true,
+              });
+              invoiceMismatches++;
+              note(`${a.code} ${ymLabel(key)}: lape ${eur(m.invoicedMilli)} €, išrašyta ${eur(fromApp)} € (${numbers}) — sąskaita perkelta su eilutėmis, skirtumas ${eur(diff)} € – pataisa.`);
             } else if (fromApp === undefined || onlySheets) {
               if (fromApp !== undefined) {
                 invoiceMismatches++;
