@@ -49,7 +49,7 @@ function esoInvoice(text: string): ParsedSupplierPdf | null {
   const net = pick(text, new RegExp(`Suma be PVM\\s+${AMOUNT}\\s*Eur`));
   const vat = pick(text, new RegExp(`PVM \\d+%\\s+${AMOUNT}\\s*Eur`));
   if (!per || !net || !vat) return null;
-  const month = MONTHS_GENITIVE.indexOf(per[2].toLowerCase()) + 1;
+  const month = monthOf(per[2]);
   if (month === 0) return null;
 
   // Items: the name can wrap above and below the "kWh  4 491  0,029200  131,14" line.
@@ -135,11 +135,21 @@ function enefitInvoice(text: string): ParsedSupplierPdf | null {
   };
 }
 
+/** Month name → 1..12, also when a letter came out wrong ("rugpjūĝio"). */
+function monthOf(name: string): number {
+  const key = (w: string) => w.toLowerCase().slice(0, 4).replace(/[^a-z]/g, "?");
+  const i = MONTHS_GENITIVE.findIndex((m) => key(m) === key(name));
+  return i + 1;
+}
+
 function periodOf(text: string): { year: number; month: number } | null {
   // "2026 m. spalio mėn." / "Už 2026 m. gegužės mėnesį"
   const m = /(\d{4}) m\. (\S+) mėn(?:\.|esį|esio)/.exec(text);
-  const month = m ? MONTHS_GENITIVE.indexOf(m[2].toLowerCase()) + 1 : 0;
-  return m && month ? { year: Number(m[1]), month } : null;
+  const month = m ? monthOf(m[2]) : 0;
+  if (m && month) return { year: Number(m[1]), month };
+  // "Suteikta paslaugų per 2026 08 mėn."
+  const n = /per (\d{4}) (\d{2}) mėn/.exec(text);
+  return n ? { year: Number(n[1]), month: Number(n[2]) } : null;
 }
 
 /** Sums every "<label> … <amount>" line (several VAT rates). */
