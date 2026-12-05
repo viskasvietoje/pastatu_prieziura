@@ -91,7 +91,7 @@ async function main() {
     });
     const invoices = await prisma.invoice.findMany({
       where: { buildingId: b.id, year, month },
-      select: { status: true, source: true, unit: { select: { number: true, issueInvoice: true } }, lines: { select: { service: true, name: true, sumMilli: true } } },
+      select: { status: true, source: true, unitId: true, unit: { select: { number: true, issueInvoice: true } }, lines: { select: { service: true, name: true, sumMilli: true } } },
     });
     const isHeating = (l: { service: string | null; name: string }) =>
       l.service === "HEATING" || (/šild|sild/i.test(l.name) && !/bendr/i.test(l.name));
@@ -119,7 +119,26 @@ async function main() {
     for (const i of counted) bySource.set(i.source, (bySource.get(i.source) ?? 0) + i.lines.filter(isHeating).reduce((s, l) => s + l.sumMilli, 0));
     console.log(`  pagal šaltinį: ${[...bySource].map(([k, v]) => `${k} ${eur(v)} €`).join(", ")}`);
     const noHeat = counted.filter((i) => !i.lines.some(isHeating));
-    for (const i of noHeat) console.log(`  be šildymo eilutės, butas ${i.unit.number} (${i.status}/${i.source}): ${i.lines.map((l) => l.name).join("; ") || "eilučių nėra"}`);
+    for (const i of noHeat) {
+      console.log(`  be šildymo eilutės, butas ${i.unit.number} (${i.status}/${i.source}): ${i.lines.map((l) => l.name).join("; ") || "eilučių nėra"}`);
+      // The same unit's heating in other months, to see what is missing.
+      const other = await prisma.invoice.findMany({
+        where: { unitId: i.unitId, NOT: { year, month } },
+        orderBy: [{ year: "desc" }, { month: "desc" }],
+        take: 4,
+        select: { year: true, month: true, source: true, lines: { select: { service: true, name: true, sumMilli: true } } },
+      });
+      for (const o of other) {
+        const h = o.lines.filter(isHeating).reduce((sum, l) => sum + l.sumMilli, 0);
+        console.log(`      ${o.year}-${String(o.month).padStart(2, "0")} (${o.source}): šildymas ${eur(h)} €`);
+      }
+    }
+    const withInvoice = new Set(invoices.map((i) => i.unitId));
+    const missing = await prisma.unit.findMany({
+      where: { buildingId: b.id, issueInvoice: true, id: { notIn: [...withInvoice] } },
+      select: { number: true, projectNumber: true },
+    });
+    if (missing.length) console.log(`  pažymėti „Rašoma sąskaita“, bet sąskaitos už ${header} nėra: ${missing.map((u) => u.projectNumber ?? u.number).join(", ")}`);
     console.log(`  programa: (${eur(mg?.netMilli)} − ${eur(apartments)}) ÷ ${area ?? "—"} = ${dec(appHeat)} €/m²; įrašyta tarifuose: ${dec(t?.commonHeatingMicro == null ? null : t.commonHeatingMicro / 1e6)}`);
     if (typeof vst === "number" && area) {
       console.log(`  senuoju būdu (KMN VST ÷ 1,21 − butų šildymas): ${dec((vst / 1.21 - apartments / 1000) / area)} €/m²`);
