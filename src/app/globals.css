@@ -7,7 +7,8 @@ a{color:inherit}
 button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #3978f5;outline-offset:2px}
 
 .shell{display:flex;min-height:100vh}
-.sidebar{width:235px;flex-shrink:0;background:#142338;color:#a6b5c8;padding:26px 15px;display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
+.sidebar{width:235px;flex-shrink:0;background:#142338;color:#a6b5c8;padding:26px 15px;display:flex;flex-direction:column;position:sticky;top:0;height:100vh;height:100dvh;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#344155 transparent}
+.sidebar>*{flex-shrink:0}
 .brand{display:flex;align-items:center;gap:12px;color:#fff;font-size:23px;font-weight:750;padding:3px 8px 26px;letter-spacing:-.7px;text-decoration:none}
 .logo{background:#3978f5;width:39px;height:39px;border-radius:10px;display:grid;place-items:center;flex-shrink:0}
 .logo svg{width:25px;height:25px}
