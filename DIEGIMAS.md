@@ -326,6 +326,15 @@ Sąskaita išrašoma už praėjusį mėnesį. Rankiniu būdu pildytuose lapo stu
 yra paslaugų mėnuo, o nuo tada, kai sąskaitas išrašė sena sistema, – išrašymo
 mėnuo. Riba nustatoma pagal pirmą senos sistemos sąskaitą, ataskaitoje ji parodoma.
 
+Mokėjimai rankiniu būdu pildytuose stulpeliuose buvo įrašomi prie paslaugų
+mėnesio, nors gauti kitą mėnesį (kartu su sąskaita). Todėl jie perkeliami į kitą
+mėnesį. Paskutinis rankinis stulpelis (prieš senos sistemos pradžią) tikrinamas
+pagal senos sistemos banko mokėjimus: jei jie sutampa su tuo pačiu mėnesiu, jis
+nepaslenkamas. Jei automatinis sprendimas netinka, ribą nurodykite patys:
+`--payments-month-from 2026-09` reiškia, kad nuo 2026-09 stulpelio mokėjimai jau
+įrašyti gavimo mėnesiu. Mokėjimai be tikslios datos (jos nėra senoje sistemoje)
+datuojami gavimo mėnesio paskutine diena.
+
 ### Sąskaitų numeriai iš Drive archyvo
 
 Sąskaitoms, kurios importuotos tik su suma iš Buh lapo, numeris, išrašymo data

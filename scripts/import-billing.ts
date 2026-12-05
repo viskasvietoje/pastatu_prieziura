@@ -18,7 +18,8 @@
  * - legacy invoices (with lines) and payments are copied as they are;
  * - Buh months the legacy app has no invoice for become SHEETS invoices
  *   (amount only, for the month before the column); Buh payment terms the
- *   legacy app does not have become SHEETS payments dated the 1st of the month;
+ *   legacy app does not have become SHEETS payments in the month the money came
+ *   in (hand-filled columns: the month after; see --payments-month-from);
  * - with --opening-balance the difference between the imported history and
  *   column K is booked as an opening LedgerAdjustment.
  *
@@ -81,17 +82,6 @@ function parseNumber(raw: string): { series: string | null; number: number | nul
 }
 
 /** Removes each of `take` from `from` once (multiset difference); returns what was not found. */
-function takeAll(from: number[], take: number[]) {
-  const pool = [...from];
-  const missing: number[] = [];
-  for (const t of take) {
-    const i = pool.indexOf(t);
-    if (i === -1) missing.push(t);
-    else pool.splice(i, 1);
-  }
-  return { left: pool, missing };
-}
-
 /** First rows of each tab as displayed, for --inspect. */
 const buhPreview = new Map<string, unknown[][]>();
 
@@ -152,7 +142,7 @@ async function main() {
   }
   if (!buildingName || (!legacyPath && !sheetId && !arg("buh-json")) || (sheetId && !/^[\w-]{20,}$/.test(sheetId))) {
     console.error(
-      'Naudojimas: --building "<objektas>" --legacy-db <app.db> [--legacy-project <slug>] --buh-sheet <spreadsheetId> [--tabs "A Buh,B Buh,C Buh"] [--only-sheets] [--inspect] [--apply] [--opening-balance]'
+      'Naudojimas: --building "<objektas>" --legacy-db <app.db> [--legacy-project <slug>] --buh-sheet <spreadsheetId> [--tabs "A Buh,B Buh,C Buh"] [--only-sheets] [--payments-month-from YYYY-MM] [--inspect] [--apply] [--opening-balance]'
     );
     process.exit(1);
   }
@@ -449,6 +439,49 @@ async function main() {
     let sheetInvoices = 0;
     let sheetPayments = 0;
     let invoiceMismatches = 0;
+
+    // Payments: hand-filled columns hold the money received the month after
+    // (September's invoice, issued and paid in October, both under September);
+    // app-era columns the month the money came in. The column just before the
+    // app may already be either way: the legacy app's bank payments decide.
+    let payShiftUntil = Number.isFinite(appStartKey) ? appStartKey : Number.NEGATIVE_INFINITY;
+    const payFromArg = arg("payments-month-from");
+    if (payFromArg) {
+      const m = /^(\d{4})-(\d{2})$/.exec(payFromArg);
+      if (!m) {
+        console.error("--payments-month-from turi būti YYYY-MM");
+        process.exit(1);
+      }
+      payShiftUntil = ymKey(Number(m[1]), Number(m[2]));
+    } else if (Number.isFinite(appStartKey) && legacyPaid.size > 0) {
+      const edge = appStartKey - 1;
+      let same = 0;
+      let next = 0;
+      for (const tab of buh)
+        for (const a of tab.apartments) {
+          const unit = unitByCode.get(a.code);
+          const m = unit && a.months.find((x) => ymKey(x.year, x.month) === edge);
+          if (!unit || !m) continue;
+          for (const amount of m.paymentsMilli) {
+            if ((legacyPaid.get(cell(unit.id, edge)) ?? []).includes(amount)) same++;
+            if ((legacyPaid.get(cell(unit.id, edge + 1)) ?? []).includes(amount)) next++;
+          }
+        }
+      if (same > next) payShiftUntil = edge;
+      console.log(
+        `Stulpelio ${ymLabel(edge)} mokėjimai senoje sistemoje rasti tą patį mėnesį: ${same}, kitą mėnesį: ${next} — ` +
+          (same > next ? "laikomi gautais tą patį mėnesį." : "laikomi gautais kitą mėnesį.")
+      );
+    }
+    const payKeyOf = (key: number) => (key < payShiftUntil ? key + 1 : key);
+    /** Exact day unknown: the last day of the month the money came in (not in the future). */
+    const unknownPayDate = (payKey: number) => {
+      const end = new Date(Date.UTC(Math.floor(payKey / 12), (payKey % 12) + 1, 0));
+      const today = new Date();
+      const todayDay = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+      return end < todayDay ? end : todayDay;
+    };
+
     for (const tab of buh) {
       for (const a of tab.apartments) {
         if (seenBuh.has(a.code)) {
@@ -522,16 +555,25 @@ async function main() {
             }
           }
 
-          const { left, missing } = takeAll(m.paymentsMilli, legacyPaid.get(k) ?? []);
-          legacyPaid.delete(k);
-          if (missing.length > 0) describeMissing(a.code, k, missing);
+          // Sheet amounts the legacy app also has are taken from its pool; what
+          // stays in the pool is reported as missing from the sheet at the end.
+          const payKey = payKeyOf(key);
+          const pk = cell(unit.id, payKey);
+          const pool = legacyPaid.get(pk) ?? [];
+          const left: number[] = [];
+          for (const amount of m.paymentsMilli) {
+            const i = pool.indexOf(amount);
+            if (i === -1) left.push(amount);
+            else pool.splice(i, 1);
+          }
+          const payNote = `Iš lapo „${tab.tab}“ (${ymLabel(key)}${payKey !== key ? `, gauta ${ymLabel(payKey)}` : ""}), tiksli data nežinoma`;
           if (m.paymentsFormulaComplex) {
             note(`${a.code} ${ymLabel(key)}: mokėjimų langelis nėra paprasta suma — paimta reikšmė kaip vienas mokėjimas.`);
           }
           if (onlySheets) {
             // Every sheet term is a payment; take date and payer from the
             // legacy app where it has the same amount that month.
-            const docs = [...(legacyPaymentDocs.get(k) ?? [])];
+            const docs = legacyPaymentDocs.get(pk) ?? [];
             for (const amount of m.paymentsMilli) {
               const i = docs.findIndex((d) => d.amountMilli === amount);
               if (i !== -1) {
@@ -542,11 +584,11 @@ async function main() {
               payments.push({
                 buildingId: building.id,
                 unitId: unit.id,
-                date: new Date(Date.UTC(m.year, m.month - 1, 1)),
+                date: unknownPayDate(payKey),
                 amountMilli: amount,
                 source: "SHEETS",
                 verified: true,
-                note: `Iš lapo „${tab.tab}“ (${ymLabel(key)}), tiksli data nežinoma`,
+                note: payNote,
               });
               sheetPayments++;
             }
@@ -556,11 +598,11 @@ async function main() {
             payments.push({
               buildingId: building.id,
               unitId: unit.id,
-              date: new Date(Date.UTC(m.year, m.month - 1, 1)),
+              date: unknownPayDate(payKey),
               amountMilli: amount,
               source: "SHEETS",
               verified: true,
-              note: `Iš lapo „${tab.tab}“ (${ymLabel(key)}), tiksli data nežinoma`,
+              note: payNote,
             });
             sheetPayments++;
           }
@@ -569,6 +611,7 @@ async function main() {
     }
     if (buh.length > 0) {
       for (const [k, amounts] of legacyPaid) {
+        if (amounts.length === 0) continue;
         const [unitId] = k.split("|");
         const unit = units.find((u) => u.id === unitId)!;
         if (buhByUnit.has(unitId)) describeMissing(unit.projectNumber ?? unit.number, k, amounts);
@@ -673,6 +716,11 @@ async function main() {
       if (Number.isFinite(appStartKey)) {
         console.log(
           `Lapo stulpeliai iki ${ymLabel(appStartKey - 1)} laikomi paslaugų mėnesiu, nuo ${ymLabel(appStartKey)} — išrašymo mėnesiu (sąskaita už praėjusį mėnesį).`
+        );
+        console.log(
+          Number.isFinite(payShiftUntil)
+            ? `Mokėjimai iš stulpelių iki ${ymLabel(payShiftUntil - 1)} perkelti į kitą mėnesį (gauti tada, kai išrašyta sąskaita); nuo ${ymLabel(payShiftUntil)} — tas pats mėnuo.`
+            : "Mokėjimai paliekami stulpelio mėnesyje."
         );
       }
       const off = balanceRows.filter((r) => r.diff !== 0);
