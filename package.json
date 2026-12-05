@@ -14,6 +14,7 @@
     "migrate:invoice-pdfs": "tsx scripts/migrate-invoice-pdfs.ts",
     "storage:check": "tsx scripts/storage-check.ts",
     "import:tariffs": "tsx scripts/import-tariffs.ts",
+    "import:electricity": "tsx scripts/import-electricity.ts",
     "sheet:dump": "tsx scripts/sheet-dump.ts"
   },
   "prisma": {

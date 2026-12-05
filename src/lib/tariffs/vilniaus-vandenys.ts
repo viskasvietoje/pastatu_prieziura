@@ -4,7 +4,7 @@
  * entry (sorted by month) when a price changes.
  */
 const PRICES: Array<{ from: string; coldWaterEur: number; meterFeeEur: number | null }> = [
-  { from: "2025-01", coldWaterEur: 1.87, meterFeeEur: null },
+  { from: "2025-01", coldWaterEur: 1.87, meterFeeEur: 1.87 },
   { from: "2026-01", coldWaterEur: 1.87, meterFeeEur: 0.89 },
   { from: "2026-02", coldWaterEur: 2.05, meterFeeEur: 0.89 },
 ];

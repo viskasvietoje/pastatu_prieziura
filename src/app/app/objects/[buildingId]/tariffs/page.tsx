@@ -16,6 +16,9 @@ export default async function TariffsPage({ params }: { params: Promise<{ buildi
   const building = await requireBuilding(user, buildingId);
 
   const stored = await prisma.tariffMonth.findMany({ where: { buildingId } });
+  const bills = new Map(
+    (await prisma.electricityMonth.findMany({ where: { buildingId } })).map((e) => [e.year * 12 + e.month - 1, e])
+  );
   const byKey = new Map(stored.map((t) => [t.year * 12 + t.month - 1, t]));
   const last = lastFinalMonth();
   const current = last.year * 12 + last.month; // the month after the last final one
@@ -33,6 +36,15 @@ export default async function TariffsPage({ params }: { params: Promise<{ buildi
       meterFeeMicro: t?.meterFeeMicro ?? null,
       electricityMicro: t?.electricityMicro ?? null,
       note: t?.note ?? null,
+      electricity: bills.has(k)
+        ? (({ esoMilli, powerFeeMilli, supplierMilli, apartmentsKwh, commonKwh }) => ({
+            esoMilli,
+            powerFeeMilli,
+            supplierMilli,
+            apartmentsKwh,
+            commonKwh,
+          }))(bills.get(k)!)
+        : null,
       preliminary: k === current,
     });
   }

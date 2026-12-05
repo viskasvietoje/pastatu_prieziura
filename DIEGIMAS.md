@@ -431,8 +431,12 @@ Puslapis „Tarifai“ rodo kiekvieno mėnesio kainas be PVM nuo 2025-01:
 
 - šildymas (€/kWh) ir karštas vanduo (€/m³) – Miesto gijos, kainos verslui;
 - šaltas vanduo (€/m³) ir skaitiklio mokestis – Vilniaus vandenys (sąrašas
-  `src/lib/tariffs/vilniaus-vandenys.ts`: šaltas vanduo 1,87 €, nuo 2026-02 – 2,05 €);
-- elektra (€/kWh) – kol kas įrašoma ranka.
+  `src/lib/tariffs/vilniaus-vandenys.ts`: šaltas vanduo 1,87 €, nuo 2026-02 – 2,05 €;
+  skaitiklio mokestis 2025 m. 1,87 €, nuo 2026-01 – 0,89 €);
+- elektra (€/kWh) – skaičiuojama iš mėnesio sąskaitų kaip „Elektra“ lape:
+  (sumokėta ESO − galios dedamoji + sumokėta tiekėjui) ÷ visi kWh (butai +
+  laiptinės, parkingas, statyba) ÷ 1,21, suapvalinta iki 3 skaitmenų. Sąskaitų
+  sumos ir kWh įvedamos mėnesio redagavimo lange.
 
 Mygtukas „⟳ Miesto gijos“ nuskaito mėnesius, kurie dar neturi šildymo kainos,
 „⟳“ eilutėje – vieno mėnesio kainas iš naujo. Einamojo mėnesio kaina
@@ -443,7 +447,19 @@ docker compose exec app npm run import:tariffs -- --building "Monopolio Namai" -
 docker compose exec app npm run import:tariffs -- --building "Monopolio Namai" --from 2025-01 --apply
 ```
 
-Elektros kainos neliečia. Lapo skaičiavimams peržiūrėti (reikšmės ir formulės):
+Elektros kainos neliečia. Elektros sąskaitos ir kWh iš „Elektra“ lapo (sistemos
+apskaičiuota kaina palyginama su lapo):
+
+```bash
+docker compose exec app npm run import:electricity -- --building "Monopolio Namai" \
+  --sheet 1uN7slL9H-XJgFn1QFRw0izzkwrPFCNO4_PXxiF4Jxbo --from 2025-01
+```
+
+Tada ta pati komanda su `--apply`. Jei lape „EUR, skirti kWtams“ įvesta ranka
+(ne ESO − dedamoji), dedamoji perskaičiuojama taip, kad kaina sutaptų, ir tai
+parodoma ataskaitoje.
+
+Lapo skaičiavimams peržiūrėti (reikšmės ir formulės):
 
 ```bash
 docker compose exec app npm run sheet:dump -- --sheet 1uN7slL9H-XJgFn1QFRw0izzkwrPFCNO4_PXxiF4Jxbo --tab Elektra --rows 1-30 --cols 3

@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { requireUser, canAccessBuilding } from "@/lib/current-user";
 import { logAction } from "@/lib/audit";
 import { externalPrices, lastFinalMonth, saveExternalPrices } from "@/lib/tariffs/sync";
+import { electricityPriceMicro, type ElectricityInputs } from "@/lib/tariffs/electricity";
 
 export type TariffActionResult = { error?: string; success?: string };
 
@@ -49,6 +50,22 @@ export async function saveTariffMonthAction(
     if (Number.isNaN(v)) return { error: `${label}: neteisinga kaina.` };
     data[key] = v;
   }
+  const bills = {} as ElectricityInputs;
+  for (const [key, label, money] of [
+    ["esoMilli", "Sumokėta ESO", true],
+    ["powerFeeMilli", "Galios dedamoji", true],
+    ["supplierMilli", "Sumokėta tiekėjui", true],
+    ["apartmentsKwh", "Butų kWh", false],
+    ["commonKwh", "Bendrų patalpų kWh", false],
+  ] as const) {
+    const s = String(fd.get(key) ?? "").trim().replace(/\s/g, "").replace(",", ".");
+    const n = Number(s);
+    if (s !== "" && (!Number.isFinite(n) || n < 0)) return { error: `${label}: neteisinga reikšmė.` };
+    bills[key] = s === "" ? null : Math.round(money ? n * 1000 : n);
+  }
+  const hasBills = Object.values(bills).some((v) => v !== null);
+  const computed = electricityPriceMicro(bills);
+  if (computed !== null) data.electricityMicro = computed;
   const note = String(fd.get("note") ?? "").trim() || null;
   const before = await prisma.tariffMonth.findUnique({ where: { buildingId_year_month: { buildingId, year, month } } });
   await prisma.tariffMonth.upsert({
@@ -56,6 +73,12 @@ export async function saveTariffMonthAction(
     create: { buildingId, year, month, ...data, note },
     update: { ...data, note },
   });
+  const key = { buildingId_year_month: { buildingId, year, month } };
+  if (hasBills) {
+    await prisma.electricityMonth.upsert({ where: key, create: { buildingId, year, month, ...bills }, update: bills });
+  } else {
+    await prisma.electricityMonth.deleteMany({ where: { buildingId, year, month } });
+  }
   const changes = FIELDS.filter(([k]) => (before?.[k] ?? null) !== data[k]).map(
     ([k, label]) => `${label}: ${before?.[k] == null ? "—" : before[k]! / 1e6} → ${data[k] == null ? "—" : data[k]! / 1e6}`
   );

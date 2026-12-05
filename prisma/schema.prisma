@@ -107,6 +107,7 @@ model Building {
   units             Unit[]
   buildingAccess    BuildingAccess[]
   tariffMonths      TariffMonth[]
+  electricityMonths ElectricityMonth[]
   invoices          Invoice[]
   payments          Payment[]
   payerAliases      PayerAlias[]
@@ -313,6 +314,26 @@ model TariffMonth {
   note             String?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
+
+  @@unique([buildingId, year, month])
+}
+
+/// Mėnesio elektros sąskaitos, iš kurių skaičiuojama kWh kaina (kaip „Elektra“ lape):
+/// (ESO − galios dedamoji + tiekėjas) / visi kWh / 1,21. Sumos su PVM.
+model ElectricityMonth {
+  id            String   @id @default(cuid())
+  buildingId    String
+  building      Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  year          Int
+  month         Int
+  esoMilli      Int? // Sumokėta ESO
+  powerFeeMilli Int? // Galios dedamoji per mėnesį (dalis ESO sumos, butams skaičiuojama atskirai)
+  supplierMilli Int? // Sumokėta tiekėjui (Enefit)
+  apartmentsKwh Int? // butų skaitliukai
+  commonKwh     Int? // laiptinės, parkingas, statybų įvadas
+  note          String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   @@unique([buildingId, year, month])
 }
