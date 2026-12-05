@@ -335,7 +335,7 @@ function BillPanel({ buildingId, bill }: { buildingId: string; bill: EsoBill }) 
   async function save() {
     setSaving(true);
     setMessage(null);
-    const { year, month, number, issueDate, netMilli, vatMilli, totalMilli, powerFeeNetMilli, apartmentsKwh, commonKwh } = bill;
+    const { year, month, number, issueDate, netMilli, vatMilli, totalMilli, powerFeeNetMilli, apartmentsKwh, commonKwh, powerFees } = bill;
     const result = await saveEsoBillAction(buildingId, {
       year,
       month,
@@ -347,6 +347,7 @@ function BillPanel({ buildingId, bill }: { buildingId: string; bill: EsoBill }) 
       powerFeeNetMilli,
       apartmentsKwh,
       commonKwh,
+      powerFees,
     });
     setSaving(false);
     setMessage(result.error ? { ok: false, text: result.error } : { ok: true, text: result.message ?? "Įrašyta." });
@@ -361,7 +362,8 @@ function BillPanel({ buildingId, bill }: { buildingId: string; bill: EsoBill }) 
         <span className="muted">
           {" "}
           · galios dedamoji be PVM {eur(bill.powerFeeNetMilli)}
-          {bill.powerKw !== null ? ` (${fmt(bill.powerKw)} kW·mėn.)` : ""} · {fmt(bill.apartmentsKwh + bill.commonKwh)} kWh
+          {bill.powerKw !== null ? ` (${fmt(bill.powerKw)} kW·mėn.)` : ""}
+          {bill.commonPowerFeeNetMilli !== null ? `, iš jos laiptinių ir parkingo ${eur(bill.commonPowerFeeNetMilli)}` : ""} · {fmt(bill.apartmentsKwh + bill.commonKwh)} kWh
           (butai {fmt(bill.apartmentsKwh)}, bendros {fmt(bill.commonKwh)})
         </span>
         {!s && <div className="muted small-note">ESO sąskaitos už šį mėnesį dar nėra (Tiekėjai) — įrašius bus paimtos išklotinės sumos.</div>}

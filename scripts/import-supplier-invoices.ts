@@ -183,6 +183,19 @@ async function main() {
       if (inv.kwh !== s.parsed.kwh) d.push(`kWh ${inv.kwh} ≠ ${s.parsed.kwh}`);
       checks.push(`${key.replace("|", " ")}: ${d.length ? `NESUTAMPA — ${d.join("; ")}` : "sutampa"}`);
     }
+    // The stairwells' and parking's power charge (common electricity), from the statements.
+    const commonObjects = new Set(
+      (await prisma.commonMeter.findMany({ where: { buildingId: building.id, esoObjectNumber: { not: null } } })).map((m) => m.esoObjectNumber!.trim())
+    );
+    const commonFees: Array<{ year: number; month: number; milli: number }> = [];
+    for (const s of statements.values()) {
+      const mine = (s.parsed.powerFees ?? []).filter((f) => commonObjects.has(f.objectNr));
+      if (mine.length) commonFees.push({ year: s.parsed.year, month: s.parsed.month, milli: mine.reduce((a, f) => a + f.netMilli, 0) });
+    }
+    if (commonFees.length) {
+      commonFees.sort((a, b) => a.year * 12 + a.month - (b.year * 12 + b.month));
+      console.log(`\nLaiptinių ir parkingo galios dedamoji be PVM: ${commonFees.map((f) => `${ym(f.year, f.month)} ${eur(f.milli)} €`).join(", ")}`);
+    }
     if (checks.length) {
       console.log("\nESO išklotinės pagal sąskaitas:");
       for (const c of checks.sort()) console.log(`  - ${c}`);
@@ -235,6 +248,13 @@ async function main() {
         where: { buildingId_supplier_year_month: { buildingId: building.id, supplier: p.supplier, year: p.year, month: p.month } },
         create: { buildingId: building.id, supplier: p.supplier, year: p.year, month: p.month, ...data },
         update: data,
+      });
+    }
+    for (const f of commonFees) {
+      await prisma.electricityMonth.upsert({
+        where: { buildingId_year_month: { buildingId: building.id, year: f.year, month: f.month } },
+        create: { buildingId: building.id, year: f.year, month: f.month, commonPowerFeeNetMilli: f.milli, note: "Iš ESO išklotinės" },
+        update: { commonPowerFeeNetMilli: f.milli },
       });
     }
     await prisma.auditLog.create({

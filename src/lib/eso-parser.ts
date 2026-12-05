@@ -33,9 +33,14 @@ export type EsoTotals = {
   powerFeeNetMilli: number | null;
 };
 
+/** One object's power charge („Priskaitymai už galią“), without VAT. */
+export type EsoPowerFee = { objectNr: string; kw: number; netMilli: number };
+
 export type EsoStatement = {
   series: string | null;
   totals: EsoTotals;
+  /** Power charges per object. */
+  powerFees: EsoPowerFee[];
   entries: EsoEntry[];
   /** Object blocks with no active-energy (+WsumT1) line we could read. */
   unreadable: Array<{ objectNr: string; description: string }>;
@@ -152,7 +157,20 @@ export function parseEsoText(text: string): EsoStatement {
   const read = new Set(entries.map((e) => e.objectNr));
   const seen = new Set<string>();
   const missing = unreadable.filter((u) => !read.has(u.objectNr) && !seen.has(u.objectNr) && seen.add(u.objectNr));
-  return { series, entries, unreadable: missing, totals: parseTotals(text) };
+  return { series, entries, unreadable: missing, totals: parseTotals(text), powerFees: parsePowerFees(text) };
+}
+
+/** Each „Iš viso: už STO galios dedamąją X kW*mėn, Y Eur“ belongs to the object named last before it. */
+export function parsePowerFees(text: string): EsoPowerFee[] {
+  const fees: EsoPowerFee[] = [];
+  let object: string | null = null;
+  for (const line of text.replace(/\u00a0/g, " ").split("\n")) {
+    const o = /Obj\. Nr\.:\s*(\d+)/.exec(line);
+    if (o) object = o[1];
+    const f = /už STO galios dedamąją\s+([\d.,\s]+?)\s*kW\*mėn,\s*([\d.\s]+,\d{2})\s*Eur/.exec(line);
+    if (f && object) fees.push({ objectNr: object, kw: ltNumber(f[1]), netMilli: Math.round(ltNumber(f[2]) * 1000) });
+  }
+  return fees;
 }
 
 /** "1 716,77" / "2.077,29" / "5.284" → number. */

@@ -10,8 +10,8 @@ import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/current-user";
 import { logAction } from "@/lib/audit";
 import { MONTHS_LT, readingState } from "@/lib/readings";
-import { meterKey, parseEsoText } from "@/lib/eso-parser";
-import { priceSentence, recomputeElectricityPrice } from "@/lib/tariffs/electricity-price";
+import { meterKey, parseEsoText, type EsoPowerFee } from "@/lib/eso-parser";
+import { priceSentence, recomputeElectricityPrice, storeCommonPowerFee } from "@/lib/tariffs/electricity-price";
 import { ESO_TOLERANCE_MILLI } from "@/lib/suppliers";
 
 const run = promisify(execFile);
@@ -63,6 +63,10 @@ export type EsoBill = {
   powerKw: number | null;
   apartmentsKwh: number;
   commonKwh: number;
+  /** Every object's power charge on the statement. */
+  powerFees: EsoPowerFee[];
+  /** Of those, the common meters' (stairwells, parking) sum — added to the common electricity. */
+  commonPowerFeeNetMilli: number | null;
   /** The month's ESO invoice in Tiekėjai, if any. */
   stored: {
     number: string | null;
@@ -248,6 +252,10 @@ export async function parseEsoAction(buildingId: string, formData: FormData): Pr
       where: { buildingId_supplier_year_month: { buildingId, supplier: "ESO", year, month } },
     });
     const netMilli = t.netMilli ?? Math.round(t.totalMilli / 1.21 / 10) * 10;
+    const commonObjects = new Set(
+      (await prisma.commonMeter.findMany({ where: { buildingId, esoObjectNumber: { not: null } } })).map((m) => m.esoObjectNumber!.trim())
+    );
+    const commonFees = statement.powerFees.filter((f) => commonObjects.has(f.objectNr));
     bill = {
       year,
       month,
@@ -260,6 +268,8 @@ export async function parseEsoAction(buildingId: string, formData: FormData): Pr
       powerKw: t.powerKw,
       apartmentsKwh,
       commonKwh: allKwh - apartmentsKwh,
+      powerFees: statement.powerFees,
+      commonPowerFeeNetMilli: commonFees.length ? commonFees.reduce((sum, f) => sum + f.netMilli, 0) : null,
       stored: inv
         ? {
             number: inv.number,
@@ -421,7 +431,17 @@ export async function saveEsoBillAction(
   buildingId: string,
   bill: Pick<
     EsoBill,
-    "year" | "month" | "number" | "issueDate" | "netMilli" | "vatMilli" | "totalMilli" | "powerFeeNetMilli" | "apartmentsKwh" | "commonKwh"
+    | "year"
+    | "month"
+    | "number"
+    | "issueDate"
+    | "netMilli"
+    | "vatMilli"
+    | "totalMilli"
+    | "powerFeeNetMilli"
+    | "apartmentsKwh"
+    | "commonKwh"
+    | "powerFees"
   >
 ): Promise<{ error?: string; message?: string }> {
   const ctx = await requireAdminBuilding(buildingId);
@@ -438,6 +458,9 @@ export async function saveEsoBillAction(
     create: { buildingId, year, month, ...split, note: "Iš ESO išklotinės" },
     update: split,
   });
+
+  const fees = (bill.powerFees ?? []).filter((f) => typeof f.objectNr === "string" && Number.isFinite(f.netMilli) && f.netMilli >= 0);
+  const commonFee = await storeCommonPowerFee(buildingId, year, month, fees);
 
   const where = { buildingId_supplier_year_month: { buildingId, supplier: "ESO" as const, year, month } };
   const inv = await prisma.supplierInvoice.findUnique({ where });
@@ -468,7 +491,9 @@ export async function saveEsoBillAction(
   revalidatePath(`/app/objects/${buildingId}/suppliers`);
   return {
     message:
-      `Įrašyta: butai ${split.apartmentsKwh} kWh, bendros patalpos ${split.commonKwh} kWh. ${invoiceNote} ` +
+      `Įrašyta: butai ${split.apartmentsKwh} kWh, bendros patalpos ${split.commonKwh} kWh` +
+      (commonFee === null ? ". " : `, laiptinių ir parkingo galios dedamoji ${(commonFee / 1000).toFixed(2).replace(".", ",")} € be PVM. `) +
+      `${invoiceNote} ` +
       price,
   };
 }

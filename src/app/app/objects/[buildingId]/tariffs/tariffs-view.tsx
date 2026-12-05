@@ -35,7 +35,7 @@ const COLUMNS: Array<{ key: Field; label: string; unit: string; digits: number; 
     label: "Bendra elektra",
     unit: "€/m²",
     digits: 4,
-    source: "(visi kWh − butų kWh) × praėjusio mėnesio elektros kaina ÷ objekto plotas",
+    source: "((visi kWh − butų kWh) × praėjusio mėnesio elektros kaina + laiptinių ir parkingo galios dedamoji) ÷ objekto plotas",
   },
 ];
 

@@ -22,6 +22,8 @@ export type ParsedSupplierPdf = {
   kwh: number | null;
   /** Miesto gijos: heat, kWh; Vilniaus vandenys: water, m³. */
   quantity: number | null;
+  /** ESO statement: each object's power charge, without VAT. */
+  powerFees?: Array<{ objectNr: string; netMilli: number }>;
 };
 
 const MONTHS_GENITIVE = [
@@ -106,6 +108,7 @@ function esoStatement(text: string): ParsedSupplierPdf | null {
     powerFeeNetMilli: t.powerFeeNetMilli,
     kwh: t.kwh,
     quantity: null,
+    powerFees: s.powerFees,
   };
 }
 

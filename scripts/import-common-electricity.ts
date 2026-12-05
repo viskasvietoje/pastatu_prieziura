@@ -7,6 +7,9 @@
  *   npm run import:common-electricity -- --building "Monopolio Namai" \
  *     --sheet 1uN7slL9H-XJgFn1QFRw0izzkwrPFCNO4_PXxiF4Jxbo [--tab Elektra] [--from 2025-01] [--apply]
  *
+ * The app also adds the stairwells' and parking's power charge (galios
+ * dedamoji, from the ESO statements); the sheet does not — shown apart.
+ *
  * Only months without a stored value are written (the sheet's value is what
  * was billed); a stored value is never changed.
  */
@@ -70,9 +73,9 @@ async function main() {
     }
     const building = buildings[0];
     const tariffs = new Map((await prisma.tariffMonth.findMany({ where: { buildingId: building.id } })).map((t) => [t.year * 12 + t.month - 1, t]));
-    const split = new Map(
-      (await prisma.electricityMonth.findMany({ where: { buildingId: building.id } })).map((e) => [e.year * 12 + e.month - 1, e.commonKwh])
-    );
+    const months = await prisma.electricityMonth.findMany({ where: { buildingId: building.id } });
+    const split = new Map(months.map((e) => [e.year * 12 + e.month - 1, e.commonKwh]));
+    const fees = new Map(months.map((e) => [e.year * 12 + e.month - 1, e.commonPowerFeeNetMilli]));
     const area = building.totalArea;
     console.log(`Plotas: lape (A3) ${sheetArea ?? "—"} m², objekte ${area ?? "—"} m²${sheetArea !== area ? " — NESUTAMPA" : ""}.\n`);
 
@@ -84,7 +87,7 @@ async function main() {
     });
     const colOf = new Map(cols.map((x) => [x.k, x.c]));
 
-    console.log("Mėnuo   | Bendros kWh | Ankst. kaina | Lapas (26 eil.) | Lapo formulė | Programa | Įrašyta");
+    console.log("Mėnuo   | Bendros kWh | Ankst. kaina | Lapas (26 eil.) | Lapo formulė | Programa | Dedamoji € | Su dedamąja | Įrašyta");
     type Row = { k: number; sheet: number | null };
     const rows: Row[] = [];
     let differ = 0;
@@ -101,6 +104,8 @@ async function main() {
       const appKwh = split.get(k) ?? null;
       const appPrice = tariffs.get(k - 1)?.electricityMicro ?? null;
       const app = appKwh !== null && appPrice !== null && area ? (appKwh * appPrice) / 1e6 / area : null;
+      const fee = fees.get(k) ?? null;
+      const withFee = app !== null && fee !== null && area ? app + fee / 1000 / area : null;
       const stored = tariffs.get(k)?.commonElectricityMicro ?? null;
       const off = sheet !== null && app !== null && Math.abs(sheet - app) >= 0.0005;
       if (off) differ++;
@@ -112,6 +117,8 @@ async function main() {
           f(sheet, 4).padStart(15),
           f(formula, 4).padStart(12),
           `${f(app, 4)}${off ? " ≠" : ""}`.padStart(8),
+          f(fee === null ? null : fee / 1000, 2).padStart(10),
+          f(withFee, 4).padStart(11),
           stored === null ? "—" : f(stored / 1e6, 4),
         ].join(" | ")
       );
@@ -119,6 +126,7 @@ async function main() {
     }
     console.log(
       `\n„Programa“ = bendros kWh iš elektros padalijimo × praėjusio mėn. įrašyta elektros kaina (3 sk. po kablelio) ÷ objekto plotas.` +
+        `\n„Su dedamąja“ = ir laiptinių bei parkingo galios dedamoji ÷ plotas (taip programa skaičiuoja naujus mėnesius).` +
         `\n${differ ? `${differ} mėn. skiriasi nuo lapo daugiau nei 0,0005 €/m² — patikrinkite.` : "Visi mėnesiai sutampa su lapu (iki 0,0005 €/m²)."}`
     );
 

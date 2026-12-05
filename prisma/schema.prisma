@@ -356,16 +356,18 @@ model TariffMonth {
 /// Mėnesio elektros suvartojimas, padalintas į butus ir bendras patalpas
 /// (laiptinės, parkingas, statybų įvadas). Sumos – SupplierInvoice.
 model ElectricityMonth {
-  id            String   @id @default(cuid())
-  buildingId    String
-  building      Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
-  year          Int
-  month         Int
-  apartmentsKwh Int? // butų skaitliukai
-  commonKwh     Int? // laiptinės, parkingas, statybų įvadas
-  note          String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id                     String   @id @default(cuid())
+  buildingId             String
+  building               Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  year                   Int
+  month                  Int
+  apartmentsKwh          Int? // butų skaitliukai
+  commonKwh              Int? // laiptinės, parkingas, statybų įvadas
+  /// Bendrų skaitliukų (laiptinės, parkingas) galios dedamoji be PVM, iš ESO išklotinės.
+  commonPowerFeeNetMilli Int?
+  note                   String?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
 
   @@unique([buildingId, year, month])
 }

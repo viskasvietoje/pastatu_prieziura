@@ -45,8 +45,10 @@ export default async function TariffsPage({ params }: { params: Promise<{ buildi
   }
   // Only months where every meter has both readings.
   for (const [k, s] of fromMeters) if (s.meters === meters.length) commonKwh.set(k, Math.round(s.kwh));
+  const commonFee = new Map<number, number>();
   for (const e of await prisma.electricityMonth.findMany({ where: { buildingId } })) {
     if (e.commonKwh !== null) commonKwh.set(e.year * 12 + e.month - 1, e.commonKwh);
+    if (e.commonPowerFeeNetMilli !== null) commonFee.set(e.year * 12 + e.month - 1, e.commonPowerFeeNetMilli);
     const b = bills.get(e.year * 12 + e.month - 1);
     if (b && b.kwh === null && (e.apartmentsKwh !== null || e.commonKwh !== null)) b.kwh = (e.apartmentsKwh ?? 0) + (e.commonKwh ?? 0);
   }
@@ -62,6 +64,7 @@ export default async function TariffsPage({ params }: { params: Promise<{ buildi
     commonKwh: commonKwh.get(k) ?? null,
     priceMicro: priceOf(k - 1),
     priceMonth: ymOf(k - 1),
+    powerFeeNetMilli: commonFee.get(k) ?? null,
     area: building.totalArea,
   });
 

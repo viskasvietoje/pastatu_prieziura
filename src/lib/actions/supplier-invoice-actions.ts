@@ -9,7 +9,7 @@ import { b2Config, putObject } from "@/lib/storage/b2";
 import { NO_PDFTOTEXT, pdfToText } from "@/lib/pdf-text";
 import { parseSupplierPdfText, type ParsedSupplierPdf } from "@/lib/supplier-pdf";
 import { ESO_TOLERANCE_MILLI, QUANTITY_UNIT, SUPPLIERS, supplierName, supplierPdfKey } from "@/lib/suppliers";
-import { priceSentence, recomputeElectricityPrice } from "@/lib/tariffs/electricity-price";
+import { priceSentence, recomputeElectricityPrice, storeCommonPowerFee } from "@/lib/tariffs/electricity-price";
 
 export type SupplierActionResult = { error?: string; success?: string; warning?: string };
 
@@ -93,6 +93,8 @@ export async function uploadSupplierPdfAction(buildingId: string, fd: FormData):
   const { supplier, year, month } = parsed;
   const where = { buildingId_supplier_year_month: { buildingId, supplier, year, month } };
   const existing = await prisma.supplierInvoice.findUnique({ where });
+  // The stairwells' and parking's power charge, for the common electricity.
+  if (parsed.powerFees?.length) await storeCommonPowerFee(buildingId, year, month, parsed.powerFees);
 
   if (parsed.kind === "statement" && existing && !existing.note?.includes("lapo")) {
     const diffs = esoDifferences(existing, parsed);

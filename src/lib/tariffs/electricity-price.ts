@@ -54,3 +54,28 @@ export function priceSentence(ym: string, r: Awaited<ReturnType<typeof recompute
   if (r.stored === r.priceMicro) return `Elektros tarifas ${ym}: ${f(r.priceMicro)} €/kWh be PVM (sutampa su įrašytu).`;
   return `Elektros tarifas ${ym} jau įrašytas ${f(r.stored!)} €/kWh — paliktas (iš sąskaitų gautųsi ${f(r.priceMicro)}; pakeisti galima Tarifų lange).`;
 }
+
+/**
+ * Stores the power charge (galios dedamoji) of the common meters — stairwells,
+ * parking: the CommonMeters with an ESO object number — from an ESO statement.
+ * It is not in the electricity price, so the common electricity carries it.
+ * Returns the sum without VAT, or null when none of the meters is on the statement.
+ */
+export async function storeCommonPowerFee(
+  buildingId: string,
+  year: number,
+  month: number,
+  fees: Array<{ objectNr: string; netMilli: number }>
+): Promise<number | null> {
+  const meters = await prisma.commonMeter.findMany({ where: { buildingId, esoObjectNumber: { not: null } } });
+  const objects = new Set(meters.map((m) => m.esoObjectNumber!.trim()));
+  const mine = fees.filter((f) => objects.has(f.objectNr));
+  if (mine.length === 0) return null;
+  const sum = mine.reduce((s, f) => s + f.netMilli, 0);
+  await prisma.electricityMonth.upsert({
+    where: { buildingId_year_month: { buildingId, year, month } },
+    create: { buildingId, year, month, commonPowerFeeNetMilli: sum, note: "Iš ESO išklotinės" },
+    update: { commonPowerFeeNetMilli: sum },
+  });
+  return sum;
+}
