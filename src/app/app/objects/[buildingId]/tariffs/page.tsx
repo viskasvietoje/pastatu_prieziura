@@ -52,7 +52,7 @@ export default async function TariffsPage({ params }: { params: Promise<{ buildi
   return (
     <>
       <BuildingHeader name={building.name} logoDataUrl={building.logoDataUrl} subtitle={`${building.address}, ${building.city}`} />
-      <TariffsView buildingId={buildingId} rows={rows} first={FIRST} canEdit={user.permissions.canManageTariffs} />
+      <TariffsView buildingId={buildingId} rows={rows} canEdit={user.permissions.canManageTariffs} />
     </>
   );
 }

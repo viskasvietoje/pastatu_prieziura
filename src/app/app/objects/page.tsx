@@ -49,7 +49,7 @@ export default async function ObjectsPage() {
                 )}
                 <div className="object-card-name">{b.name}</div>
                 <div className="object-card-meta">
-                  {b.city} · {b._count.units} patalpos
+                  {b.city} · {b._count.units} patalpos{b.totalArea ? ` · ${b.totalArea.toLocaleString("lt-LT")} m²` : ""}
                 </div>
               </div>
             ))}

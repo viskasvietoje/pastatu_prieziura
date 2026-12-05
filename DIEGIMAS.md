@@ -438,9 +438,11 @@ Puslapis „Tarifai“ rodo kiekvieno mėnesio kainas be PVM nuo 2025-01:
   laiptinės, parkingas, statyba) ÷ 1,21, suapvalinta iki 3 skaitmenų. Sąskaitų
   sumos ir kWh įvedamos mėnesio redagavimo lange.
 
-Mygtukas „⟳ Miesto gijos“ nuskaito mėnesius, kurie dar neturi šildymo kainos,
-„⟳“ eilutėje – vieno mėnesio kainas iš naujo. Einamojo mėnesio kaina
-preliminari. Visa istorija iš karto:
+Šildymo ir karšto vandens kainos atnaujinamos automatiškai: kiekvieno mėnesio
+2 d. nuo 12:00 (Vilniaus laiku) programa nuskaito praėjusio mėnesio galutines
+Miesto gijos kainas tiems objektams, kurie jas naudoja. Jei kaina dar
+nepaskelbta, bandoma kas valandą. Einamojo mėnesio kaina preliminari. Visa
+istorija iš karto:
 
 ```bash
 docker compose exec app npm run import:tariffs -- --building "Monopolio Namai" --from 2025-01
@@ -464,3 +466,18 @@ Lapo skaičiavimams peržiūrėti (reikšmės ir formulės):
 ```bash
 docker compose exec app npm run sheet:dump -- --sheet 1uN7slL9H-XJgFn1QFRw0izzkwrPFCNO4_PXxiF4Jxbo --tab Elektra --rows 1-30 --cols 3
 ```
+
+### Bendri skaitliukai (laiptinės, parkingas)
+
+Rodmenų puslapyje po butais – „Bendri skaitliukai“: elektros skaitliuko
+parodymas mėnesio pabaigoje ir suvartojimas. „Elektra“ lape yra tik
+suvartojimas, todėl parodymai suskaičiuojami: 2024-11 – 0, toliau pridedamas
+kiekvieno mėnesio suvartojimas. Kartu nustatomas bendras projekto plotas:
+
+```bash
+docker compose exec app npm run import:common-meters -- --building "Monopolio Namai" \
+  --sheet 1uN7slL9H-XJgFn1QFRw0izzkwrPFCNO4_PXxiF4Jxbo --total-area 4320
+```
+
+Tada ta pati komanda su `--apply`. Bendrą plotą galima keisti ir objekto
+redagavimo lange.

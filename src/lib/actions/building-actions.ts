@@ -104,6 +104,12 @@ export async function updateBuildingAction(
     return { error: "Prašome užpildyti visus laukus." };
   }
 
+  const areaText = String(formData.get("totalArea") ?? "").trim().replace(/\s/g, "").replace(",", ".");
+  const totalArea = areaText === "" ? null : Number(areaText);
+  if (totalArea !== null && (!Number.isFinite(totalArea) || totalArea <= 0)) {
+    return { error: "Neteisingas bendras plotas." };
+  }
+
   const logo = await readLogoDataUrl(formData);
   if (!logo.ok) {
     return { error: logo.error };
@@ -117,6 +123,7 @@ export async function updateBuildingAction(
       name,
       address,
       city,
+      totalArea,
       logoDataUrl: logo.dataUrl ?? (removeLogo ? null : undefined),
     },
   });
@@ -127,6 +134,7 @@ export async function updateBuildingAction(
       { label: "Pavadinimas", from: building.name, to: name },
       { label: "Adresas", from: building.address, to: address },
       { label: "Miestas", from: building.city, to: city },
+      { label: "Bendras plotas, m²", from: building.totalArea, to: totalArea },
     ]),
     logoChange,
   ]

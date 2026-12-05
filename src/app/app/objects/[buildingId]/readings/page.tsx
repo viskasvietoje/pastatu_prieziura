@@ -6,6 +6,7 @@ import { CUMULATIVE_FIELDS, lastKnownValues } from "@/lib/last-known";
 import { carryOverHeating } from "@/lib/close-month";
 import { BuildingHeader } from "@/components/building-header";
 import { ReadingsGrid, type UnitRow } from "./readings-grid";
+import { CommonMeters, type CommonMeterRow } from "./common-meters";
 
 function toFieldString(v: number | null | undefined) {
   return v === null || v === undefined ? "" : String(v);
@@ -87,6 +88,28 @@ export default async function ReadingsPage({
     return row;
   });
 
+  const meters = await prisma.commonMeter.findMany({
+    where: { buildingId },
+    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    include: {
+      readings: {
+        where: { OR: [{ year: { lt: year } }, { year, month: { lte: month } }] },
+        orderBy: [{ year: "desc" }, { month: "desc" }],
+        take: 2,
+      },
+    },
+  });
+  const meterRows: CommonMeterRow[] = meters.map((m) => {
+    const current = m.readings.find((r) => r.year === year && r.month === month);
+    const prev = m.readings.find((r) => r !== current);
+    return {
+      id: m.id,
+      name: m.name,
+      value: current?.electricity ?? null,
+      previous: prev ? { value: prev.electricity, label: `${prev.year}-${String(prev.month).padStart(2, "0")}` } : null,
+    };
+  });
+
   // Every year from the oldest data on, through 2100.
   const oldest = await prisma.meterReading.aggregate({
     where: { unit: { buildingId } },
@@ -117,6 +140,16 @@ export default async function ReadingsPage({
         isAdmin={user.isSystemRole}
         years={years}
         reporting={defaults}
+      />
+      <CommonMeters
+        key={`common-${year}-${month}`}
+        buildingId={buildingId}
+        year={year}
+        month={month}
+        meters={meterRows}
+        canEdit={user.permissions.canFillReadings}
+        locked={locked}
+        isAdmin={user.isSystemRole}
       />
     </>
   );

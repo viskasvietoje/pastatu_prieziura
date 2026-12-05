@@ -102,12 +102,15 @@ model Building {
   /// Small logo image, stored inline as a "data:image/...;base64,..." URL — no
   /// separate file storage needed for the handful of logos a building has.
   logoDataUrl String?
+  /// Bendras projekto (butų) plotas m², pvz. bendroms išlaidoms dalinti.
+  totalArea   Float?
   createdAt   DateTime @default(now())
 
   units             Unit[]
   buildingAccess    BuildingAccess[]
   tariffMonths      TariffMonth[]
   electricityMonths ElectricityMonth[]
+  commonMeters      CommonMeter[]
   invoices          Invoice[]
   payments          Payment[]
   payerAliases      PayerAlias[]
@@ -254,6 +257,35 @@ model MeterReading {
   createdAt DateTime @default(now())
 
   @@unique([unitId, year, month])
+}
+
+/// Bendrų patalpų skaitliukas (laiptinė, parkingas), nepriklausantis jokiam butui.
+model CommonMeter {
+  id              String               @id @default(cuid())
+  buildingId      String
+  building        Building             @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  name            String // „A laiptinė“
+  /// ESO objekto nr., kai skaitliukas ESO ataskaitoje.
+  esoObjectNumber String?
+  sortOrder       Int                  @default(0)
+  readings        CommonMeterReading[]
+  createdAt       DateTime             @default(now())
+
+  @@unique([buildingId, name])
+}
+
+/// Elektros skaitliuko parodymas mėnesio pabaigoje (kWh, kaupiamasis).
+model CommonMeterReading {
+  id          String      @id @default(cuid())
+  meterId     String
+  meter       CommonMeter @relation(fields: [meterId], references: [id], onDelete: Cascade)
+  year        Int
+  month       Int
+  electricity Float
+  updatedAt   DateTime    @updatedAt
+  createdAt   DateTime    @default(now())
+
+  @@unique([meterId, year, month])
 }
 
 enum MeterReadingStatus {

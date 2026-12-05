@@ -356,3 +356,5 @@ input.reading.legacy{color:#9a6d0b;background:#fffaf0;border-style:dashed}
 .tariff-modal .modal-head h3{font-size:20px;margin:0}
 .tariff-modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
 .tariff-section{font-size:14px;margin:22px 0 4px;color:#1d2a3c}
+.common-meters td.num,.common-meters th.num{text-align:right}
+.common-meters input.reading{margin-left:auto;text-align:right}

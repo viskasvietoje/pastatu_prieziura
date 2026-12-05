@@ -11,6 +11,7 @@ type Building = {
   address: string;
   city: string;
   logoDataUrl: string | null;
+  totalArea: number | null;
 };
 
 export function EditBuildingForm({ building }: { building: Building }) {
@@ -64,6 +65,16 @@ export function EditBuildingForm({ building }: { building: Building }) {
               <div className="auth-field">
                 <label htmlFor="edit-city">Miestas</label>
                 <input id="edit-city" name="city" type="text" required defaultValue={building.city} />
+              </div>
+              <div className="auth-field">
+                <label htmlFor="edit-area">Bendras projekto plotas, m²</label>
+                <input
+                  id="edit-area"
+                  name="totalArea"
+                  type="text"
+                  inputMode="decimal"
+                  defaultValue={building.totalArea === null ? "" : String(building.totalArea).replace(".", ",")}
+                />
               </div>
 
               {building.logoDataUrl && (

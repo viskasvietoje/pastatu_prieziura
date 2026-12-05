@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState, useTransition } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { CloseIcon, EditIcon } from "@/components/icons";
 import { MONTHS_LT } from "@/lib/readings";
 import {
@@ -9,12 +9,7 @@ import {
   electricityTotalKwh,
   type ElectricityInputs,
 } from "@/lib/tariffs/electricity";
-import {
-  saveTariffMonthAction,
-  syncMissingTariffsAction,
-  syncTariffMonthAction,
-  type TariffActionResult,
-} from "@/lib/actions/tariff-actions";
+import { saveTariffMonthAction } from "@/lib/actions/tariff-actions";
 
 export type TariffRow = {
   year: number;
@@ -65,29 +60,16 @@ const label = (r: { year: number; month: number }) => `${MONTHS_LT[r.month - 1]}
 export function TariffsView({
   buildingId,
   rows,
-  first,
   canEdit,
 }: {
   buildingId: string;
   rows: TariffRow[];
-  first: { year: number; month: number };
   canEdit: boolean;
 }) {
   const [editing, setEditing] = useState<TariffRow | null>(null);
-  const [message, setMessage] = useState<TariffActionResult | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [, startTransition] = useTransition();
-  const missingHeat = rows.filter((r) => !r.preliminary && r.heatingMicro === null).length;
   const missingElectricity = rows.filter((r) => !r.preliminary && r.electricityMicro === null).length;
 
-  const run = (key: string, fn: () => Promise<TariffActionResult>) => {
-    setBusy(key);
-    setMessage(null);
-    startTransition(async () => {
-      setMessage(await fn());
-      setBusy(null);
-    });
-  };
+
 
   return (
     <div className="panel">
@@ -95,26 +77,13 @@ export function TariffsView({
         <div>
           <h3>Tarifai pagal mėnesius</h3>
           <span className="muted">
-            Kainos be PVM. Šildymas ir karštas vanduo – Miesto gijos (verslui), šaltas vanduo ir skaitiklio mokestis – Vilniaus
-            vandenys.
+            Kainos be PVM. Šildymas ir karštas vanduo – Miesto gijos (verslui), atnaujinami automatiškai kiekvieno mėnesio 2 d.
+            12:00. Šaltas vanduo ir skaitiklio mokestis – Vilniaus vandenys.
           </span>
         </div>
-        {canEdit && (
-          <button
-            type="button"
-            className="btn"
-            disabled={busy !== null}
-            onClick={() => run("all", () => syncMissingTariffsAction(buildingId, first.year, first.month))}
-            title="Nuskaityti Miesto gijos kainas mėnesiams, kurie jų dar neturi"
-          >
-            {busy === "all" ? "Nuskaitoma…" : `⟳ Miesto gijos${missingHeat ? ` (trūksta ${missingHeat})` : ""}`}
-          </button>
-        )}
       </div>
-      {(message || missingElectricity > 0) && (
+      {missingElectricity > 0 && (
         <div className="tariff-messages">
-          {message?.error && <div className="notice error">{message.error}</div>}
-          {message?.success && <div className="notice success">{message.success}</div>}
           {missingElectricity > 0 && <div className="notice">Elektros kaina nenustatyta {missingElectricity} mėn.</div>}
         </div>
       )}
@@ -129,7 +98,6 @@ export function TariffsView({
                   <div className="th-unit">{c.unit}</div>
                 </th>
               ))}
-              <th>Pastaba</th>
               {canEdit && <th aria-label="Veiksmai" />}
             </tr>
           </thead>
@@ -152,19 +120,9 @@ export function TariffsView({
                       </td>
                     );
                   })}
-                  <td className="tariff-note">{r.note ?? <span className="muted">—</span>}</td>
                   {canEdit && (
                     <td>
                       <div className="tariff-actions">
-                      <button
-                        type="button"
-                        className="btn small"
-                        disabled={busy !== null}
-                        title="Nuskaityti šio mėnesio kainas iš Miesto gijos"
-                        onClick={() => run(key, () => syncTariffMonthAction(buildingId, r.year, r.month))}
-                      >
-                        {busy === key ? "…" : "⟳"}
-                      </button>
                       <button type="button" className="btn small" onClick={() => setEditing(r)} aria-label={`Redaguoti ${label(r)}`}>
                         <EditIcon />
                       </button>
@@ -245,10 +203,6 @@ function EditDialog({ buildingId, row, onClose }: { buildingId: string; row: Tar
                 </div>
               )
             )}
-            <div className="field">
-              <label htmlFor="note">Pastaba</label>
-              <input id="note" name="note" defaultValue={row.note ?? ""} />
-            </div>
           </div>
           <h4 className="tariff-section">Elektros kaina iš sąskaitų</h4>
           <p className="muted" style={{ margin: "0 0 12px" }}>
