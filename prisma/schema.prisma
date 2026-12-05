@@ -346,6 +346,8 @@ model TariffMonth {
   meterFeeMicro          Int?
   /// Bendra elektra €/m² (micro-EUR): bendrų skaitliukų kWh × elektros kaina ÷ objekto plotas.
   commonElectricityMicro Int?
+  /// Bendras šildymas €/m² (micro-EUR): (Miesto gijų sąskaita be PVM − butų sąskaitų „Šildymas“) ÷ objekto plotas.
+  commonHeatingMicro     Int?
   note                   String?
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt

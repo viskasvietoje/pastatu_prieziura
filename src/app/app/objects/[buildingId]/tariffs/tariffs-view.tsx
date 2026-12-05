@@ -6,6 +6,7 @@ import { MONTHS_LT } from "@/lib/readings";
 import Link from "next/link";
 import { electricityExplain, electricityPriceMicro, type ElectricityInputs } from "@/lib/tariffs/electricity";
 import { commonElectricityExplain, commonElectricityMicro, type CommonElectricityInputs } from "@/lib/tariffs/common-electricity";
+import { commonHeatingExplain, commonHeatingMicro, type CommonHeatingInputs } from "@/lib/tariffs/common-heating";
 import { saveTariffMonthAction } from "@/lib/actions/tariff-actions";
 
 export type TariffRow = {
@@ -18,12 +19,21 @@ export type TariffRow = {
   electricityMicro: number | null;
   commonElectricityMicro: number | null;
   common: CommonElectricityInputs;
+  commonHeatingMicro: number | null;
+  heating: CommonHeatingInputs;
   note: string | null;
   electricity: ElectricityInputs | null;
   preliminary: boolean;
 };
 
-type Field = "heatingMicro" | "hotWaterMicro" | "coldWaterMicro" | "meterFeeMicro" | "electricityMicro" | "commonElectricityMicro";
+type Field =
+  | "heatingMicro"
+  | "hotWaterMicro"
+  | "coldWaterMicro"
+  | "meterFeeMicro"
+  | "electricityMicro"
+  | "commonElectricityMicro"
+  | "commonHeatingMicro";
 const COLUMNS: Array<{ key: Field; label: string; unit: string; digits: number; source: string }> = [
   { key: "heatingMicro", label: "Šildymas", unit: "€/kWh", digits: 4, source: "Miesto gijos" },
   { key: "hotWaterMicro", label: "Karštas vanduo", unit: "€/m³", digits: 2, source: "Miesto gijos" },
@@ -39,18 +49,26 @@ const COLUMNS: Array<{ key: Field; label: string; unit: string; digits: number; 
       "Nuo 2026-11: ((visi kWh − butų kWh) × to mėnesio elektros kaina + laiptinių ir parkingo galios dedamoji) ÷ objekto plotas. " +
       "Iki 2026-10 – pagal lapą: bendros kWh × praėjusio mėnesio kaina ÷ plotas.",
   },
+  {
+    key: "commonHeatingMicro",
+    label: "Bendras šildymas",
+    unit: "€/m²",
+    digits: 4,
+    source: "(Miesto gijų sąskaita be PVM − butų sąskaitų „Šildymas“ suma) ÷ objekto plotas",
+  },
 ];
 
-/** What the bills or the meters give for the cell, and how. */
-function computedOf(r: TariffRow, key: Field): { value: number; explain: string; digits: number } | null {
+/** What the bills, meters or invoices give for the cell (value null: not yet), and how. */
+function computedOf(r: TariffRow, key: Field): { value: number | null; explain: string; digits: number } | null {
   if (key === "electricityMicro" && r.electricity) {
     const v = electricityPriceMicro(r.electricity);
     return v === null ? null : { value: v, explain: `Iš sąskaitų: ${electricityExplain(r.electricity)}`, digits: 3 };
   }
   if (key === "commonElectricityMicro") {
     const v = commonElectricityMicro(r.common);
-    return v === null ? null : { value: v, explain: `Apskaičiuota: ${commonElectricityExplain(r.common)}`, digits: 4 };
+    return v === null ? null : { value: v, explain: commonElectricityExplain(r.common), digits: 4 };
   }
+  if (key === "commonHeatingMicro") return { value: commonHeatingMicro(r.heating), explain: commonHeatingExplain(r.heating), digits: 4 };
   return null;
 }
 
@@ -80,10 +98,6 @@ export function TariffsView({
       <div className="panel-title">
         <div>
           <h3>Tarifai pagal mėnesius</h3>
-          <span className="muted">
-            Kainos be PVM. Šildymas ir karštas vanduo – Miesto gijos (verslui), atnaujinami automatiškai kiekvieno mėnesio 2 d.
-            12:00. Šaltas vanduo ir skaitiklio mokestis – Vilniaus vandenys.
-          </span>
         </div>
       </div>
       {missingElectricity > 0 && (
@@ -115,25 +129,21 @@ export function TariffsView({
                     {r.preliminary && <div className="muted">einamasis, kainos preliminarios</div>}
                   </td>
                   {COLUMNS.map((c) => {
+                    // A stored tariff is what was billed: shown as it is. An empty one shows what would be worked out.
                     const v = fmt(r[c.key], c.digits);
-                    const calc = computedOf(r, c.key);
-                    const word = c.key === "electricityMicro" ? "sąskaitas" : "skaičiavimą";
-                    const sub =
-                      calc === null
-                        ? null
-                        : v === null
-                          ? "apskaičiuota, neįrašyta"
-                          : calc.value === r[c.key]
-                            ? `pagal ${word}`
-                            : `${c.key === "electricityMicro" ? "iš sąskaitų" : "apskaičiuota"} ${fmtCalc(calc.value, calc.digits)}`;
+                    const calc = v === null ? computedOf(r, c.key) : null;
                     return (
                       <td
                         key={c.key}
-                        className={`num${v === null && calc === null && !r.preliminary ? " tariff-missing" : ""}`}
+                        className={`num${v === null && calc?.value == null && !r.preliminary ? " tariff-missing" : ""}`}
                         title={calc?.explain}
                       >
-                        {v ?? (calc ? <span className="muted">{fmtCalc(calc.value, calc.digits)}</span> : <span className="muted">—</span>)}
-                        {sub && <div className="th-unit">{sub}</div>}
+                        {v ??
+                          (calc?.value != null ? (
+                            <span className="muted">{fmtCalc(calc.value, calc.digits)}</span>
+                          ) : (
+                            <span className="muted">—</span>
+                          ))}
                       </td>
                     );
                   })}
@@ -161,6 +171,7 @@ function EditDialog({ buildingId, row, onClose }: { buildingId: string; row: Tar
   const [state, action, pending] = useActionState(saveTariffMonthAction.bind(null, buildingId, row.year, row.month), {});
   const computed = row.electricity ? electricityPriceMicro(row.electricity) : null;
   const common = computedOf(row, "commonElectricityMicro");
+  const heating = computedOf(row, "commonHeatingMicro");
   useEffect(() => {
     if (state.success) onClose();
   }, [state, onClose]);
@@ -192,7 +203,11 @@ function EditDialog({ buildingId, row, onClose }: { buildingId: string; row: Tar
                     inputMode="decimal"
                     defaultValue={row[c.key] === null ? "" : String(row[c.key]! / 1_000_000).replace(".", ",")}
                     placeholder={
-                      c.key === "commonElectricityMicro" && common ? `apskaičiuota ${fmtCalc(common.value, 4)}` : "nenustatyta"
+                      c.key === "commonElectricityMicro" && common?.value != null
+                        ? `apskaičiuota ${fmtCalc(common.value, 4)}`
+                        : c.key === "commonHeatingMicro" && heating?.value != null
+                          ? `apskaičiuota ${fmtCalc(heating.value, 4)}`
+                          : "nenustatyta"
                     }
                   />
                 </div>
@@ -205,8 +220,11 @@ function EditDialog({ buildingId, row, onClose }: { buildingId: string; row: Tar
             nekeičiamos automatiškai.
           </p>
           <p className="muted small-note">
-            Bendra elektra: {common ? common.explain.replace("Apskaičiuota: ", "") : "trūksta duomenų"}. Palikus tuščią, rodoma
-            apskaičiuota reikšmė; įrašoma tik tai, ką įvedate.
+            Bendra elektra: {common ? common.explain : "trūksta duomenų"}.
+            <br />
+            Bendras šildymas: {heating?.explain}
+            <br />
+            Palikus tuščią, rodoma apskaičiuota reikšmė; įrašoma tik tai, ką įvedate.
           </p>
           {state.error && <div className="notice error" style={{ marginTop: 12 }}>{state.error}</div>}
           <div className="tariff-modal-actions">

@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { BuildingHeader } from "@/components/building-header";
 import { lastFinalMonth } from "@/lib/tariffs/sync";
 import { electricityPriceMicro, type ElectricityInputs } from "@/lib/tariffs/electricity";
+import type { CommonHeatingInputs } from "@/lib/tariffs/common-heating";
 import { commonElectricityMethod, type CommonElectricityInputs } from "@/lib/tariffs/common-electricity";
 import { TariffsView, type TariffRow } from "./tariffs-view";
 
@@ -72,6 +73,30 @@ export default async function TariffsPage({ params }: { params: Promise<{ buildi
     };
   };
 
+  // Common heating: the Miesto gijos invoice less the apartments' own heating.
+  const heatInvoices = new Map(
+    (await prisma.supplierInvoice.findMany({ where: { buildingId, supplier: "MIESTO_GIJOS" } })).map((i) => [i.year * 12 + i.month - 1, i.netMilli])
+  );
+  const heatBilled = new Map<number, { milli: number; invoices: number; lines: number }>();
+  const isHeating = (l: { service: string | null; name: string }) =>
+    l.service === "HEATING" || (/šild|sild/i.test(l.name) && !/bendr/i.test(l.name));
+  for (const inv of await prisma.invoice.findMany({
+    where: { buildingId, status: { not: "DRAFT" } },
+    select: { year: true, month: true, lines: { select: { service: true, name: true, sumMilli: true } } },
+  })) {
+    const k = inv.year * 12 + inv.month - 1;
+    const h = inv.lines.filter(isHeating);
+    const b = heatBilled.get(k) ?? { milli: 0, invoices: 0, lines: 0 };
+    heatBilled.set(k, { milli: b.milli + h.reduce((sum, l) => sum + l.sumMilli, 0), invoices: b.invoices + 1, lines: b.lines + (h.length ? 1 : 0) });
+  }
+  const heatingOf = (k: number): CommonHeatingInputs => ({
+    supplierNetMilli: heatInvoices.get(k) ?? null,
+    apartmentsMilli: heatBilled.get(k)?.milli ?? 0,
+    invoices: heatBilled.get(k)?.invoices ?? 0,
+    heatingLines: heatBilled.get(k)?.lines ?? 0,
+    area: building.totalArea,
+  });
+
   const rows: TariffRow[] = [];
   for (let k = current; k >= first; k--) {
     const t = byKey.get(k);
@@ -85,6 +110,8 @@ export default async function TariffsPage({ params }: { params: Promise<{ buildi
       electricityMicro: t?.electricityMicro ?? null,
       commonElectricityMicro: t?.commonElectricityMicro ?? null,
       common: commonOf(k),
+      commonHeatingMicro: t?.commonHeatingMicro ?? null,
+      heating: heatingOf(k),
       note: t?.note ?? null,
       electricity: bills.get(k) ?? null,
       preliminary: k === current,

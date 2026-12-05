@@ -32,6 +32,7 @@ const FIELDS = [
   ["meterFeeMicro", "Skaitiklio mokestis"],
   ["electricityMicro", "Elektra"],
   ["commonElectricityMicro", "Bendra elektra"],
+  ["commonHeatingMicro", "Bendras šildymas"],
 ] as const;
 
 export async function saveTariffMonthAction(
