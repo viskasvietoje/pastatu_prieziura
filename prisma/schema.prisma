@@ -334,19 +334,21 @@ model UnitServiceLine {
 
 /// Objekto tarifai vienam mėnesiui — visada matoma, kas kurį mėnesį taikyta.
 model TariffMonth {
-  id               String   @id @default(cuid())
-  buildingId       String
-  building         Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
-  year             Int
-  month            Int
-  coldWaterMicro   Int?
-  hotWaterMicro    Int?
-  heatingMicro     Int?
-  electricityMicro Int?
-  meterFeeMicro    Int?
-  note             String?
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  id                     String   @id @default(cuid())
+  buildingId             String
+  building               Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  year                   Int
+  month                  Int
+  coldWaterMicro         Int?
+  hotWaterMicro          Int?
+  heatingMicro           Int?
+  electricityMicro       Int?
+  meterFeeMicro          Int?
+  /// Bendra elektra €/m² (micro-EUR): bendrų skaitliukų kWh × elektros kaina ÷ objekto plotas.
+  commonElectricityMicro Int?
+  note                   String?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
 
   @@unique([buildingId, year, month])
 }

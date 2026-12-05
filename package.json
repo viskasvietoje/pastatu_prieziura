@@ -15,6 +15,7 @@
     "storage:check": "tsx scripts/storage-check.ts",
     "import:tariffs": "tsx scripts/import-tariffs.ts",
     "import:electricity": "tsx scripts/import-electricity.ts",
+    "import:common-electricity": "tsx scripts/import-common-electricity.ts",
     "import:common-meters": "tsx scripts/import-common-meters.ts",
     "readings:electricity": "tsx scripts/electricity-readings.ts",
     "import:supplier-invoices": "tsx scripts/import-supplier-invoices.ts",

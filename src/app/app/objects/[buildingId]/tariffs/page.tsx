@@ -4,7 +4,8 @@ import { requireBuilding } from "@/lib/building-guard";
 import { prisma } from "@/lib/prisma";
 import { BuildingHeader } from "@/components/building-header";
 import { lastFinalMonth } from "@/lib/tariffs/sync";
-import type { ElectricityInputs } from "@/lib/tariffs/electricity";
+import { electricityPriceMicro, type ElectricityInputs } from "@/lib/tariffs/electricity";
+import type { CommonElectricityInputs } from "@/lib/tariffs/common-electricity";
 import { TariffsView, type TariffRow } from "./tariffs-view";
 
 /** Tariffs are kept from this month on (the Buh sheet history starts here). */
@@ -28,7 +29,24 @@ export default async function TariffsPage({ params }: { params: Promise<{ buildi
     if (i.supplier === "ESO") Object.assign(b, { esoNetMilli: i.netMilli, powerFeeNetMilli: i.powerFeeNetMilli, kwh: i.kwh ?? b.kwh });
     else b.supplierNetMilli = i.netMilli;
   }
+  // Common kWh (all − apartments), as the sheet's row 26 takes it; the stairwell and
+  // parking meters' consumption when the split is not in.
+  const commonKwh = new Map<number, number>();
+  const meters = await prisma.commonMeter.findMany({ where: { buildingId }, include: { readings: true } });
+  const fromMeters = new Map<number, { kwh: number; meters: number }>();
+  for (const m of meters) {
+    const byKey = new Map(m.readings.map((r) => [r.year * 12 + r.month - 1, r.electricity]));
+    for (const [k, v] of byKey) {
+      const prev = byKey.get(k - 1);
+      if (prev === undefined) continue;
+      const s = fromMeters.get(k) ?? { kwh: 0, meters: 0 };
+      fromMeters.set(k, { kwh: s.kwh + (v - prev), meters: s.meters + 1 });
+    }
+  }
+  // Only months where every meter has both readings.
+  for (const [k, s] of fromMeters) if (s.meters === meters.length) commonKwh.set(k, Math.round(s.kwh));
   for (const e of await prisma.electricityMonth.findMany({ where: { buildingId } })) {
+    if (e.commonKwh !== null) commonKwh.set(e.year * 12 + e.month - 1, e.commonKwh);
     const b = bills.get(e.year * 12 + e.month - 1);
     if (b && b.kwh === null && (e.apartmentsKwh !== null || e.commonKwh !== null)) b.kwh = (e.apartmentsKwh ?? 0) + (e.commonKwh ?? 0);
   }
@@ -36,6 +54,16 @@ export default async function TariffsPage({ params }: { params: Promise<{ buildi
   const last = lastFinalMonth();
   const current = last.year * 12 + last.month; // the month after the last final one
   const first = Math.min(FIRST.year * 12 + FIRST.month - 1, ...stored.map((t) => t.year * 12 + t.month - 1));
+
+  const ymOf = (k: number) => `${Math.floor(k / 12)}-${String((k % 12) + 1).padStart(2, "0")}`;
+  /** The price apartments were billed that month, else the one worked out from its invoices. */
+  const priceOf = (k: number) => byKey.get(k)?.electricityMicro ?? (bills.has(k) ? electricityPriceMicro(bills.get(k)!) : null);
+  const commonOf = (k: number): CommonElectricityInputs => ({
+    commonKwh: commonKwh.get(k) ?? null,
+    priceMicro: priceOf(k - 1),
+    priceMonth: ymOf(k - 1),
+    area: building.totalArea,
+  });
 
   const rows: TariffRow[] = [];
   for (let k = current; k >= first; k--) {
@@ -48,6 +76,8 @@ export default async function TariffsPage({ params }: { params: Promise<{ buildi
       coldWaterMicro: t?.coldWaterMicro ?? null,
       meterFeeMicro: t?.meterFeeMicro ?? null,
       electricityMicro: t?.electricityMicro ?? null,
+      commonElectricityMicro: t?.commonElectricityMicro ?? null,
+      common: commonOf(k),
       note: t?.note ?? null,
       electricity: bills.get(k) ?? null,
       preliminary: k === current,
