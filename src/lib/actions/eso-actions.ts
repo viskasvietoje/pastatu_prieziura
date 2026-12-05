@@ -130,9 +130,36 @@ export async function parseEsoAction(buildingId: string, formData: FormData): Pr
   const readingKey = (unitId: string, year: number, month: number) => `${unitId}|${year}|${month}`;
   const readingMap = new Map(readings.map((r) => [readingKey(r.unitId, r.year, r.month), r]));
 
+  // Stairwell / parking meters are matched by their ESO object number.
+  const commonMeters = await prisma.commonMeter.findMany({
+    where: { buildingId, esoObjectNumber: { not: null } },
+    include: { readings: { where: { OR: periods } } },
+  });
+  const meterByObject = new Map(commonMeters.map((m) => [m.esoObjectNumber!, m]));
+
   const rows: EsoRow[] = [];
   const unmatched: EsoUnmatched[] = [];
   for (const { e, unit } of matched) {
+    const meter = !unit ? meterByObject.get(e.objectNr) : undefined;
+    if (meter) {
+      const value = meter.readings.find((r) => r.year === e.year && r.month === e.month)?.electricity ?? null;
+      rows.push({
+        objectNr: e.objectNr,
+        unitId: `meter:${meter.id}`,
+        unitLabel: meter.name,
+        meterNumber: e.meterNumber,
+        systemMeter: null,
+        year: e.year,
+        month: e.month,
+        from: e.from,
+        to: e.to,
+        difference: e.difference,
+        warning: e.warning,
+        current: { value, legacy: false },
+        check: value === null ? "empty" : value === e.to ? "approved" : "conflict",
+      });
+      continue;
+    }
     if (!unit) {
       unmatched.push({
         objectNr: e.objectNr,
@@ -202,7 +229,39 @@ export async function applyEsoAction(
   const unitById = new Map(units.map((u) => [u.id, u]));
 
   let applied = 0;
+  const prevOf = (year: number, month: number) => (month === 1 ? { year: year - 1, month: 12 } : { year, month: month - 1 });
+
+  // Stairwell / parking meters.
+  const meterItems = items.filter((i) => i.unitId.startsWith("meter:"));
+  const meters = await prisma.commonMeter.findMany({
+    where: { buildingId, id: { in: meterItems.map((i) => i.unitId.slice(6)) } },
+  });
+  for (const item of meterItems) {
+    const meter = meters.find((m) => m.id === item.unitId.slice(6));
+    if (!meter || !Number.isFinite(item.to) || item.to < 0) continue;
+    const prev = prevOf(item.year, item.month);
+    const hasPrev = await prisma.commonMeterReading.findUnique({
+      where: { meterId_year_month: { meterId: meter.id, year: prev.year, month: prev.month } },
+    });
+    if (!hasPrev) {
+      await prisma.commonMeterReading.create({ data: { meterId: meter.id, year: prev.year, month: prev.month, electricity: item.from } });
+    }
+    await prisma.commonMeterReading.upsert({
+      where: { meterId_year_month: { meterId: meter.id, year: item.year, month: item.month } },
+      create: { meterId: meter.id, year: item.year, month: item.month, electricity: item.to },
+      update: { electricity: item.to },
+    });
+    applied++;
+    await logAction(
+      { id: user.id, name: user.name, organizationId: user.organizationId },
+      "reading.eso",
+      `ESO ${series ?? ""}: ${building.name}, ${meter.name}, ${MONTHS_LT[item.month - 1].toLowerCase()} ${item.year}: Elektra → ${item.to} (nuo ${item.from}, skirtumas ${item.difference})`,
+      { entityType: "building", entityId: buildingId }
+    );
+  }
+
   for (const item of items) {
+    if (item.unitId.startsWith("meter:")) continue;
     const unit = unitById.get(item.unitId);
     if (!unit || !Number.isFinite(item.to) || item.to < 0) continue;
     const { year, month } = item;
@@ -217,6 +276,20 @@ export async function applyEsoAction(
       electricity: item.to,
     };
     const status = readingState(values, unit.trackElectricity) === "ok" ? "SUBMITTED" : "DRAFT";
+    // Without a reading for the month before, the month's consumption would be
+    // unknown: the statement's „Rodmuo nuo“ is that reading.
+    const prev = prevOf(year, month);
+    const prevReading = await prisma.meterReading.findUnique({
+      where: { unitId_year_month: { unitId: unit.id, year: prev.year, month: prev.month } },
+      select: { electricity: true, electricityLegacy: true },
+    });
+    if (!prevReading || prevReading.electricity === null || prevReading.electricityLegacy) {
+      await prisma.meterReading.upsert({
+        where: { unitId_year_month: { unitId: unit.id, year: prev.year, month: prev.month } },
+        create: { unitId: unit.id, year: prev.year, month: prev.month, electricity: item.from, electricityLegacy: false, status: "DRAFT" },
+        update: { electricity: item.from, electricityLegacy: false },
+      });
+    }
     await prisma.meterReading.upsert({
       where: { unitId_year_month: { unitId: unit.id, year, month } },
       create: { unitId: unit.id, year, month, electricity: item.to, electricityLegacy: false, status },

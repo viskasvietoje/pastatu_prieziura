@@ -8,12 +8,17 @@
  *     --sheet 1uN7slL9H-XJgFn1QFRw0izzkwrPFCNO4_PXxiF4Jxbo [--tab Elektra] [--start 2024-10] \
  *     [--total-area 4320] [--apply]
  *
+ * --eso <PDF>: an ESO „išplėstinė skaičiuotė“. The meters did not start at 0:
+ * each one's history is shifted so that the month before the statement reads
+ * its „Rodmuo nuo“, and the statement month is set to „Rodmuo iki“.
+ *
  * Meters (created when missing): A laiptinė, B laiptinė, C laiptinė — rows under
  * „Laiptine, kWt“ (B column AA, BB, CC) — and Parkingas („Parking, kWt“).
  */
 import { readFileSync } from "node:fs";
 import { JWT } from "google-auth-library";
 import { PrismaClient } from "@prisma/client";
+import { readEsoPdf } from "../src/lib/eso-file";
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -47,6 +52,8 @@ async function main() {
     process.exit(1);
   }
   const startKey = Number(startM[1]) * 12 + Number(startM[2]) - 1;
+  const esoPath = arg("eso");
+  const eso = esoPath ? await readEsoPdf(esoPath) : null;
 
   const keyFile = process.env.GOOGLE_APPLICATION_CREDENTIALS ?? "/app/secrets/google-service-account.json";
   const key = JSON.parse(readFileSync(keyFile, "utf8")) as { client_email: string; private_key: string };
@@ -87,6 +94,26 @@ async function main() {
       if (key <= startKey || used === null) continue;
       total += used;
       readings.push({ key, value: total, used });
+    }
+    const e = eso?.entries.find((x) => x.objectNr === m.eso);
+    if (e) {
+      const k = e.year * 12 + e.month - 1;
+      const at = (key: number) => [...readings].reverse().find((r) => r.key <= key)?.value ?? 0;
+      const offset = Math.round((e.from - at(k - 1)) * 100) / 100;
+      if (offset !== 0) {
+        for (const r of readings) r.value = Math.round((r.value + offset) * 100) / 100;
+        skipped.push(`pradinis parodymas ${offset} (pagal ESO ${ym(k)} „Rodmuo nuo“ ${e.from})`);
+      }
+      const used = Math.round((at(k) - at(k - 1)) * 100) / 100;
+      if (used !== e.difference) skipped.push(`${ym(k)}: lape ${used} kWh, ESO ${e.difference} kWh — imama ESO`);
+      for (const [key, value] of [[k - 1, e.from], [k, e.to]] as const) {
+        const r = readings.find((x) => x.key === key);
+        if (r) r.value = value;
+        else readings.push({ key, value, used: null });
+      }
+      readings.sort((a, b) => a.key - b.key);
+    } else if (eso) {
+      skipped.push("ESO išklotinėje nerasta — paliekama pagal lapą");
     }
     return { meter: m, readings, skipped };
   });

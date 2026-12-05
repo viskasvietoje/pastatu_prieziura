@@ -10,11 +10,20 @@
  *
  * Real meter readings already in the system (e.g. from an ESO statement) are
  * never overwritten: they are compared with the calculated ones instead.
+ *
+ * --eso <PDF>: an ESO „išplėstinė skaičiuotė“ for the last month. Meters did not
+ * all start at 0, so each apartment in it gets its whole history shifted so that
+ * the month before reads the statement's „Rodmuo nuo“, and the statement month
+ * is set to „Rodmuo iki“. Up to that month the sheet and the statement win over
+ * what is stored. Apartments not in the statement (contract moved to the owner)
+ * keep the sheet's values.
  */
 import { readFileSync } from "node:fs";
 import { JWT } from "google-auth-library";
 import { PrismaClient } from "@prisma/client";
 import { normalizeMeterNumber, parseElectricitySheet } from "../src/lib/sheet-readings-parser";
+import { normalizeMeter } from "../src/lib/eso-parser";
+import { readEsoPdf } from "../src/lib/eso-file";
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -30,6 +39,14 @@ async function main() {
   const tabs = (arg("tabs") ?? "AA-E,BB-E,CC-E").split(",").map((t) => t.trim()).filter(Boolean);
   const startM = /^(\d{4})-(\d{2})$/.exec(arg("start") ?? "2024-10");
   const apply = process.argv.includes("--apply");
+  const esoPath = arg("eso");
+  const eso = esoPath ? await readEsoPdf(esoPath) : null;
+  const esoMonths = new Set(eso?.entries.map((e) => e.year * 12 + e.month - 1));
+  if (eso && esoMonths.size !== 1) {
+    console.error("ESO išklotinėje turi būti vieno mėnesio duomenys.");
+    process.exit(1);
+  }
+  const esoKey = eso ? [...esoMonths][0] : null;
   if (!buildingName || !sheetId || !startM) {
     console.error('Naudojimas: --building "<objektas>" --sheet <id arba nuoroda> [--tabs AA-E,BB-E,CC-E] [--start YYYY-MM] [--apply]');
     process.exit(1);
@@ -83,7 +100,24 @@ async function main() {
       select: { unitId: true, year: true, month: true, electricity: true, electricityLegacy: true },
     });
     const real = new Map<string, number>();
-    for (const r of existing) if (!r.electricityLegacy) real.set(`${r.unitId}|${r.year * 12 + r.month - 1}`, r.electricity!);
+    for (const r of existing) {
+      const k = r.year * 12 + r.month - 1;
+      // With a statement, months up to it are rebuilt from the sheet and the statement.
+      if (!r.electricityLegacy && !(esoKey !== null && k <= esoKey)) real.set(`${r.unitId}|${k}`, r.electricity!);
+    }
+
+    // Statement lines by apartment.
+    const byProject = new Map(units.filter((u) => u.projectNumber).map((u) => [u.projectNumber!.toUpperCase(), u]));
+    const byEsoMeter = new Map(units.filter((u) => u.meterNumber).map((u) => [normalizeMeter(u.meterNumber!), u]));
+    const esoByUnit = new Map<string, NonNullable<typeof eso>["entries"][number]>();
+    for (const e of eso?.entries ?? []) {
+      const unit = (e.projectNumber && byProject.get(e.projectNumber)) || (e.meterNumber && byEsoMeter.get(e.meterNumber)) || null;
+      if (unit) esoByUnit.set(unit.id, e);
+    }
+    const shifted: string[] = [];
+    const usageDiff: string[] = [];
+    const notInEso: string[] = [];
+    const seriesUnits = new Set<string>();
 
     type Write = { unitId: string; key: number; value: number };
     const writes: Write[] = [];
@@ -102,6 +136,27 @@ async function main() {
         total = round(total + u.months.get(k)!);
         series.push({ key: k, value: total });
       }
+      seriesUnits.add(unit.id);
+      const code = unit.projectNumber ?? meter;
+      const e = esoByUnit.get(unit.id);
+      if (e && esoKey !== null) {
+        const at = (k: number) => [...series].reverse().find((x) => x.key <= k)?.value ?? 0;
+        const offset = round(e.from - at(esoKey - 1));
+        if (offset !== 0) {
+          for (const x of series) x.value = round(x.value + offset);
+          shifted.push(`${code}: pradinis parodymas ${offset}${offset < 0 ? " — NEIGIAMAS, patikrinkite (gal pakeistas skaitliukas?)" : ""}`);
+        }
+        const calcUsage = round(at(esoKey) - at(esoKey - 1));
+        if (calcUsage !== e.difference) usageDiff.push(`${code} ${ym(esoKey)}: lape ${calcUsage} kWh, ESO ${e.difference} kWh`);
+        const prev = series.find((x) => x.key === esoKey - 1);
+        if (prev) prev.value = e.from;
+        else series.push({ key: esoKey - 1, value: e.from });
+        const cur = series.find((x) => x.key === esoKey);
+        if (cur) cur.value = e.to;
+        else series.push({ key: esoKey, value: e.to });
+      } else if (eso && u.months.size > 0) {
+        notInEso.push(code);
+      }
       for (const s of series) {
         const r = real.get(`${unit.id}|${s.key}`);
         if (r !== undefined) {
@@ -113,7 +168,23 @@ async function main() {
       }
     }
 
+    // Apartments only in the statement (no sheet history): the statement's two readings.
+    for (const [unitId, e] of esoByUnit) {
+      if (seriesUnits.has(unitId) || esoKey === null) continue;
+      writes.push({ unitId, key: esoKey - 1, value: e.from }, { unitId, key: esoKey, value: e.to });
+    }
+
     console.log(`Skaitliukų lapuose: ${usage.size}, rasta butų: ${usage.size - unknown.length}`);
+    if (eso && esoKey !== null) {
+      console.log(`\nESO išklotinė ${eso.series ?? ""} už ${ym(esoKey)}: butų ${esoByUnit.size}`);
+      console.log(`Pastumta istorija (skaitliukas startavo ne nuo 0) — ${shifted.length}:`);
+      for (const x of shifted) console.log(`  ${x}`);
+      if (usageDiff.length) {
+        console.log(`${ym(esoKey)} suvartojimas nesutampa su ESO — imama ESO (${usageDiff.length}):`);
+        for (const x of usageDiff) console.log(`  ${x}`);
+      }
+      console.log(`Nėra ESO išklotinėje — paliekama pagal lapą (${notInEso.length}): ${notInEso.sort((a, b) => a.localeCompare(b, "lt", { numeric: true })).join(", ")}`);
+    }
     console.log(`Parodymų bus įrašyta: ${writes.length} (${ym(startKey)} – 0, toliau suvartojimo suma)`);
     if (unknown.length) console.log(`Nerasti skaitliukai (${unknown.length}): ${unknown.sort().join(", ")}`);
     if (compare.length) {

@@ -274,6 +274,21 @@ docker compose exec app npm run readings:electricity -- --building "Monopolio Na
 
 Tada ta pati komanda su `--apply`.
 
+Skaitliukai startavo ne nuo 0, todėl istoriją reikia sulyginti su paskutine ESO
+išklotine. Įkelkite PDF į `/opt/pastatai/import/` ir pridėkite `--eso`:
+
+```bash
+docker compose exec app npm run readings:electricity -- --building "Monopolio Namai" \
+  --sheet 1uN7slL9H-XJgFn1QFRw0izzkwrPFCNO4_PXxiF4Jxbo --eso /app/import/eso-2026-10.pdf
+```
+
+Kiekvieno išklotinėje esančio buto visa istorija pastumiama taip, kad
+ankstesnis mėnuo sutaptų su „Rodmuo nuo“, o išklotinės mėnuo – „Rodmuo iki“.
+Butai, kurių išklotinėje nėra (sutartis perrašyta savininkui), lieka pagal
+lapą. Ta pati `--eso` parinktis yra ir `import:common-meters` (laiptinės,
+parkingas). Vėlesnius mėnesius įkelkite per Administratoriaus panelė → ESO:
+ten priskiriami ir butai, ir laiptinės bei parkingas.
+
 ## Finansų perkėlimas iš komunalinių sąskaitų sistemos
 
 Importas perkelia vieno objekto sąskaitų istoriją: iš senos sistemos (LXC 108,
