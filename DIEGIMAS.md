@@ -441,7 +441,7 @@ Puslapis „Tarifai“ rodo kiekvieno mėnesio kainas be PVM nuo 2025-01:
 Šildymo ir karšto vandens kainos atnaujinamos automatiškai: kiekvieno mėnesio
 2 d. nuo 12:00 (Vilniaus laiku) programa nuskaito praėjusio mėnesio galutines
 Miesto gijos kainas tiems objektams, kurie jas naudoja. Jei kaina dar
-nepaskelbta, bandoma kas valandą. Einamojo mėnesio kaina preliminari. Visa
+nepaskelbta, bandoma kitą dieną tuo pačiu metu (12:00). Einamojo mėnesio kaina preliminari. Visa
 istorija iš karto:
 
 ```bash
@@ -471,7 +471,7 @@ docker compose exec app npm run sheet:dump -- --sheet 1uN7slL9H-XJgFn1QFRw0izzkw
 
 Rodmenų puslapyje po butais – „Bendri skaitliukai“: elektros skaitliuko
 parodymas mėnesio pabaigoje ir suvartojimas. „Elektra“ lape yra tik
-suvartojimas, todėl parodymai suskaičiuojami: 2024-11 – 0, toliau pridedamas
+suvartojimas, todėl parodymai suskaičiuojami: 2024-10 – 0, toliau pridedamas
 kiekvieno mėnesio suvartojimas. Kartu nustatomas bendras projekto plotas:
 
 ```bash

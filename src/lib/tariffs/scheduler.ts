@@ -5,11 +5,11 @@ import { externalPrices, lastFinalMonth, saveExternalPrices } from "@/lib/tariff
  * Miesto gijos publishes the final price of a month early in the next one.
  * From the 2nd of each month, 12:00 Vilnius time (EET/EEST), the previous
  * month's heating and hot water prices are fetched for every building that
- * uses them (has a heating price in any month). A month that is not published
- * yet, or a failed request, is tried again every hour until it succeeds.
+ * uses them (has a heating price in any month). One try a day, between 12:00
+ * and 13:00: if the price is not published yet (or the request fails), the
+ * next try is the following day at the same time.
  */
 const CHECK_EVERY_MS = 10 * 60 * 1000;
-const RETRY_AFTER_MS = 60 * 60 * 1000;
 
 function vilniusNow(now = new Date()) {
   const p = new Intl.DateTimeFormat("en-GB", {
@@ -24,13 +24,15 @@ function vilniusNow(now = new Date()) {
   return { year: v("year"), month: v("month"), day: v("day"), hour: v("hour") };
 }
 
-let lastAttempt = 0;
+/** Vilnius date of the last try, "YYYY-MM-DD". */
+let lastAttemptDay = "";
 let running = false;
 
 async function tick() {
   const now = vilniusNow();
-  if (now.day < 2 || (now.day === 2 && now.hour < 12)) return;
-  if (running || Date.now() - lastAttempt < RETRY_AFTER_MS) return;
+  const today = `${now.year}-${now.month}-${now.day}`;
+  if (now.day < 2 || now.hour !== 12) return;
+  if (running || lastAttemptDay === today) return;
 
   const { year, month } = lastFinalMonth();
   const users = await prisma.tariffMonth.findMany({
@@ -51,7 +53,7 @@ async function tick() {
   if (todo.length === 0) return;
 
   running = true;
-  lastAttempt = Date.now();
+  lastAttemptDay = today;
   try {
     const prices = await externalPrices(year, month);
     for (const buildingId of todo) {
@@ -72,7 +74,7 @@ async function tick() {
     }
     console.log(`[tarifai] ${year}-${month}: Miesto gijos kainos atnaujintos (${todo.length} obj.)`);
   } catch (err) {
-    console.warn(`[tarifai] ${year}-${month}: Miesto gijos kainų gauti nepavyko, bandoma po valandos —`, (err as Error).message);
+    console.warn(`[tarifai] ${year}-${month}: Miesto gijos kainų gauti nepavyko, bandoma rytoj 12:00 —`, (err as Error).message);
   } finally {
     running = false;
   }

@@ -1,11 +1,11 @@
 /**
  * Stairwell and parking electricity meters from the „Elektra“ sheet. The sheet
  * holds each month's consumption only; the meters started at 0 in the start
- * month (2024-11), so each month's reading is the running total from the next
+ * month (2024-10), so each month's reading is the running total from the next
  * month on.
  *
  *   npm run import:common-meters -- --building "Monopolio Namai" \
- *     --sheet 1uN7slL9H-XJgFn1QFRw0izzkwrPFCNO4_PXxiF4Jxbo [--tab Elektra] [--start 2024-11] \
+ *     --sheet 1uN7slL9H-XJgFn1QFRw0izzkwrPFCNO4_PXxiF4Jxbo [--tab Elektra] [--start 2024-10] \
  *     [--total-area 4320] [--apply]
  *
  * Meters (created when missing): A laiptinė, B laiptinė, C laiptinė — rows under
@@ -39,7 +39,7 @@ async function main() {
   const sheetArg = arg("sheet");
   const sheetId = sheetArg ? (/\/d\/([\w-]+)/.exec(sheetArg)?.[1] ?? sheetArg.trim()) : undefined;
   const tab = arg("tab") ?? "Elektra";
-  const startM = /^(\d{4})-(\d{2})$/.exec(arg("start") ?? "2024-11");
+  const startM = /^(\d{4})-(\d{2})$/.exec(arg("start") ?? "2024-10");
   const area = arg("total-area") ? Number(arg("total-area")!.replace(",", ".")) : null;
   const apply = process.argv.includes("--apply");
   if (!buildingName || !sheetId || !startM || (area !== null && !(area > 0))) {
