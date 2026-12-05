@@ -16,6 +16,7 @@
     "import:tariffs": "tsx scripts/import-tariffs.ts",
     "import:electricity": "tsx scripts/import-electricity.ts",
     "import:common-meters": "tsx scripts/import-common-meters.ts",
+    "readings:electricity": "tsx scripts/electricity-readings.ts",
     "sheet:dump": "tsx scripts/sheet-dump.ts"
   },
   "prisma": {

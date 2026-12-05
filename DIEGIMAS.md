@@ -261,6 +261,19 @@ docker compose exec app npm run import:readings -- --kind electricity \
 Bandomasis paleidimas papildomai parodo skaitliukus, kurie sistemoje priskirti
 kitam butui nei lentelėje.
 
+Lentelėse yra tik mėnesio suvartojimas. Skaitliukų parodymai iš jo
+suskaičiuojami (2024-10 – 0, toliau suvartojimo suma) ir įrašomi kaip tikri
+parodymai. Jau esantys tikri parodymai (pvz. iš ESO ataskaitos) nekeičiami, o
+palyginami su apskaičiuotais. Gale parodomi paskutinio mėnesio parodymai –
+palyginkite su ESO sąskaita:
+
+```bash
+docker compose exec app npm run readings:electricity -- --building "Monopolio Namai" \
+  --sheet 1uN7slL9H-XJgFn1QFRw0izzkwrPFCNO4_PXxiF4Jxbo
+```
+
+Tada ta pati komanda su `--apply`.
+
 ## Finansų perkėlimas iš komunalinių sąskaitų sistemos
 
 Importas perkelia vieno objekto sąskaitų istoriją: iš senos sistemos (LXC 108,
