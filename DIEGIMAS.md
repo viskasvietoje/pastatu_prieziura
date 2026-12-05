@@ -424,3 +424,27 @@ bandomos iš naujo. Drive failų skriptas neliečia.
 Pakartotinai paleidus `import:drive-invoices`, jau B2 esantis PDF paliekamas,
 jei sąskaitos numeris nepasikeitė; kitu atveju vėl paleiskite
 `migrate:invoice-pdfs -- --apply`.
+
+## Tarifai
+
+Puslapis „Tarifai“ rodo kiekvieno mėnesio kainas be PVM nuo 2025-01:
+
+- šildymas (€/kWh) ir karštas vanduo (€/m³) – Miesto gijos, kainos verslui;
+- šaltas vanduo (€/m³) ir skaitiklio mokestis – Vilniaus vandenys (sąrašas
+  `src/lib/tariffs/vilniaus-vandenys.ts`: šaltas vanduo 1,87 €, nuo 2026-02 – 2,05 €);
+- elektra (€/kWh) – kol kas įrašoma ranka.
+
+Mygtukas „⟳ Miesto gijos“ nuskaito mėnesius, kurie dar neturi šildymo kainos,
+„⟳“ eilutėje – vieno mėnesio kainas iš naujo. Einamojo mėnesio kaina
+preliminari. Visa istorija iš karto:
+
+```bash
+docker compose exec app npm run import:tariffs -- --building "Monopolio Namai" --from 2025-01
+docker compose exec app npm run import:tariffs -- --building "Monopolio Namai" --from 2025-01 --apply
+```
+
+Elektros kainos neliečia. Lapo skaičiavimams peržiūrėti (reikšmės ir formulės):
+
+```bash
+docker compose exec app npm run sheet:dump -- --sheet 1uN7slL9H-XJgFn1QFRw0izzkwrPFCNO4_PXxiF4Jxbo --tab Elektra --rows 1-30 --cols 3
+```

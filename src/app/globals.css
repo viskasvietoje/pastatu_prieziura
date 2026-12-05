@@ -343,3 +343,15 @@ input.reading.legacy{color:#9a6d0b;background:#fffaf0;border-style:dashed}
 .pdf-preview-frame iframe{width:100%;height:100%;border:0;display:block}
 .pdf-preview-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
 @media (max-width:640px){.pdf-preview{padding:12px}.pdf-preview .pdf-download{display:none}}
+
+/* Tariffs */
+.tariffs-table .th-unit{font-weight:500;font-size:11px;color:#8a96a8}
+.tariffs-table td.num,.tariffs-table th.num{text-align:right}
+.tariffs-table .tariff-missing{background:#fff8e1}
+.tariffs-table .tariff-preliminary td{background:#fafbfd}
+.tariffs-table .tariff-note{max-width:260px;min-width:180px;white-space:normal;font-size:12px;color:#5c6b80}
+.tariff-actions{display:flex;gap:6px;justify-content:flex-end}
+.tariff-messages{padding:10px 20px;border-bottom:1px solid #edf0f5;display:flex;flex-direction:column;gap:4px}
+.tariff-modal{width:min(560px,100%);padding:28px}
+.tariff-modal .modal-head h3{font-size:20px;margin:0}
+.tariff-modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
