@@ -112,6 +112,11 @@ async function main() {
     console.log(`  butų sąskaitos: ${invoices.length} (${[...statuses].map(([k, v]) => `${k} ${v}`).join(", ") || "—"}); skaičiuojamos ${counted.length}`);
     for (const [name, s] of byName) console.log(`    „${name}“: ${s.n} eil., ${eur(s.milli)} €`);
     console.log(`  butų šildymas iš viso: ${eur(apartments)} €`);
+    const bySource = new Map<string, number>();
+    for (const i of counted) bySource.set(i.source, (bySource.get(i.source) ?? 0) + i.lines.filter(isHeating).reduce((s, l) => s + l.sumMilli, 0));
+    console.log(`  pagal šaltinį: ${[...bySource].map(([k, v]) => `${k} ${eur(v)} €`).join(", ")}`);
+    const noHeat = counted.filter((i) => !i.lines.some(isHeating));
+    for (const i of noHeat) console.log(`  be šildymo eilutės (${i.status}/${i.source}): ${i.lines.map((l) => l.name).join("; ") || "eilučių nėra"}`);
     console.log(`  programa: (${eur(mg?.netMilli)} − ${eur(apartments)}) ÷ ${area ?? "—"} = ${dec(appHeat)} €/m²; įrašyta tarifuose: ${dec(t?.commonHeatingMicro == null ? null : t.commonHeatingMicro / 1e6)}`);
     if (typeof vst === "number" && area) {
       console.log(`  senuoju būdu (KMN VST ÷ 1,21 − butų šildymas): ${dec((vst / 1.21 - apartments / 1000) / area)} €/m²`);
