@@ -18,7 +18,8 @@
  * - legacy invoices (with lines) and payments are copied as they are;
  * - with --only-sheets an issued invoice whose amount differs from the sheet by
  *   up to 1 € is kept with its lines, the difference booked as a correction;
- *   a bigger difference takes the sheet's amount (no lines);
+ *   when the sheet holds more, the rest is a second invoice issued outside the
+ *   legacy app (a sheet invoice); when it holds less, the sheet's amount is taken;
  * - Buh months the legacy app has no invoice for become SHEETS invoices
  *   (amount only, for the month before the column); Buh payment terms the
  *   legacy app does not have become SHEETS payments in the month the money came
@@ -536,6 +537,32 @@ async function main() {
               });
               invoiceMismatches++;
               note(`${a.code} ${ymLabel(key)}: lape ${eur(m.invoicedMilli)} €, išrašyta ${eur(fromApp)} € (${numbers}) — sąskaita perkelta su eilutėmis, skirtumas ${eur(diff)} € – pataisa.`);
+            } else if (onlySheets && fromApp !== undefined && cents(m.invoicedMilli) > fromApp) {
+              // The sheet sums this invoice and another one issued outside the legacy
+              // app: keep the issued invoice with its lines, the rest becomes a
+              // sheet invoice of its own.
+              for (const d of legacyInvoiceDocs.get(k) ?? []) {
+                invoices.push(d.invoice);
+                invoiceLines.push(...d.lines);
+              }
+              const rest = cents(m.invoicedMilli) - fromApp;
+              const numbers = (legacyInvoiceDocs.get(k) ?? []).map((d) => `${d.invoice.series}-${d.invoice.number}`).join(", ");
+              const period = key >= appStartKey ? key - 1 : key;
+              invoices.push({
+                id: randomUUID(),
+                buildingId: building.id,
+                unitId: unit.id,
+                year: Math.floor(period / 12),
+                month: (period % 12) + 1,
+                totalMilli: rest,
+                vatMilli: 0,
+                grandTotalMilli: rest,
+                payableMilli: rest,
+                status: "ISSUED",
+                source: "SHEETS",
+              });
+              sheetInvoices++;
+              note(`${a.code} ${ymLabel(key)}: lape ${eur(m.invoicedMilli)} €, išrašyta ${eur(fromApp)} € (${numbers}) — sąskaita perkelta su eilutėmis, likę ${eur(rest)} € – atskira sąskaita iš lapo.`);
             } else if (fromApp === undefined || onlySheets) {
               if (fromApp !== undefined) {
                 invoiceMismatches++;
