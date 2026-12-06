@@ -33,7 +33,7 @@ export function NewUnitForm({ buildingId }: { buildingId: string }) {
 
       {open && (
         <div className="modal-backdrop" onClick={() => setOpen(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal unit-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <h3>Nauja patalpa</h3>
               <button type="button" className="link-btn" onClick={() => setOpen(false)} aria-label="Uždaryti">
@@ -47,9 +47,14 @@ export function NewUnitForm({ buildingId }: { buildingId: string }) {
               <input type="hidden" name="buildingId" value={buildingId} />
               <UnitFields />
 
-              <button type="submit" className="btn primary" style={{ width: "100%", marginTop: 8 }} disabled={pending}>
-                {pending ? "Kuriama…" : "Pridėti patalpą"}
-              </button>
+              <div className="uf-actions">
+                <button type="button" className="btn" onClick={() => setOpen(false)}>
+                  Atšaukti
+                </button>
+                <button type="submit" className="btn primary" disabled={pending}>
+                  {pending ? "Kuriama…" : "Pridėti patalpą"}
+                </button>
+              </div>
             </form>
           </div>
         </div>

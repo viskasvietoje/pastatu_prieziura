@@ -31,9 +31,12 @@ export function EditUnitForm({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div className="modal unit-modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
-          <h3>Redaguoti patalpą {unit.number}</h3>
+          <h3>
+            Butas {unit.number}
+            {unit.projectNumber && <span className="muted"> · {unit.projectNumber}</span>}
+          </h3>
           <button type="button" className="link-btn" onClick={onClose} aria-label="Uždaryti">
             <CloseIcon />
           </button>
@@ -44,9 +47,14 @@ export function EditUnitForm({
         <form action={formAction}>
           <UnitFields defaults={unit} />
 
-          <button type="submit" className="btn primary" style={{ width: "100%", marginTop: 8 }} disabled={pending}>
-            {pending ? "Saugoma…" : "Išsaugoti"}
-          </button>
+          <div className="uf-actions">
+            <button type="button" className="btn" onClick={onClose}>
+              Atšaukti
+            </button>
+            <button type="submit" className="btn primary" disabled={pending}>
+              {pending ? "Saugoma…" : "Išsaugoti"}
+            </button>
+          </div>
         </form>
 
         <OccupantsSection

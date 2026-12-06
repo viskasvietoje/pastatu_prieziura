@@ -2,6 +2,7 @@
 
 import { useId } from "react";
 
+/** The owner's (or, for a rented unit, the tenant's) name and legal form. */
 export function OwnerFields({
   defaults,
   tenant = false,
@@ -20,40 +21,33 @@ export function OwnerFields({
 
   return (
     <>
-      <div className="auth-field" style={{ gridColumn: "1 / -1" }}>
-        <label htmlFor={`${id}-name`}>{tenant ? "Nuomininkas" : "Savininkas"}</label>
-        <input
-          id={`${id}-name`}
-          name="ownerName"
-          type="text"
-          defaultValue={defaults?.ownerName ?? ""}
-          placeholder="Vardas, pavardė arba įmonės pavadinimas"
-        />
-      </div>
-
-      <div className="auth-field" style={{ gridColumn: "1 / -1" }}>
-        <label>{tenant ? "Nuomininko tipas" : "Savininko tipas"}</label>
-        <div className="toggle-group">
+      <div className="uf-owner">
+        <div className="auth-field">
+          <label htmlFor={`${id}-name`}>{tenant ? "Nuomininkas" : "Savininkas"}</label>
+          <input
+            id={`${id}-name`}
+            name="ownerName"
+            type="text"
+            defaultValue={defaults?.ownerName ?? ""}
+            placeholder="Vardas, pavardė arba įmonė"
+          />
+        </div>
+        <div className="toggle-group uf-seg" role="radiogroup" aria-label={tenant ? "Nuomininko tipas" : "Savininko tipas"}>
           <label className="toggle-bubble">
             <input type="radio" name="ownerType" value="INDIVIDUAL" defaultChecked={ownerType === "INDIVIDUAL"} />
-            Fizinis asmuo
+            Fizinis
           </label>
           <label className="toggle-bubble">
             <input type="radio" name="ownerType" value="COMPANY" defaultChecked={ownerType === "COMPANY"} />
-            Juridinis asmuo
+            Juridinis
           </label>
         </div>
       </div>
 
-      <div className="company-fields" style={{ gridColumn: "1 / -1" }}>
+      <div className="company-fields">
         <div className="auth-field">
           <label htmlFor={`${id}-code`}>Įmonės kodas</label>
-          <input
-            id={`${id}-code`}
-            name="ownerCompanyCode"
-            type="text"
-            defaultValue={defaults?.ownerCompanyCode ?? ""}
-          />
+          <input id={`${id}-code`} name="ownerCompanyCode" type="text" defaultValue={defaults?.ownerCompanyCode ?? ""} />
         </div>
         <div className="auth-field">
           <label htmlFor={`${id}-vat`}>PVM mokėtojo kodas</label>
