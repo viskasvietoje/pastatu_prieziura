@@ -42,6 +42,7 @@ export default async function FinancePage({
       />
       <FinanceView
         key={company?.id}
+        buildingId={buildingId}
         companies={companies}
         companyId={company?.id ?? null}
         units={data.units}

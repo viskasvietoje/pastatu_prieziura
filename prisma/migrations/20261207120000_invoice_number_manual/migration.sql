@@ -1,0 +1,1 @@
+ALTER TABLE "Invoice" ADD COLUMN "numberManual" BOOLEAN NOT NULL DEFAULT false;

@@ -39,6 +39,9 @@ export const ACTION_LABELS: Record<string, string> = {
   "import.billing": "Finansų importas",
   "unit.occupant": "Savininko / nuomininko keitimas",
   "payment.assign": "Mokėjimo priskyrimas",
+  "payment.manual": "Mokėjimas įvestas ranka",
+  "payment.delete": "Mokėjimas ištrintas",
+  "payment.invoice_number": "Sąskaitos numeris",
   "tariff.update": "Tarifai",
   "supplier.invoice": "Tiekėjo sąskaita",
 };

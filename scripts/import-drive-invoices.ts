@@ -144,7 +144,7 @@ async function main() {
       const unitByCode = new Map(units.map((u) => [(u.projectNumber ?? "").toUpperCase(), u.id]));
       const invoices = await prisma.invoice.findMany({
         where: { buildingId: building.id, companyId: company.id },
-        select: { id: true, unitId: true, year: true, month: true, series: true, number: true, grandTotalMilli: true, pdfKey: true, source: true },
+        select: { id: true, unitId: true, year: true, month: true, series: true, number: true, grandTotalMilli: true, pdfKey: true, source: true, numberManual: true },
       });
       const byCell = new Map<string, typeof invoices>();
       for (const i of invoices) {
@@ -153,8 +153,8 @@ async function main() {
       }
       // Numbers, dates and links on sheet invoices come only from Drive, so they
       // are worked out afresh each run (an earlier run may have matched wrongly).
-      // Old-app invoices keep their own number; only their PDF link is set.
-      const isSheet = (i: (typeof invoices)[number]) => i.source === "SHEETS";
+      // Old-app invoices and numbers set by hand stay as they are; only the PDF link is set.
+      const isSheet = (i: (typeof invoices)[number]) => i.source === "SHEETS" && !i.numberManual;
       const takenNumbers = new Map(
         invoices.filter((i) => !isSheet(i) && i.series && i.number !== null).map((i) => [`${i.series}-${i.number}`, i.id])
       );

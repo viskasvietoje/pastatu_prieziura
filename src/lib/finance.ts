@@ -16,6 +16,10 @@ export type LedgerEntry = {
   assigned: boolean;
   /** Link to the invoice PDF, when known. */
   pdfUrl: string | null;
+  /** Invoices: the number and issue date, for correcting them by hand. */
+  invoice?: { number: string; issueDate: string | null };
+  /** Payments entered by hand (can be deleted). */
+  manual?: boolean;
 };
 
 /** One owner's or tenant's account within a unit. */
@@ -167,6 +171,10 @@ export async function buildingFinance(buildingId: string, companyId: string, tod
       amountMilli: amount,
       assigned: false,
       pdfUrl: i.pdfKey ? `/app/invoices/${i.id}/pdf` : null,
+      invoice: {
+        number: i.series && i.number !== null ? `${i.series}-${i.number}` : "",
+        issueDate: i.issueDate ? iso(i.issueDate) : null,
+      },
       order: 0,
       notDue: i.dueDate && iso(i.dueDate) >= todayIso ? amount : 0,
       // An invoice belongs to whoever was responsible for its period.
@@ -204,6 +212,7 @@ export async function buildingFinance(buildingId: string, companyId: string, tod
       amountMilli: -p.amountMilli,
       assigned: p.occupantId !== null,
       pdfUrl: null,
+      manual: p.source === "MANUAL",
       order: 1,
       notDue: 0,
       occupantId:
@@ -255,6 +264,8 @@ export async function buildingFinance(buildingId: string, companyId: string, tod
           amountMilli: r.amountMilli,
           assigned: r.assigned,
           pdfUrl: r.pdfUrl,
+          invoice: r.invoice,
+          manual: r.manual,
           balanceMilli: balance,
         };
       });

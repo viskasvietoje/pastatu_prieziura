@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { assignPaymentOccupantAction } from "@/lib/actions/occupant-actions";
-import { CloseIcon, SortDownIcon, SortIcon, SortUpIcon } from "@/components/icons";
+import { deletePaymentAction, updateInvoiceNumberAction } from "@/lib/actions/finance-actions";
+import { CloseIcon, EditIcon, PlusIcon, SortDownIcon, SortIcon, SortUpIcon, TrashIcon } from "@/components/icons";
+import { PaymentDialog } from "./payment-dialog";
 import { MONTHS_LT } from "@/lib/readings";
-import type { FinanceState, MonthTotals, OccupantAccount, UnitFinance } from "@/lib/finance";
+import type { FinanceState, LedgerEntry, MonthTotals, OccupantAccount, UnitFinance } from "@/lib/finance";
 
 const moneyFmt = new Intl.NumberFormat("lt-LT", { style: "currency", currency: "EUR" });
 const money = (milli: number) => moneyFmt.format(milli / 1000);
@@ -32,6 +34,7 @@ const monthLabel = (year: number, month: number) => `${MONTHS_LT[month - 1]} ${y
 type SortKey = "projectNumber" | "balance" | "state";
 
 export function FinanceView({
+  buildingId,
   companies,
   companyId,
   units,
@@ -39,6 +42,7 @@ export function FinanceView({
   unassigned,
   canManageFinance,
 }: {
+  buildingId: string;
   companies: Array<{ id: string; name: string }>;
   companyId: string | null;
   units: UnitFinance[];
@@ -53,6 +57,8 @@ export function FinanceView({
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "projectNumber", dir: 1 });
   const [openId, setOpenId] = useState<string | null>(null);
+  const [paying, setPaying] = useState(false);
+  const companyName = companies.find((c) => c.id === companyId)?.name ?? "";
 
   const withHistory = units.filter((u) => u.accounts.some((a) => a.entries.length > 0) || u.issueInvoice);
   // Every owner's/tenant's account counts, previous ones included.
@@ -101,25 +107,34 @@ export function FinanceView({
 
   return (
     <>
-      {companies.length > 1 && (
-        <div className="company-switch">
-          <label htmlFor="fin-company">Sąskaitas išrašo</label>
-          <select
-            id="fin-company"
-            value={companyId ?? ""}
-            onChange={(e) => {
-              const first = companies[0]?.id;
-              router.push(e.target.value === first ? "?" : `?company=${encodeURIComponent(e.target.value)}`, { scroll: false });
-            }}
-          >
-            {companies.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
+      <div className="finance-toolbar">
+        {companies.length > 1 ? (
+          <div className="company-switch">
+            <label htmlFor="fin-company">Sąskaitas išrašo</label>
+            <select
+              id="fin-company"
+              value={companyId ?? ""}
+              onChange={(e) => {
+                const first = companies[0]?.id;
+                router.push(e.target.value === first ? "?" : `?company=${encodeURIComponent(e.target.value)}`, { scroll: false });
+              }}
+            >
+              {companies.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : (
+          <span />
+        )}
+        {canManageFinance && companyId && (
+          <button type="button" className="btn primary" onClick={() => setPaying(true)} title="Grynais ar į kitą sąskaitą sumokėtas mokėjimas">
+            <PlusIcon /> Mokėjimas
+          </button>
+        )}
+      </div>
       <div className="metrics">
         <div className="metric">
           <div className="label">Skolos iš viso</div>
@@ -313,7 +328,25 @@ export function FinanceView({
         </div>
       </div>
 
-      {open && <LedgerDialog unit={open} canManageFinance={canManageFinance} onClose={() => setOpenId(null)} />}
+      {open && companyId && (
+        <LedgerDialog
+          unit={open}
+          buildingId={buildingId}
+          companyId={companyId}
+          companyName={companyName}
+          canManageFinance={canManageFinance}
+          onClose={() => setOpenId(null)}
+        />
+      )}
+      {paying && companyId && (
+        <PaymentDialog
+          buildingId={buildingId}
+          companyId={companyId}
+          companyName={companyName}
+          units={units}
+          onClose={() => setPaying(false)}
+        />
+      )}
     </>
   );
 }
@@ -332,10 +365,16 @@ function periodText(a: OccupantAccount) {
 
 function LedgerDialog({
   unit,
+  buildingId,
+  companyId,
+  companyName,
   canManageFinance,
   onClose,
 }: {
   unit: UnitFinance;
+  buildingId: string;
+  companyId: string;
+  companyName: string;
   canManageFinance: boolean;
   onClose: () => void;
 }) {
@@ -343,6 +382,8 @@ function LedgerDialog({
   const [accountId, setAccountId] = useState<string | null>((unit.accounts.find((a) => a.current) ?? unit.accounts[0]).id);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<{ url: string; title: string } | null>(null);
+  const [paying, setPaying] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
   const account = unit.accounts.find((a) => a.id === accountId) ?? unit.accounts[0];
   const multiple = unit.accounts.length > 1;
 
@@ -354,15 +395,25 @@ function LedgerDialog({
     else router.refresh();
   }
 
+  async function removePayment(e: LedgerEntry) {
+    if (!confirm(`Ištrinti ranka įvestą mokėjimą ${e.dateLabel} ${money(-e.amountMilli)}?`)) return;
+    setBusy(true);
+    const r = await deletePaymentAction(e.id);
+    setBusy(false);
+    if (r.error) alert(r.error);
+    else router.refresh();
+  }
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      if (paying) return; // the payment dialog closes itself
       if (preview) setPreview(null);
       else onClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onClose, preview]);
+  }, [onClose, preview, paying]);
 
   const entries = [...account.entries].reverse();
 
@@ -383,9 +434,16 @@ function LedgerDialog({
               {periodText(account) && ` · ${periodText(account)}`}
             </div>
           </div>
-          <button type="button" className="link-btn" onClick={onClose} aria-label="Uždaryti">
-            <CloseIcon />
-          </button>
+          <div className="ledger-actions">
+            {canManageFinance && (
+              <button type="button" className="btn small primary" onClick={() => setPaying(true)} title="Įvesti mokėjimą ranka">
+                <PlusIcon /> Mokėjimas
+              </button>
+            )}
+            <button type="button" className="link-btn" onClick={onClose} aria-label="Uždaryti">
+              <CloseIcon />
+            </button>
+          </div>
         </div>
 
         {multiple && (
@@ -470,6 +528,41 @@ function LedgerDialog({
                       ) : (
                         e.label
                       )}
+                      {canManageFinance && e.kind === "invoice" && e.invoice && editing !== e.id && (
+                        <span className="row-tools">
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="Taisyti sąskaitos numerį"
+                            aria-label={`Taisyti ${e.label} numerį`}
+                            onClick={() => setEditing(e.id)}
+                          >
+                            <EditIcon />
+                          </button>
+                        </span>
+                      )}
+                      {canManageFinance && e.kind === "payment" && e.manual && (
+                        <span className="row-tools">
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="Ištrinti ranka įvestą mokėjimą"
+                            aria-label="Ištrinti mokėjimą"
+                            disabled={busy}
+                            onClick={() => void removePayment(e)}
+                          >
+                            <TrashIcon />
+                          </button>
+                        </span>
+                      )}
+                      {editing === e.id && e.invoice && (
+                        <InvoiceNumberForm
+                          invoiceId={e.id}
+                          number={e.invoice.number}
+                          issueDate={e.invoice.issueDate}
+                          onDone={() => setEditing(null)}
+                        />
+                      )}
                       {e.note && <div className="muted small-note">{e.note}</div>}
                       {multiple && canManageFinance && e.kind === "payment" && (
                         <select
@@ -498,7 +591,76 @@ function LedgerDialog({
         </div>
       </div>
       {preview && <PdfPreview {...preview} onClose={() => setPreview(null)} />}
+      {paying && (
+        <PaymentDialog
+          buildingId={buildingId}
+          companyId={companyId}
+          companyName={companyName}
+          units={[unit]}
+          unitId={unit.id}
+          onClose={() => setPaying(false)}
+        />
+      )}
     </div>
+  );
+}
+
+/** Inline correction of an invoice's series-number and issue date. */
+function InvoiceNumberForm({
+  invoiceId,
+  number,
+  issueDate,
+  onDone,
+}: {
+  invoiceId: string;
+  number: string;
+  issueDate: string | null;
+  onDone: () => void;
+}) {
+  const router = useRouter();
+  const [value, setValue] = useState(number);
+  const [date, setDate] = useState(issueDate ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  function save(ev: React.FormEvent) {
+    ev.preventDefault();
+    startTransition(async () => {
+      const r = await updateInvoiceNumberAction(invoiceId, { number: value, issueDate: date });
+      if (r.error) {
+        setError(r.error);
+        return;
+      }
+      router.refresh();
+      onDone();
+    });
+  }
+
+  return (
+    <form className="invoice-edit" onSubmit={save} onClick={(ev) => ev.stopPropagation()}>
+      <input
+        name="number"
+        autoFocus
+        aria-label="Sąskaitos numeris"
+        placeholder="ROM-1641"
+        value={value}
+        onChange={(ev) => setValue(ev.target.value)}
+        onKeyDown={(ev) => {
+          if (ev.key === "Escape") {
+            ev.stopPropagation();
+            onDone();
+          }
+        }}
+      />
+      <input type="date" aria-label="Išrašymo data" value={date} onChange={(ev) => setDate(ev.target.value)} />
+      <button type="submit" className="btn small primary" disabled={pending}>
+        Išsaugoti
+      </button>
+      <button type="button" className="icon-btn" onClick={onDone} title="Atšaukti" aria-label="Atšaukti">
+        <CloseIcon />
+      </button>
+      {error && <p className="auth-error">{error}</p>}
+    </form>
   );
 }
 

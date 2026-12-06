@@ -513,3 +513,22 @@ input.reading.legacy{color:#9a6d0b;background:#fffaf0;border-style:dashed}
 .company-switch{display:flex;align-items:center;gap:10px;margin:0 0 16px}
 .company-switch label{font-size:13px;font-weight:600;color:#5b6778}
 .company-switch select{min-width:200px;font-weight:600;color:#26374d}
+
+/* Rankinis mokėjimas, sąskaitos numerio taisymas */
+.payment-backdrop{z-index:45}
+.modal.payment-modal{max-width:560px;width:94vw;padding:24px 28px}
+.payment-modal .modal-head{margin-bottom:8px}
+.payment-modal .modal-head h3{margin:0;font-size:20px}
+.uf-grid.uf-pay{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+.unit-form select{min-height:38px}
+.finance-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 16px;flex-wrap:wrap}
+.finance-toolbar .company-switch{margin:0}
+.ledger-actions{display:flex;align-items:center;gap:8px}
+.row-tools{display:inline-flex;gap:2px;margin-left:6px;vertical-align:middle;opacity:.55}
+tr:hover .row-tools,.row-tools:focus-within{opacity:1}
+.invoice-edit{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+.invoice-edit input{min-height:32px;padding:5px 8px;border:1px solid #dbe1ea;border-radius:6px;font:inherit;font-size:13px}
+.invoice-edit input[name=number]{width:104px}
+.invoice-edit input[type=date]{width:138px}
+.payment-modal .uf-grid + .uf-grid{margin-top:12px}
+.invoice-edit .auth-error{flex-basis:100%;margin:0}

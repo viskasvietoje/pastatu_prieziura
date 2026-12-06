@@ -464,6 +464,8 @@ model Invoice {
 
   series    String? // MNK | KMN
   number    Int?
+  /// Numeris (ir data) įvesti ranka — importai jų nekeičia.
+  numberManual Boolean @default(false)
   issueDate DateTime?
   dueDate   DateTime?
   vatRate   Int? // %

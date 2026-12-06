@@ -586,25 +586,35 @@ async function main() {
               }
             } else if (onlySheets && fromApp !== undefined && Math.abs(cents(m.invoicedMilli) - fromApp) <= ROUNDING_MILLI) {
               // A rounding difference: keep the issued invoice with its lines (heating
-              // etc. are needed for the common tariffs), book the difference so the
-              // balance stays what the sheet says.
+              // etc. are needed for the common tariffs). One cent: the invoice takes the
+              // sheet's (= the PDF's) amount; more: the difference is booked as a correction.
               for (const d of legacyInvoiceDocs.get(k) ?? []) {
                 invoices.push(d.invoice);
                 invoiceLines.push(...d.lines);
               }
               const diff = cents(m.invoicedMilli) - fromApp;
-              const numbers = (legacyInvoiceDocs.get(k) ?? []).map((d) => `${d.invoice.series}-${d.invoice.number}`).join(", ");
-              adjustments.push({
-                buildingId: building.id,
-                companyId: company.id,
-                unitId: unit.id,
-                date: new Date(Date.UTC(m.year, m.month - 1, 1)),
-                amountMilli: diff,
-                reason: `Pataisa pagal „${tab.tab}“ ${ymLabel(key)}: lape ${eur(m.invoicedMilli)} €, sąskaitoje ${eur(fromApp)} €`,
-                imported: true,
-              });
-              invoiceMismatches++;
-              note(`${a.code} ${ymLabel(key)}: lape ${eur(m.invoicedMilli)} €, išrašyta ${eur(fromApp)} € (${numbers}) — sąskaita perkelta su eilutėmis, skirtumas ${eur(diff)} € – pataisa.`);
+              const docs = legacyInvoiceDocs.get(k) ?? [];
+              const numbers = docs.map((d) => `${d.invoice.series}-${d.invoice.number}`).join(", ");
+              if (Math.abs(diff) <= 10 && docs.length === 1) {
+                // One cent: the old app kept 0.001 € and rounded the other way than
+                // the PDF's „Bendra suma“, which the sheet has. Take the PDF's amount.
+                const inv = docs[0].invoice;
+                inv.payableMilli = inv.payableMilli + cents(m.invoicedMilli) - inv.grandTotalMilli;
+                inv.grandTotalMilli = cents(m.invoicedMilli);
+                note(`${a.code} ${ymLabel(key)}: ${numbers} — senoje sistemoje ${eur(fromApp)} €, PDF ir lape ${eur(m.invoicedMilli)} € (centų apvalinimas) — imama ${eur(m.invoicedMilli)} €.`);
+              } else {
+                adjustments.push({
+                  buildingId: building.id,
+                  companyId: company.id,
+                  unitId: unit.id,
+                  date: new Date(Date.UTC(m.year, m.month - 1, 1)),
+                  amountMilli: diff,
+                  reason: `Pataisa pagal „${tab.tab}“ ${ymLabel(key)}: lape ${eur(m.invoicedMilli)} €, sąskaitoje ${eur(fromApp)} €`,
+                  imported: true,
+                });
+                invoiceMismatches++;
+                note(`${a.code} ${ymLabel(key)}: lape ${eur(m.invoicedMilli)} €, išrašyta ${eur(fromApp)} € (${numbers}) — sąskaita perkelta su eilutėmis, skirtumas ${eur(diff)} € – pataisa.`);
+              }
             } else if (onlySheets && fromApp !== undefined && cents(m.invoicedMilli) > fromApp) {
               // The sheet sums this invoice and another one issued outside the legacy
               // app: keep the issued invoice with its lines, the rest becomes a
@@ -894,8 +904,8 @@ async function main() {
 
     // Numbers and PDF links added later (import:drive-invoices) survive a re-import.
     const kept = await prisma.invoice.findMany({
-      where: { buildingId: building.id, companyId: company.id, source: "SHEETS", OR: [{ number: { not: null } }, { pdfKey: { not: null } }] },
-      select: { unitId: true, year: true, month: true, grandTotalMilli: true, series: true, number: true, issueDate: true, pdfKey: true },
+      where: { buildingId: building.id, companyId: company.id, source: "SHEETS", OR: [{ number: { not: null } }, { pdfKey: { not: null } }, { numberManual: true }] },
+      select: { unitId: true, year: true, month: true, grandTotalMilli: true, series: true, number: true, issueDate: true, pdfKey: true, numberManual: true },
     });
     const keptBy = new Map(kept.map((k) => [`${k.unitId}|${k.year}|${k.month}|${cents(k.grandTotalMilli)}`, k]));
     // So do the PDFs of old-app invoices (attached from Drive, moved to B2).
@@ -916,7 +926,7 @@ async function main() {
     for (const inv of invoices) {
       if (inv.source !== "SHEETS") continue;
       const k = keptBy.get(`${inv.unitId}|${inv.year}|${inv.month}|${cents(inv.grandTotalMilli)}`);
-      if (k) Object.assign(inv, { series: k.series, number: k.number, issueDate: k.issueDate, pdfKey: k.pdfKey });
+      if (k) Object.assign(inv, { series: k.series, number: k.number, issueDate: k.issueDate, pdfKey: k.pdfKey, numberManual: k.numberManual });
     }
     await prisma.$transaction(
       async (tx) => {
