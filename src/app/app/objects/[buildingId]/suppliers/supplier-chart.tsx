@@ -168,14 +168,27 @@ export function SupplierChart({
   const visible = visibleKey.split(",") as Supplier[];
 
   // Cheap to work out on every render.
-  const { series, data } = (() => {
+  const { series, data, order } = (() => {
     const bs = buckets(range, group);
     const inv = invoices.filter(
       (i) => i.key >= range.from && i.key <= range.to,
     );
-    const series: Series[] = SUPPLIERS.filter((s) =>
-      visible.includes(s.id),
-    ).map((s) => ({ id: s.id, label: s.name, color: SUPPLIER_COLOR[s.id] }));
+    // Largest supplier of the period first: the bottom of a stack, the first
+    // part, the first legend entry. Colors stay with the supplier.
+    const totalOf = (id: Supplier) =>
+      inv
+        .filter((i) => i.supplier === id)
+        .reduce((a, i) => a + (withVat ? i.totalMilli : i.netMilli), 0);
+    const order = SUPPLIERS.map((s) => s.id).sort(
+      (a, b) => totalOf(b) - totalOf(a),
+    );
+    const series: Series[] = order
+      .filter((id) => visible.includes(id))
+      .map((id) => ({
+        id,
+        label: SUPPLIERS.find((s) => s.id === id)!.name,
+        color: SUPPLIER_COLOR[id],
+      }));
     const data: Bucket[] = bs.map((b) => ({
       ...b,
       values: Object.fromEntries(
@@ -195,7 +208,7 @@ export function SupplierChart({
         }),
       ),
     }));
-    return { series, data };
+    return { series, data, order };
   })();
 
   // Values are kept in milli-euros (whole numbers) so sums agree with the table to the cent.
@@ -255,7 +268,10 @@ export function SupplierChart({
 
       {multi && (
         <div className="chart-legend" role="group" aria-label="Tiekėjai">
-          {SUPPLIERS.filter((s) => chosen.suppliers.includes(s.id)).map((s) => {
+          {order
+            .filter((id) => chosen.suppliers.includes(id))
+            .map((id) => SUPPLIERS.find((s) => s.id === id)!)
+            .map((s) => {
             const off = hidden.has(s.id);
             return (
               <button
@@ -304,11 +320,14 @@ export function SupplierChart({
 }
 
 type Part = Series & { v: number };
+/** The period's total per supplier, largest first. */
 const partsOf = (series: Series[], data: Bucket[]): Part[] =>
-  series.map((s) => ({
-    ...s,
-    v: data.reduce((a, b) => a + (b.values[s.id] ?? 0), 0),
-  }));
+  series
+    .map((s) => ({
+      ...s,
+      v: data.reduce((a, b) => a + (b.values[s.id] ?? 0), 0),
+    }))
+    .sort((a, b) => b.v - a.v);
 
 function PartsList({
   parts,
@@ -483,7 +502,9 @@ function Plot({
     return () => ro.disconnect();
   }, []);
 
-  const stacked = kind === "stacked" || kind === "area";
+  // Areas overlap from the baseline (each its own height), the largest drawn
+  // first so the smaller ones stay in front; only bars stack.
+  const stacked = kind === "stacked";
   const max = Math.max(
     0,
     ...data.map((b) =>
@@ -539,12 +560,8 @@ function Plot({
       });
     });
   } else {
-    let below = data.map(() => 0);
     series.forEach((s) => {
-      const vals = data.map((b) => b.values[s.id]);
-      const tops = vals.map((v, i) =>
-        v === null ? null : (kind === "area" ? below[i] : 0) + v,
-      );
+      const tops = data.map((b) => b.values[s.id]);
       const pts = tops.map((t, i) =>
         t === null ? null : ([cx(i), y(t)] as const),
       );
@@ -557,14 +574,13 @@ function Plot({
           ).push(p);
       });
       if (kind === "area") {
-        const lower = below;
         segments.forEach((seg, si) => {
           if (seg.length < 2) return;
           const idx = seg.map((p) =>
             Math.round((p[0] - M.left - band / 2) / band),
           );
           const bottom = idx
-            .map((i) => [cx(i), y(lower[i])] as const)
+            .map((i) => [cx(i), y(0)] as const)
             .reverse();
           marks.push(
             <path
@@ -575,7 +591,6 @@ function Plot({
             />,
           );
         });
-        below = below.map((b, i) => b + (vals[i] ?? 0));
       }
       segments.forEach((seg, si) => {
         if (seg.length > 1)

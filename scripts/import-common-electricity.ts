@@ -14,7 +14,7 @@
 import { readFileSync } from "node:fs";
 import { JWT } from "google-auth-library";
 import { PrismaClient } from "@prisma/client";
-import { COMMON_ELECTRICITY_NEW_FROM } from "../src/lib/tariffs/common-electricity";
+import { COMMON_ELECTRICITY_NEW_FROM, round4 } from "../src/lib/tariffs/common-electricity";
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -132,7 +132,7 @@ async function main() {
       return;
     }
     for (const r of toWrite) {
-      const value = Math.round(r.sheet! * 1e6);
+      const value = round4(r.sheet! * 1e6);
       const year = Math.floor(r.k / 12);
       const month = (r.k % 12) + 1;
       await prisma.tariffMonth.upsert({

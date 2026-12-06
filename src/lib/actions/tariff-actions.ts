@@ -48,7 +48,8 @@ export async function saveTariffMonthAction(
   for (const [key, label] of FIELDS) {
     const v = parseEur(fd.get(key));
     if (Number.isNaN(v)) return { error: `${label}: neteisinga kaina.` };
-    data[key] = v;
+    // Common tariffs (€/m²) are kept to 4 decimals like the others.
+    data[key] = v !== null && (key === "commonElectricityMicro" || key === "commonHeatingMicro") ? Math.round(v / 100) * 100 : v;
   }
   // Electricity worked out from the supplier invoices is not in the form: keep it.
   if (!fd.has("electricityMicro")) delete data.electricityMicro;

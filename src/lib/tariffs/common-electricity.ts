@@ -10,8 +10,11 @@
  * Until 2026-10 (billed from the „Elektra“ sheet's row 26, never recalculated):
  *   (all kWh − apartments' kWh) × the PREVIOUS month's price ÷ area, no power charge.
  *
- * Kept in micro-euros per m² (6 decimals, unrounded like the sheet).
+ * Kept in micro-euros per m², rounded to 4 decimals like the other tariffs.
  */
+/** micro-euros → rounded to 4 decimals of a euro (0,083602 → 0,0836). */
+export const round4 = (micro: number) => Math.round(micro / 100) * 100;
+
 export const COMMON_ELECTRICITY_NEW_FROM = 2026 * 12 + 11 - 1; // MonthKey of 2026-11
 
 /** Which month's price the month (year × 12 + month − 1) uses, and whether the power charge counts. */
@@ -38,7 +41,7 @@ export function commonElectricityMicro(e: CommonElectricityInputs): number | nul
   if (e.commonKwh === null || e.priceMicro === null || !e.area || e.area <= 0) return null;
   // €: kWh × µ€/kWh / 1e6 + m€ / 1e3; → µ€/m².
   const fee = e.withPowerFee ? (e.powerFeeNetMilli ?? 0) : 0;
-  return Math.round((e.commonKwh * e.priceMicro + fee * 1000) / e.area);
+  return round4((e.commonKwh * e.priceMicro + fee * 1000) / e.area);
 }
 
 const n = (v: number, digits = 0) => v.toLocaleString("lt-LT", { minimumFractionDigits: digits, maximumFractionDigits: Math.max(digits, 2) });

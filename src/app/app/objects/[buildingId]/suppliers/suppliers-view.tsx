@@ -172,12 +172,14 @@ export function SuppliersView({
             <label className="vat-toggle">
               <input
                 type="checkbox"
+                role="switch"
                 checked={withVat}
                 onChange={(e) => {
                   setWithVat(e.target.checked);
                   remember({ presetId, range, withVat: e.target.checked });
                 }}
               />
+              <span className="switch" aria-hidden />
               Su PVM
             </label>
           </>
