@@ -59,6 +59,7 @@ model Company {
   payments    Payment[]
   adjustments LedgerAdjustment[]
   bankStatements BankStatement[]
+  services       CompanyService[]
 
   @@unique([organizationId, name])
 }
@@ -363,7 +364,26 @@ enum BillingService {
   COLD_WATER
   METER_FEE // Skaitiklio mokestis
   HEATING
+  ADMINISTRATION // Administravimo paslaugos
+  PARK_MAINTENANCE // Parko priežiūra ir ekspl.
+  LIFT_MAINTENANCE // Lifto priežiūra ir ekspl.
+  COMMON_ELECTRICITY // Elektra bendroms reikmėms
+  COMMON_HEATING // Šildymas bendroms reikmėms
   OTHER
+}
+
+/// Kaip skaičiuojamas paslaugos kiekis sąskaitoje.
+enum ServiceBasis {
+  CONSUMPTION // suvartojimas iš rodmenų (kWh, m³)
+  AREA // buto plotas, m²
+  MONTHLY // kartą per mėnesį (kiekis 1 arba nurodytas buto eilutėje)
+}
+
+/// Kuriems butams eilutė rašoma.
+enum ServiceScope {
+  UNIT_LINE // butams, kurių nustatymuose yra ši paslauga
+  ELECTRICITY // butams, kuriems rašoma elektra
+  ALL // visiems, kuriems ši įmonė rašo sąskaitas
 }
 
 enum ServiceLineKind {
@@ -648,4 +668,25 @@ model BankStatement {
 
   @@unique([companyId, fileHash])
   @@index([buildingId, createdAt])
+}
+
+/// Įmonės sąskaitų eilutės: kurios paslaugos, kokia tvarka ir kaina (fiksuota arba mėnesio tarifas).
+model CompanyService {
+  id         String         @id @default(cuid())
+  companyId  String
+  company    Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  sortOrder  Int            @default(0)
+  active     Boolean        @default(true)
+  service    BillingService
+  name       String
+  unitLabel  String
+  basis      ServiceBasis
+  scope      ServiceScope
+  /// Fiksuota kaina (micro-EUR); tuščia — imama iš mėnesio tarifų.
+  priceMicro Int?
+  /// Kiek skaitmenų po kablelio rodoma kaina sąskaitoje.
+  priceDecimals Int @default(2)
+  updatedAt  DateTime       @updatedAt
+
+  @@unique([companyId, service])
 }

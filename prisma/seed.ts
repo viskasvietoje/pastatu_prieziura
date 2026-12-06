@@ -20,6 +20,27 @@ async function main() {
       { organizationId: organization.id, name: "UAB Romvista", sortOrder: 1 },
     ],
   });
+  // Invoice lines of each company, in order (as the migration sets them up).
+  const [ka29, romvista] = await Promise.all(
+    ["UAB Ka29", "UAB Romvista"].map((name) =>
+      prisma.company.findUniqueOrThrow({ where: { organizationId_name: { organizationId: organization.id, name } } })
+    )
+  );
+  await prisma.companyService.createMany({
+    data: [
+      { companyId: ka29.id, sortOrder: 1, service: "ELECTRICITY", name: "Elektra", unitLabel: "kWh", basis: "CONSUMPTION", scope: "UNIT_LINE", priceDecimals: 3 },
+      { companyId: ka29.id, sortOrder: 2, service: "POWER_FEE", name: "Galios dedamoji", unitLabel: "vnt", basis: "MONTHLY", scope: "ELECTRICITY", priceMicro: 27_450_000 },
+      { companyId: ka29.id, sortOrder: 3, service: "COLD_WATER", name: "Šaltas vanduo", unitLabel: "m³", basis: "CONSUMPTION", scope: "UNIT_LINE" },
+      { companyId: ka29.id, sortOrder: 4, service: "HOT_WATER", name: "Karštas vanduo", unitLabel: "m³", basis: "CONSUMPTION", scope: "UNIT_LINE" },
+      { companyId: ka29.id, sortOrder: 5, service: "HEATING", name: "Šildymas", unitLabel: "kWh", basis: "CONSUMPTION", scope: "UNIT_LINE", priceDecimals: 3 },
+      { companyId: ka29.id, sortOrder: 6, service: "METER_FEE", name: "Skaitiklio mokestis", unitLabel: "mėn.", basis: "MONTHLY", scope: "UNIT_LINE" },
+      { companyId: romvista.id, sortOrder: 1, service: "ADMINISTRATION", name: "Administravimo paslaugos", unitLabel: "m²", basis: "AREA", scope: "ALL", priceMicro: 350_000 },
+      { companyId: romvista.id, sortOrder: 2, service: "PARK_MAINTENANCE", name: "Parko priežiūra ir ekspl.", unitLabel: "m²", basis: "AREA", scope: "ALL", priceMicro: 120_000 },
+      { companyId: romvista.id, sortOrder: 3, service: "LIFT_MAINTENANCE", name: "Lifto priežiūra ir ekspl.", unitLabel: "m²", basis: "AREA", scope: "ALL", priceMicro: 100_000 },
+      { companyId: romvista.id, sortOrder: 4, service: "COMMON_ELECTRICITY", name: "Elektra bendroms reikmėms", unitLabel: "m²", basis: "AREA", scope: "ALL", priceDecimals: 4 },
+      { companyId: romvista.id, sortOrder: 5, service: "COMMON_HEATING", name: "Šildymas bendroms reikmėms", unitLabel: "m²", basis: "AREA", scope: "ALL", priceDecimals: 4 },
+    ],
+  });
 
   const roles = await Promise.all(
     DEFAULT_ROLES.map((role) =>

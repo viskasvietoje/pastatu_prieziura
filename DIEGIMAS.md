@@ -569,6 +569,22 @@ jei sąskaitos numeris nepasikeitė; kitu atveju vėl paleiskite
 
 ## Tarifai
 
+Viršuje pasirenkama įmonė, kuri išrašo sąskaitas: kiekviena turi savo
+**sąskaitos eilutes** (lentelė `CompanyService`, užpildo migracija) — kurios
+paslaugos, kokia tvarka sąskaitoje, kam taikomos ir kokia kaina:
+
+- **UAB Ka29**: 1. Elektra, 2. Galios dedamoji (fiksuota 27,45 €, butams, kuriems
+  rašoma elektra), 3. Šaltas vanduo, 4. Karštas vanduo, 5. Šildymas (vanduo ir
+  šildymas su „nuo … iki …“), 6. Skaitiklio mokestis. Butui rašomos tos, kurios
+  nurodytos jo nustatymuose; kainos — iš mėnesio tarifų.
+- **UAB Romvista**: visiems pagal plotą — Administravimo paslaugos 0,35 €/m²,
+  Parko priežiūra ir ekspl. 0,12 €/m², Lifto priežiūra ir ekspl. 0,10 €/m²
+  (fiksuotos), Elektra ir Šildymas bendroms reikmėms (mėnesio „Bendra elektra“ /
+  „Bendras šildymas“ €/m²).
+
+Fiksuotas kainas galima keisti pieštuku (taikoma nuo šiol išrašomoms
+sąskaitoms). Mėnesių lentelėje rodomi tik tos įmonės tarifai.
+
 Puslapis „Tarifai“ rodo kiekvieno mėnesio kainas be PVM nuo 2025-01:
 
 - šildymas (€/kWh) ir karštas vanduo (€/m³) – Miesto gijos, kainos verslui;

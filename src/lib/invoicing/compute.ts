@@ -1,4 +1,4 @@
-import type { BillingService, UnitOccupancyStatus } from "@prisma/client";
+import type { BillingService, CompanyService, ServiceBasis, UnitOccupancyStatus, UnitServiceLine } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { lastKnownValues, type CumulativeField } from "@/lib/last-known";
 import { occupantFor, sortOccupants } from "@/lib/occupants";
@@ -122,6 +122,94 @@ const METERED: Partial<Record<BillingService, { field: CumulativeField; tariff: 
   HEATING: { field: "heating", tariff: "heatingMicro", decimals: 3, label: "šildymo" },
 };
 
+/** The month's tariff column a service is priced from (when it has no fixed price). */
+export const TARIFF_COLUMN: Partial<Record<BillingService, TariffColumn>> = {
+  ELECTRICITY: "electricityMicro",
+  HOT_WATER: "hotWaterMicro",
+  COLD_WATER: "coldWaterMicro",
+  HEATING: "heatingMicro",
+  METER_FEE: "meterFeeMicro",
+  COMMON_ELECTRICITY: "commonElectricityMicro",
+  COMMON_HEATING: "commonHeatingMicro",
+};
+export type TariffColumn =
+  | "electricityMicro"
+  | "hotWaterMicro"
+  | "coldWaterMicro"
+  | "heatingMicro"
+  | "meterFeeMicro"
+  | "commonElectricityMicro"
+  | "commonHeatingMicro";
+
+/** One invoice line to work out: how much (basis) and at what price (fixed, else the month's tariff). */
+type LineSpec = {
+  service: BillingService;
+  name: string;
+  unitLabel: string;
+  basis: ServiceBasis;
+  quantity: number | null;
+  priceMicro: number | null;
+  decimals: number;
+  individual: boolean;
+};
+type UnitLine = Pick<UnitServiceLine, "service" | "kind" | "name" | "unitLabel" | "quantity" | "priceMicro">;
+
+/**
+ * The company's own list (CompanyService), in its order: lines for every unit
+ * (ALL), for units that have the service in their settings (UNIT_LINE), or for
+ * units billed for electricity (ELECTRICITY). A company that bills by the
+ * units' settings also gets their other fixed lines, after its own.
+ */
+function catalogueSpecs(catalogue: CompanyService[], u: { serviceLines: UnitLine[] }): LineSpec[] {
+  const has = (service: BillingService) => u.serviceLines.find((l) => l.service === service);
+  const specs: LineSpec[] = [];
+  for (const cs of catalogue) {
+    const own = has(cs.service);
+    if (cs.scope === "UNIT_LINE" && !own) continue;
+    if (cs.scope === "ELECTRICITY" && !has("ELECTRICITY")) continue;
+    specs.push({
+      service: cs.service,
+      name: cs.name,
+      unitLabel: cs.unitLabel,
+      basis: cs.basis,
+      quantity: cs.basis === "MONTHLY" ? (own?.quantity ?? 1) : null,
+      // A fixed company price; else a price set on the unit; else the month's tariff.
+      priceMicro: cs.priceMicro ?? (own?.kind === "INDIVIDUAL" ? own.priceMicro : null),
+      decimals: cs.priceDecimals,
+      individual: false,
+    });
+  }
+  if (catalogue.some((cs) => cs.scope !== "ALL")) {
+    const covered = new Set(catalogue.map((cs) => cs.service));
+    for (const l of u.serviceLines) {
+      if (l.kind === "INDIVIDUAL" && !covered.has(l.service)) specs.push(individualSpec(l));
+    }
+  }
+  return specs;
+}
+
+const individualSpec = (l: UnitLine): LineSpec => ({
+  service: l.service,
+  name: l.name,
+  unitLabel: l.unitLabel,
+  basis: "MONTHLY",
+  quantity: l.quantity,
+  priceMicro: l.priceMicro,
+  decimals: 2,
+  individual: true,
+});
+
+/** Without a company list: the unit's own lines, as imported from the old system. */
+function unitLineSpecs(lines: UnitLine[]): LineSpec[] {
+  return lines.map((l) => {
+    if (l.kind === "INDIVIDUAL") return individualSpec(l);
+    if (l.service === "METER_FEE") {
+      return { service: l.service, name: l.name, unitLabel: l.unitLabel, basis: "MONTHLY", quantity: l.quantity ?? 1, priceMicro: null, decimals: 2, individual: false };
+    }
+    return { service: l.service, name: l.name, unitLabel: l.unitLabel, basis: "CONSUMPTION", quantity: null, priceMicro: null, decimals: METERED[l.service]?.decimals ?? 2, individual: false };
+  });
+}
+
 const round3 = (x: number) => Math.round(x * 1000) / 1000;
 const fmtReading = (x: number) => String(round3(x));
 
@@ -153,6 +241,10 @@ export async function computeInvoiceDrafts(
     }),
     buildingFinance(buildingId, company.id),
   ]);
+  const catalogue = await prisma.companyService.findMany({
+    where: { companyId: company.id, active: true },
+    orderBy: { sortOrder: "asc" },
+  });
 
   const invoiced = units.filter((u) => invoicedFor(u, year, month)).sort((a, b) => natural(a.projectNumber ?? a.number, b.projectNumber ?? b.number));
   const known = await lastKnownValues(
@@ -205,67 +297,50 @@ export async function computeInvoiceDrafts(
       return { qty: round3(cur - before), from: before, to: cur };
     };
 
+    const specs = catalogue.length ? catalogueSpecs(catalogue, u) : unitLineSpecs(u.serviceLines);
     const lines: DraftLine[] = [];
     let total: number | null = 0;
-    for (const l of u.serviceLines) {
-      if (l.kind === "INDIVIDUAL") {
-        if (l.quantity === null || l.priceMicro === null) {
-          total = null;
-          issues.push({ tone: "warn", text: `Trūksta kiekio / kainos: „${l.name}“` });
-          lines.push({ name: l.name, unitLabel: l.unitLabel, service: l.service, quantity: l.quantity, priceMicro: l.priceMicro, sumMilli: null, priceDecimals: 2, note: null });
-          continue;
+    const ym = `${year}-${String(month).padStart(2, "0")}`;
+    for (const sp of specs) {
+      let qty: number | null = null;
+      let note: string | null = null;
+      if (sp.basis === "CONSUMPTION") {
+        const m = METERED[sp.service];
+        if (!m) {
+          issues.push({ tone: "warn", text: `„${sp.name}“: nežinomas skaičiavimas — nurodykite kiekį ir kainą` });
+        } else {
+          const c = consumption(m.field);
+          qty = c.qty;
+          if (c.from !== undefined && c.to !== undefined && (m.field === "coldWater" || m.field === "hotWater" || m.field === "heating")) {
+            note = `nuo ${fmtReading(c.from)} iki ${fmtReading(c.to)}`;
+          }
+          if (c.qty === null) issues.push({ tone: "warn", text: `Trūksta ${m.label} suvartojimo (${c.why})` });
+          else if (c.qty < 0) issues.push({ tone: "err", text: `Anomalija: neigiamas ${m.label} suvartojimas (${c.qty})` });
         }
-        const sum = cents((l.quantity * l.priceMicro) / 1000);
-        if (total !== null) total += sum;
-        lines.push({ name: l.name, unitLabel: l.unitLabel, service: l.service, quantity: l.quantity, priceMicro: l.priceMicro, sumMilli: sum, priceDecimals: 2, note: null });
-        continue;
+      } else if (sp.basis === "AREA") {
+        qty = u.area > 0 ? round3(u.area) : null;
+        if (qty === null) issues.push({ tone: "warn", text: "Nenurodytas buto plotas" });
+      } else {
+        qty = sp.quantity ?? 1;
       }
-
-      // COMMON: the price comes from the month's tariffs.
-      if (l.service === "METER_FEE") {
-        const price = tariff?.meterFeeMicro ?? null;
-        const qty = l.quantity ?? 1;
-        if (!price) {
-          total = null;
-          issues.push({ tone: "warn", text: `Nėra ${year}-${String(month).padStart(2, "0")} skaitiklio mokesčio tarifo` });
-          lines.push({ name: l.name, unitLabel: l.unitLabel, service: l.service, quantity: qty, priceMicro: null, sumMilli: null, priceDecimals: 2, note: null });
-          continue;
-        }
-        const sum = cents((qty * price) / 1000);
-        if (total !== null) total += sum;
-        lines.push({ name: l.name, unitLabel: l.unitLabel, service: l.service, quantity: qty, priceMicro: price, sumMilli: sum, priceDecimals: 2, note: null });
-        continue;
-      }
-      const m = METERED[l.service];
-      if (!m) {
-        total = null;
-        issues.push({ tone: "warn", text: `„${l.name}“: bendrai eilutei nežinomas skaičiavimas — nurodykite kiekį ir kainą` });
-        lines.push({ name: l.name, unitLabel: l.unitLabel, service: l.service, quantity: null, priceMicro: null, sumMilli: null, priceDecimals: 2, note: null });
-        continue;
-      }
-      const price = tariff?.[m.tariff] ?? null;
-      const c = consumption(m.field);
-      const note = c.from !== undefined && c.to !== undefined && (m.field === "coldWater" || m.field === "hotWater") ? `nuo ${fmtReading(c.from)} iki ${fmtReading(c.to)}` : null;
-      if (c.qty === null) {
-        total = null;
-        issues.push({ tone: "warn", text: `Trūksta ${m.label} suvartojimo (${c.why})` });
-      } else if (c.qty < 0) {
-        total = null;
-        issues.push({ tone: "err", text: `Anomalija: neigiamas ${m.label} suvartojimas (${c.qty})` });
-      }
+      const col = TARIFF_COLUMN[sp.service];
+      const price = sp.priceMicro ?? (col ? (tariff?.[col] ?? null) : null);
       if (!price) {
-        total = null;
-        issues.push({ tone: "warn", text: `Nėra ${year}-${String(month).padStart(2, "0")} ${m.label} kainos (Tarifai)` });
+        issues.push({
+          tone: "warn",
+          text: sp.individual ? `Trūksta kainos: „${sp.name}“` : `Nėra ${ym} kainos: „${sp.name}“ (Tarifai)`,
+        });
       }
-      const sum = c.qty !== null && c.qty >= 0 && price ? cents((c.qty * price) / 1000) : null;
-      if (total !== null && sum !== null) total += sum;
-      lines.push({ name: l.name, unitLabel: l.unitLabel, service: l.service, quantity: c.qty, priceMicro: price, sumMilli: sum, priceDecimals: m.decimals, note });
+      const sum = qty !== null && qty >= 0 && price ? cents((qty * price) / 1000) : null;
+      if (sum === null) total = null;
+      else if (total !== null) total += sum;
+      lines.push({ name: sp.name, unitLabel: sp.unitLabel, service: sp.service, quantity: qty, priceMicro: price, sumMilli: sum, priceDecimals: sp.decimals, note });
     }
-    if (u.serviceLines.length === 0) {
+    if (specs.length === 0) {
       total = null;
-      issues.push({ tone: "warn", text: "Butui nenurodytos sąskaitos eilutės" });
+      issues.push({ tone: "warn", text: catalogue.length ? `${company.name}: šiam butui netaikoma nė viena paslauga` : "Butui nenurodytos sąskaitos eilutės" });
     }
-    if (reading && reading.status === "DRAFT" && u.serviceLines.some((l) => l.kind === "COMMON" && l.service !== "METER_FEE")) {
+    if (reading && reading.status === "DRAFT" && specs.some((sp) => sp.basis === "CONSUMPTION")) {
       issues.push({ tone: "warn", text: "Šio mėnesio rodmenys dar nepateikti / nepatvirtinti" });
     }
 

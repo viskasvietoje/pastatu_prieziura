@@ -8,15 +8,23 @@ import { electricityPriceMicro, type ElectricityInputs } from "@/lib/tariffs/ele
 import { invoicedFor } from "@/lib/unit-invoicing";
 import type { CommonHeatingInputs } from "@/lib/tariffs/common-heating";
 import { commonElectricityMethod, type CommonElectricityInputs } from "@/lib/tariffs/common-electricity";
-import { TariffsView, type TariffRow } from "./tariffs-view";
+import { TARIFF_COLUMN } from "@/lib/invoicing/compute";
+import { TariffsView, type TariffRow, type ServicePrice } from "./tariffs-view";
 
 const INVOICING = { issueInvoice: true, invoiceFromYear: true, invoiceFromMonth: true, invoiceToYear: true, invoiceToMonth: true } as const;
 
 /** Tariffs are kept from this month on (the Buh sheet history starts here). */
 const FIRST = { year: 2025, month: 1 };
 
-export default async function TariffsPage({ params }: { params: Promise<{ buildingId: string }> }) {
+export default async function TariffsPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ buildingId: string }>;
+  searchParams: Promise<{ company?: string }>;
+}) {
   const { buildingId } = await params;
+  const { company: companyParam } = await searchParams;
   const user = await requireUser();
   if (!user.permissions.canViewTariffs) notFound();
   const building = await requireBuilding(user, buildingId);
@@ -108,6 +116,26 @@ export default async function TariffsPage({ params }: { params: Promise<{ buildi
     area: building.totalArea,
   });
 
+  // Each company bills its own services: its monthly tariff columns and its fixed prices.
+  const companies = await prisma.company.findMany({
+    where: { organizationId: user.organizationId },
+    select: { id: true, name: true, services: { where: { active: true }, orderBy: { sortOrder: "asc" } } },
+    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+  });
+  const company = companies.find((c) => c.id === companyParam) ?? companies[0];
+  const columns = company?.services.length
+    ? company.services.flatMap((s) => (s.priceMicro === null && TARIFF_COLUMN[s.service] ? [TARIFF_COLUMN[s.service]!] : []))
+    : null;
+  const services: ServicePrice[] = (company?.services ?? []).map((s) => ({
+    id: s.id,
+    name: s.name,
+    unitLabel: s.unitLabel,
+    basis: s.basis,
+    scope: s.scope,
+    priceMicro: s.priceMicro,
+    tariffColumn: s.priceMicro === null ? (TARIFF_COLUMN[s.service] ?? null) : null,
+  }));
+
   const rows: TariffRow[] = [];
   for (let k = current; k >= first; k--) {
     const t = byKey.get(k);
@@ -132,7 +160,16 @@ export default async function TariffsPage({ params }: { params: Promise<{ buildi
   return (
     <>
       <BuildingHeader name={building.name} logoDataUrl={building.logoDataUrl} subtitle={`${building.address}, ${building.city}`} />
-      <TariffsView buildingId={buildingId} rows={rows} canEdit={user.permissions.canManageTariffs} />
+      <TariffsView
+        key={company?.id}
+        buildingId={buildingId}
+        companies={companies.map((c) => ({ id: c.id, name: c.name }))}
+        companyId={company?.id ?? null}
+        columns={columns}
+        services={services}
+        rows={rows}
+        canEdit={user.permissions.canManageTariffs}
+      />
     </>
   );
 }

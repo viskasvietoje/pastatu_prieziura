@@ -46,13 +46,13 @@ export async function saveTariffMonthAction(
   if (!building) return { error: "Neturite teisės keisti tarifų." };
   const data: Record<string, number | null> = {};
   for (const [key, label] of FIELDS) {
+    // Only the columns of the company shown are in the form; the others stay as they are.
+    if (!fd.has(key)) continue;
     const v = parseEur(fd.get(key));
     if (Number.isNaN(v)) return { error: `${label}: neteisinga kaina.` };
     // Common tariffs (€/m²) are kept to 4 decimals like the others.
     data[key] = v !== null && (key === "commonElectricityMicro" || key === "commonHeatingMicro") ? Math.round(v / 100) * 100 : v;
   }
-  // Electricity worked out from the supplier invoices is not in the form: keep it.
-  if (!fd.has("electricityMicro")) delete data.electricityMicro;
   const before = await prisma.tariffMonth.findUnique({ where: { buildingId_year_month: { buildingId, year, month } } });
   await prisma.tariffMonth.upsert({
     where: { buildingId_year_month: { buildingId, year, month } },
@@ -64,6 +64,38 @@ export async function saveTariffMonthAction(
   );
   if (changes.length) {
     await logAction(actor(user), "tariff.update", `${building.name} ${ym(year, month)}: ${changes.join("; ")}`, {
+      entityType: "building",
+      entityId: buildingId,
+    });
+  }
+  revalidatePath(`/app/objects/${buildingId}/tariffs`);
+  return { success: "Išsaugota." };
+}
+
+/** A company's fixed price of an invoice line (e.g. „Administravimo paslaugos“ €/m²); empty — from the month's tariffs. */
+export async function saveServicePriceAction(
+  buildingId: string,
+  serviceId: string,
+  _prev: TariffActionResult,
+  fd: FormData
+): Promise<TariffActionResult> {
+  const { user, building } = await guard(buildingId);
+  if (!building) return { error: "Neturite teisės keisti tarifų." };
+  const cs = await prisma.companyService.findFirst({
+    where: { id: serviceId, company: { organizationId: user.organizationId } },
+    include: { company: { select: { name: true } } },
+  });
+  if (!cs) return { error: "Paslauga nerasta." };
+  const v = parseEur(fd.get("price"));
+  if (Number.isNaN(v) || v === null) return { error: "Įveskite kainą." };
+  const name = String(fd.get("name") ?? "").trim() || cs.name;
+  await prisma.companyService.update({ where: { id: cs.id }, data: { priceMicro: v, name } });
+  const changes = [
+    cs.priceMicro !== v ? `kaina ${cs.priceMicro === null ? "—" : cs.priceMicro / 1e6} → ${v / 1e6} €/${cs.unitLabel}` : null,
+    cs.name !== name ? `pavadinimas „${cs.name}“ → „${name}“` : null,
+  ].filter(Boolean);
+  if (changes.length) {
+    await logAction(actor(user), "tariff.update", `${cs.company.name}: „${cs.name}“ — ${changes.join("; ")}`, {
       entityType: "building",
       entityId: buildingId,
     });
