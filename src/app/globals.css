@@ -406,7 +406,8 @@ input.reading.legacy{color:#9a6d0b;background:#fffaf0;border-style:dashed}
 @media (max-width:640px){.period-pop{flex-direction:column}.period-presets{border-right:0;border-bottom:1px solid #edf0f5}}
 
 /* Supplier charts */
-.supplier-chart-panel{padding:16px 20px 20px}
+/* overflow:visible — the period picker drops out of the panel (a short one when there is no data). */
+.supplier-chart-panel{padding:16px 20px 20px;overflow:visible}
 .chart-controls{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}
 .chart-control{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#65758a;font-weight:600}
 .chart-control select{min-width:180px}
