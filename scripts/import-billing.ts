@@ -323,7 +323,7 @@ async function main() {
           bccEmails: a.bccEmails,
           occupancyStatus: status,
         };
-        if (a.client) {
+        if (a.client && !financeOnly) {
           if (!unit.ownerName) data.ownerName = a.client.name;
           else if (unit.ownerName.trim().toLowerCase() !== a.client.name.trim().toLowerCase())
             note(`${a.code}: savininkas „${unit.ownerName}“, senoje sistemoje „${a.client.name}“ — paliekama kaip yra.`);
