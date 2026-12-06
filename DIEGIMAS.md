@@ -343,8 +343,14 @@ senos sistemos projekto `romvista-ka29`:
 ```bash
 docker compose exec app npm run import:billing -- --building "Monopolio Namai" \
   --company "UAB Romvista" --legacy-db /app/import/app.db --legacy-project romvista-ka29 \
-  --buh-sheet 1aajonVnUcbtJpMnDxY445RRdIIwfarZgNX_tvNaN_K8 --tabs Romvista --only-sheets --inspect
+  --buh-sheet 1aajonVnUcbtJpMnDxY445RRdIIwfarZgNX_tvNaN_K8 --tabs Romvista --only-sheets \
+  --payments-month-from 2025-09 --invoices-month-from 2026-10 --inspect
 ```
+
+„Romvista“ lape mokėjimai įrašyti gavimo mėnesio stulpelyje
+(`--payments-month-from 2025-09`), o sąskaitos iki 2026-08 – paslaugų mėnesio,
+nuo 2026-10 – išrašymo mėnesio stulpelyje (2026-09 tuščias,
+`--invoices-month-from 2026-10`).
 
 `--inspect` parodo lapo pirmas eilutes: jei VISO ir likutis ne J ir K
 stulpeliuose, nurodykite `--total-col <raidė> --balance-col <raidė>`. Tada be

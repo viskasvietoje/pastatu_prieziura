@@ -16,12 +16,14 @@
  *   npm run import:billing -- --building "Monopolio Namai" --company "UAB Romvista" \
  *     --legacy-db /app/import/app.db --legacy-project romvista-ka29 \
  *     --buh-sheet 1aajonVnUcbtJpMnDxY445RRdIIwfarZgNX_tvNaN_K8 --tabs Romvista --only-sheets \
- *     [--inspect] [--apply]
+ *     --payments-month-from 2025-09 --invoices-month-from 2026-10 [--inspect] [--apply]
  *
  * Another company's import writes only its invoices, payments and corrections
  * (--finance-only): the units' settings, service lines, tariffs and payer
  * aliases come from the utilities import. Re-running replaces only that
- * company's imported rows. VISO and the balance are read from the columns
+ * company's imported rows. In the Romvista tab payments are in the month they
+ * came in, and from 2026-10 the invoices in their issue month (2026-09 is empty).
+ * VISO and the balance are read from the columns
  * headed „VISO“ and „Skola“ (Romvista: C and D), else J and K; --total-col /
  * --balance-col <letter> override that.
  *
@@ -186,7 +188,7 @@ async function main() {
   }
   if (!buildingName || (!legacyPath && !sheetId && !arg("buh-json")) || (sheetId && !/^[\w-]{20,}$/.test(sheetId))) {
     console.error(
-      'Naudojimas: --building "<objektas>" --legacy-db <app.db> [--legacy-project <slug>] --buh-sheet <spreadsheetId> [--tabs "A Buh,B Buh,C Buh"] [--only-sheets] [--payments-month-from YYYY-MM] [--company "UAB Romvista"] [--total-col J] [--balance-col K] [--inspect] [--apply] [--opening-balance]'
+      'Naudojimas: --building "<objektas>" --legacy-db <app.db> [--legacy-project <slug>] --buh-sheet <spreadsheetId> [--tabs "A Buh,B Buh,C Buh"] [--only-sheets] [--payments-month-from YYYY-MM] [--invoices-month-from YYYY-MM] [--company "UAB Romvista"] [--total-col J] [--balance-col K] [--inspect] [--apply] [--opening-balance]'
     );
     process.exit(1);
   }
@@ -503,6 +505,19 @@ async function main() {
     // app-era columns the month the money came in. The column just before the
     // app may already be either way: the legacy app's bank payments decide.
     let payShiftUntil = Number.isFinite(appStartKey) ? appStartKey : Number.NEGATIVE_INFINITY;
+    // Invoices: hand-filled columns are the service month, app-era ones the issue
+    // month (the invoice is for the month before). A tab may switch earlier than
+    // the app (Romvista: from 2026-10, with 2026-09 left empty) — --invoices-month-from.
+    let issueFrom = appStartKey;
+    const issueFromArg = arg("invoices-month-from");
+    if (issueFromArg) {
+      const m = /^(\d{4})-(\d{2})$/.exec(issueFromArg);
+      if (!m) {
+        console.error("--invoices-month-from turi būti YYYY-MM");
+        process.exit(1);
+      }
+      issueFrom = ymKey(Number(m[1]), Number(m[2]));
+    }
     const payFromArg = arg("payments-month-from");
     if (payFromArg) {
       const m = /^(\d{4})-(\d{2})$/.exec(payFromArg);
@@ -600,7 +615,7 @@ async function main() {
               }
               const rest = cents(m.invoicedMilli) - fromApp;
               const numbers = (legacyInvoiceDocs.get(k) ?? []).map((d) => `${d.invoice.series}-${d.invoice.number}`).join(", ");
-              const period = key >= appStartKey ? key - 1 : key;
+              const period = key >= issueFrom ? key - 1 : key;
               invoices.push({
                 id: randomUUID(),
                 buildingId: building.id,
@@ -624,7 +639,7 @@ async function main() {
                 note(`${a.code} ${ymLabel(key)}: lape ${eur(m.invoicedMilli)} €, išrašyta ${eur(fromApp)} € (${numbers}) — imama lapo suma.`);
               }
               // Hand-filled columns are the service month; app-era columns the issue month.
-              const period = key >= appStartKey ? key - 1 : key;
+              const period = key >= issueFrom ? key - 1 : key;
               const clash = invoices.find(
                 (i) => i.unitId === unit.id && i.source === "SHEETS" && ymKey(i.year, i.month) === period
               );
@@ -824,9 +839,9 @@ async function main() {
         `Buh lapai: butų ${buhByUnit.size}, papildomų sąskaitų iš lapo ${sheetInvoices}, papildomų mokėjimų iš lapo ${sheetPayments}, ` +
           `sąskaitų sumų neatitikimų ${invoiceMismatches}`
       );
-      if (Number.isFinite(appStartKey)) {
+      if (Number.isFinite(issueFrom)) {
         console.log(
-          `Lapo stulpeliai iki ${ymLabel(appStartKey - 1)} laikomi paslaugų mėnesiu, nuo ${ymLabel(appStartKey)} — išrašymo mėnesiu (sąskaita už praėjusį mėnesį).`
+          `Lapo stulpeliai iki ${ymLabel(issueFrom - 1)} laikomi paslaugų mėnesiu, nuo ${ymLabel(issueFrom)} — išrašymo mėnesiu (sąskaita už praėjusį mėnesį).`
         );
         console.log(
           Number.isFinite(payShiftUntil)
