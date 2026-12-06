@@ -16,13 +16,14 @@
  *   npm run import:billing -- --building "Monopolio Namai" --company "UAB Romvista" \
  *     --legacy-db /app/import/app.db --legacy-project romvista-ka29 \
  *     --buh-sheet 1aajonVnUcbtJpMnDxY445RRdIIwfarZgNX_tvNaN_K8 --tabs Romvista --only-sheets \
- *     [--total-col J] [--balance-col K] [--inspect] [--apply]
+ *     [--inspect] [--apply]
  *
  * Another company's import writes only its invoices, payments and corrections
  * (--finance-only): the units' settings, service lines, tariffs and payer
  * aliases come from the utilities import. Re-running replaces only that
- * company's imported rows. --total-col / --balance-col: where the tab keeps
- * VISO and the balance, if not in J and K (see --inspect).
+ * company's imported rows. VISO and the balance are read from the columns
+ * headed „VISO“ and „Skola“ (Romvista: C and D), else J and K; --total-col /
+ * --balance-col <letter> override that.
  *
  * What it does:
  * - legacy apartments are matched to units by code = Projektinis nr.;
@@ -134,7 +135,7 @@ async function listTabs(sheetId: string) {
   console.log(`Lentelė „${res.data.properties.title}“, lapai: ${res.data.sheets.map((s) => s.properties.title).join(", ")}`);
 }
 
-async function readBuhTabs(sheetId: string, tabs: string[], columns: BuhColumns): Promise<BuhTab[]> {
+async function readBuhTabs(sheetId: string, tabs: string[], columns: Partial<BuhColumns>): Promise<BuhTab[]> {
   const client = await sheetsClient();
   const ranges = tabs.map((t) => `ranges=${encodeURIComponent(`'${t.replace(/'/g, "''")}'`)}`).join("&");
   const get = async (render: string) => {
@@ -171,8 +172,12 @@ async function main() {
   // company's (e.g. UAB Romvista's administration) brings only its own ledger.
   const companyName = arg("company") ?? DEFAULT_COMPANY;
   const financeOnly = flag("finance-only") || companyName !== DEFAULT_COMPANY;
-  const totalCol = colIndex(arg("total-col") ?? "J");
-  const balanceCol = colIndex(arg("balance-col") ?? "K");
+  // Found from the header („VISO“, „Skola“), J and K when it has no such labels.
+  const columns = {
+    total: arg("total-col") ? colIndex(arg("total-col")!) : undefined,
+    balance: arg("balance-col") ? colIndex(arg("balance-col")!) : undefined,
+  };
+  const letter = (i: number) => String.fromCharCode(65 + i);
 
   if (sheetArg && /drive\.google\.com\/.*folders\//.test(sheetArg)) {
     console.error("--buh-sheet turi būti Buh lentelės (Google Sheets) nuoroda, o ne Drive aplanko.");
@@ -195,10 +200,10 @@ async function main() {
   const buhJson = arg("buh-json");
   const buh: BuhTab[] = buhJson
     ? Object.entries(JSON.parse(readFileSync(buhJson, "utf8")) as Record<string, { values: unknown[][]; formulas: unknown[][] }>).map(
-        ([tab, d]) => parseBuhTab(tab, d.values, d.formulas, undefined, { total: totalCol, balance: balanceCol })
+        ([tab, d]) => parseBuhTab(tab, d.values, d.formulas, undefined, columns)
       )
     : sheetId
-      ? await readBuhTabs(sheetId, tabs, { total: totalCol, balance: balanceCol })
+      ? await readBuhTabs(sheetId, tabs, columns)
       : [];
 
   if (inspect) {
@@ -224,7 +229,8 @@ async function main() {
       const first = t.monthColumns[0];
       const last = t.monthColumns[t.monthColumns.length - 1];
       console.log(
-        `Lapas „${t.tab}“: ${t.monthColumns.length} mėnesių stulpelių (${first?.label ?? "—"} … ${last?.label ?? "—"}), butų ${t.apartments.length}`
+        `Lapas „${t.tab}“: ${t.monthColumns.length} mėnesių stulpelių (${first?.label ?? "—"} … ${last?.label ?? "—"}), butų ${t.apartments.length}, ` +
+          `VISO ${letter(t.columns.total)}, likutis ${letter(t.columns.balance)}`
       );
       for (const row of buhPreview.get(t.tab) ?? []) {
         console.log(`  | ${row.slice(0, 14).map((c) => String(c ?? "")).join(" | ")}`);
@@ -825,7 +831,7 @@ async function main() {
         );
       }
       const off = balanceRows.filter((r) => r.diff !== 0);
-      console.log(`Likučio patikra (${String.fromCharCode(65 + balanceCol)} stulpelis): sutampa ${balanceRows.length - off.length}/${balanceRows.length}`);
+      console.log(`Likučio patikra (${buh.map((t) => `${t.tab}: ${letter(t.columns.balance)}`).join(", ")} stulpelis): sutampa ${balanceRows.length - off.length}/${balanceRows.length}`);
       for (const r of off) {
         console.log(`  ${r.code}: istorija ${eur(r.computed)} €, lape ${eur(r.sheet)} €, skirtumas ${eur(r.diff)} €`);
       }
@@ -834,8 +840,8 @@ async function main() {
     if (buh.length > 0) {
       console.log(
         totalsOff.length === 0
-          ? `VISO (${String.fromCharCode(65 + totalCol)} stulpelis): visų butų sąskaitų ir mokėjimų sumos sutampa su mėnesių stulpeliais`
-          : `VISO (${String.fromCharCode(65 + totalCol)} stulpelis) nesutampa su visų mėnesių stulpelių suma ${totalsOff.length} butams — tik informacija, VISO apima ne visus mėnesius${flag("show-viso") ? ":" : " (sąrašas: --show-viso)"}`
+          ? `VISO (${buh.map((t) => `${t.tab}: ${letter(t.columns.total)}`).join(", ")} stulpelis): visų butų sąskaitų ir mokėjimų sumos sutampa su mėnesių stulpeliais`
+          : `VISO (${buh.map((t) => `${t.tab}: ${letter(t.columns.total)}`).join(", ")} stulpelis) nesutampa su visų mėnesių stulpelių suma ${totalsOff.length} butams — tik informacija, VISO apima ne visus mėnesius${flag("show-viso") ? ":" : " (sąrašas: --show-viso)"}`
       );
       if (flag("show-viso")) for (const t of totalsOff) console.log(`  ${t}`);
     }

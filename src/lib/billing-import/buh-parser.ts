@@ -6,8 +6,11 @@
  * - every apartment takes two rows: the top one has its code in column B and,
  *   in each month column, the invoice total ("Bendra suma") issued that month;
  *   the row below holds that month's bank payments as a formula "=a+b+c";
- * - column K (merged over both rows) is the balance, NEGATIVE = debt
- *   (other columns can be given, e.g. for the „Romvista“ tab).
+ * - column K (merged over both rows) is the balance, NEGATIVE = debt.
+ *
+ * The „Romvista“ tab is the same, but keeps VISO in C and the balance („Skola“)
+ * in D: the columns headed „VISO“ and „Skola“/„Likutis“ are used when the
+ * header has them, J and K otherwise.
  */
 
 export type BuhMonth = {
@@ -35,6 +38,8 @@ export type BuhApartment = {
 export type BuhTab = {
   tab: string;
   monthColumns: Array<{ col: number; year: number; month: number; label: string }>;
+  /** Where VISO and the balance were read from. */
+  columns: BuhColumns;
   apartments: BuhApartment[];
 };
 
@@ -85,10 +90,9 @@ export function parseBuhTab(
   values: unknown[][],
   formulas: unknown[][],
   formatted?: unknown[][],
-  columns: BuhColumns = DEFAULT_COLUMNS
+  /** Given columns win over the header's. */
+  columns?: Partial<BuhColumns>
 ): BuhTab {
-  const TOTAL_COL = columns.total;
-  const BALANCE_COL = columns.balance;
   // The header is the first row (of the top few) with at least two month labels.
   const shown = formatted ?? values;
   const monthsIn = (row: unknown[] | undefined) => {
@@ -113,6 +117,14 @@ export function parseBuhTab(
       break;
     }
   }
+
+  const header = (shown[headerRow] ?? []).map((c) => String(c ?? "").trim().toLowerCase());
+  const headed = (re: RegExp) => {
+    const i = header.findIndex((h) => re.test(h));
+    return i === -1 ? undefined : i;
+  };
+  const TOTAL_COL = columns?.total ?? headed(/^viso$/) ?? DEFAULT_COLUMNS.total;
+  const BALANCE_COL = columns?.balance ?? headed(/^(skola|likutis)$/) ?? DEFAULT_COLUMNS.balance;
 
   const apartments: BuhApartment[] = [];
   for (let r = headerRow + 1; r < values.length; r++) {
@@ -156,5 +168,5 @@ export function parseBuhTab(
     r++; // skip the payments row
   }
 
-  return { tab, monthColumns, apartments };
+  return { tab, monthColumns, columns: { total: TOTAL_COL, balance: BALANCE_COL }, apartments };
 }
