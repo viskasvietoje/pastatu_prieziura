@@ -57,6 +57,7 @@ import {
 } from "@prisma/client";
 import { parseBuhTab, type BuhApartment, type BuhColumns, type BuhTab } from "../src/lib/billing-import/buh-parser";
 import { readLegacyDb, yearMonthOf, type LegacyData } from "../src/lib/billing-import/legacy-db";
+import { driveFileId } from "../src/lib/storage/drive";
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -408,7 +409,10 @@ async function main() {
           payableMilli: inv.payableMilli,
           status,
           source: "LEGACY_APP",
-          pdfKey: inv.pdfUrl,
+          // The old app kept PDFs as files on its own server (a relative path):
+          // nothing this system can open. Drive links are kept; import:drive-invoices
+          // attaches the PDFs from the Drive archive.
+          pdfKey: driveFileId(inv.pdfUrl) ? inv.pdfUrl : null,
           sentAt: inv.sentAt,
           sentTo: inv.sentTo,
           legacyId: inv.id,
@@ -879,6 +883,21 @@ async function main() {
       select: { unitId: true, year: true, month: true, grandTotalMilli: true, series: true, number: true, issueDate: true, pdfKey: true },
     });
     const keptBy = new Map(kept.map((k) => [`${k.unitId}|${k.year}|${k.month}|${cents(k.grandTotalMilli)}`, k]));
+    // So do the PDFs of old-app invoices (attached from Drive, moved to B2).
+    const keptPdf = new Map(
+      (
+        await prisma.invoice.findMany({
+          where: { buildingId: building.id, companyId: company.id, source: "LEGACY_APP", legacyId: { not: null }, pdfKey: { not: null } },
+          select: { legacyId: true, pdfKey: true },
+        })
+      )
+        .filter((k) => k.pdfKey!.startsWith("b2:") || driveFileId(k.pdfKey))
+        .map((k) => [k.legacyId!, k.pdfKey!])
+    );
+    for (const inv of invoices) {
+      const pdf = inv.source === "LEGACY_APP" && inv.legacyId != null ? keptPdf.get(inv.legacyId) : undefined;
+      if (pdf) inv.pdfKey = pdf;
+    }
     for (const inv of invoices) {
       if (inv.source !== "SHEETS") continue;
       const k = keptBy.get(`${inv.unitId}|${inv.year}|${inv.month}|${cents(inv.grandTotalMilli)}`);

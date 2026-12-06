@@ -393,6 +393,18 @@ docker compose exec app npm run import:drive-invoices -- --building "Monopolio N
   --folder "<Drive aplanko nuoroda>" --inspect
 ```
 
+UAB Romvista sąskaitos turi savo archyvą – tas pats su `--company "UAB Romvista"`
+(atitinkamos tik Romvistos sąskaitos):
+
+```bash
+docker compose exec app npm run import:drive-invoices -- --building "Monopolio Namai" \
+  --company "UAB Romvista" --folder 1hjDMFT138-We_d6UPW4Y8lYZKXgiv4hQ
+```
+
+Sena sistema PDF laikė savo serverio aplanke, todėl iš jos perkeltos sąskaitos PDF
+gauna tik per šį Drive importą. Pakartotinis `import:billing` jau prisegtus
+(Drive / B2) PDF palieka.
+
 `--inspect` parodo kelių PDF nuskaitytą tekstą ir atpažintus laukus. Toliau ta pati
 komanda be `--inspect` (bandomasis paleidimas), tada su `--apply`. Mėnuo imamas
 iš PDF teksto („Už 2026 m. spalio mėn.“); sąskaita už kelis mėnesius („Už 2025m.
