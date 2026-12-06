@@ -11,6 +11,7 @@
     "import:readings": "tsx scripts/import-sheet-readings.ts",
     "import:billing": "tsx scripts/import-billing.ts",
     "import:drive-invoices": "tsx scripts/import-drive-invoices.ts",
+    "import:payer-aliases": "tsx scripts/import-payer-aliases.ts",
     "migrate:invoice-pdfs": "tsx scripts/migrate-invoice-pdfs.ts",
     "storage:check": "tsx scripts/storage-check.ts",
     "import:tariffs": "tsx scripts/import-tariffs.ts",

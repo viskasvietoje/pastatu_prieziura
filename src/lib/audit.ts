@@ -42,6 +42,9 @@ export const ACTION_LABELS: Record<string, string> = {
   "payment.manual": "Mokėjimas įvestas ranka",
   "payment.delete": "Mokėjimas ištrintas",
   "payment.invoice_number": "Sąskaitos numeris",
+  "payment.bank_import": "Banko išrašo įkėlimas",
+  "payment.assign_unit": "Mokėjimas priskirtas butui",
+  "payment.ignore": "Mokėjimas atmestas („ne mūsų“)",
   "tariff.update": "Tarifai",
   "supplier.invoice": "Tiekėjo sąskaita",
 };

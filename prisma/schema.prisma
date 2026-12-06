@@ -29,6 +29,8 @@ model Company {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   name           String
   sortOrder      Int          @default(0)
+  /// Banko sąskaitos (IBAN be tarpų), į kurias mokama šiai įmonei — atpažįstamos iš išrašų.
+  ibans          String[]     @default([])
   createdAt      DateTime     @default(now())
 
   invoices    Invoice[]
@@ -539,6 +541,8 @@ model Payment {
   purpose     String?
   source      PaymentSource
   verified    Boolean       @default(false)
+  /// „Ne mūsų“ — banko išrašo eilutė, kuri nepriklauso nė vienam butui (neskaičiuojama).
+  ignored     Boolean       @default(false)
   /// Banko eilutės apsauga nuo dvigubo įkėlimo.
   dedupeKey   String?       @unique
   legacyId    Int?

@@ -532,3 +532,26 @@ tr:hover .row-tools,.row-tools:focus-within{opacity:1}
 .invoice-edit input[type=date]{width:138px}
 .payment-modal .uf-grid + .uf-grid{margin-top:12px}
 .invoice-edit .auth-error{flex-basis:100%;margin:0}
+
+/* Banko išrašo importas, nepriskirti mokėjimai */
+.finance-actions{display:flex;gap:8px;flex-wrap:wrap}
+.modal.bank-modal{max-width:1000px;width:96vw;padding:24px 28px;max-height:92vh;display:flex;flex-direction:column}
+.bank-modal .modal-head h3{margin:0;font-size:20px}
+.bank-drop{display:flex;flex-direction:column;align-items:center;gap:6px;padding:36px 20px;margin:12px 0;border:2px dashed #c9d3e1;border-radius:12px;background:#f7f9fc;cursor:pointer;text-align:center}
+.bank-drop:hover{border-color:#2f6fed;background:#f1f6ff}
+.bank-drop.busy{opacity:.6;cursor:progress}
+.bank-drop input{position:absolute;width:1px;height:1px;opacity:0}
+.bank-summary{display:flex;flex-wrap:wrap;gap:8px 18px;margin:10px 0;font-size:14px}
+.bank-scroll{flex:1;min-height:0;max-height:none}
+.bank-table select{max-width:260px;min-height:32px;padding:4px 8px;border:1px solid #dbe1ea;border-radius:6px;font:inherit;font-size:13px;background:#fff}
+.bank-table select.bank-unknown{border-color:#e0a63a;background:#fffaf0}
+.bank-table .bank-payer{max-width:260px;overflow-wrap:anywhere}
+.bank-table tr.bank-off td{opacity:.55}
+.bank-table tr.bank-old td{opacity:.45}
+.fin-pill.muted{background:#eef1f5;color:#5b6778;border-color:#dbe1ea}
+.notice-ok{margin:8px 0;padding:10px 12px;border-radius:8px;background:#ecf8f1;color:#1d6b45;font-size:14px}
+.unassigned-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.unassigned-actions select{min-height:32px;padding:4px 8px;border:1px solid #dbe1ea;border-radius:6px;font:inherit;font-size:13px;max-width:240px;background:#fff}
+.unassigned-toggle{margin:10px 0 0;font-size:13px}
+.metric a{color:inherit;text-decoration:underline dotted}
+@media (max-width:640px){.modal.bank-modal{padding:18px 14px}.bank-table select{max-width:160px}}

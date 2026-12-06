@@ -1,0 +1,383 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { prisma } from "@/lib/prisma";
+import { requireUser, canAccessBuilding, type CurrentUser } from "@/lib/current-user";
+import { logAction } from "@/lib/audit";
+import { parseBankAmount, parseBankDate, parseBankStatementPdf } from "@/lib/bank/statement-parser";
+import { loadPayerMatcher, normalizePayer } from "@/lib/bank/matcher";
+import type { ActionResult } from "@/lib/actions/building-actions";
+
+const actorOf = (u: CurrentUser) => ({ id: u.id, name: u.name, organizationId: u.organizationId });
+const eur = (milli: number) => (milli / 1000).toFixed(2).replace(".", ",");
+const MAX_BYTES = 4 * 1024 * 1024;
+
+export type BankRowStatus = "new" | "duplicate" | "ignored" | "possible";
+
+export type BankRow = {
+  /** Also the payment's dedupeKey: the same line never comes in twice. */
+  key: string;
+  date: string; // YYYY-MM-DD
+  payer: string;
+  amountMilli: number;
+  unitId: string | null;
+  occupantId: string | null;
+  how: "alias" | "name" | null;
+  status: BankRowStatus;
+  reason: string | null;
+};
+
+export type BankPreview = {
+  error?: string;
+  rows?: BankRow[];
+  /** Units of every building the user may act on (a bank account can serve several). */
+  units?: Array<{ id: string; label: string; buildingId: string; buildingName: string }>;
+  account?: string | null;
+  skipped?: number;
+};
+
+async function financeGuard(buildingId: string, companyId: string) {
+  const user = await requireUser();
+  if (!user.permissions.canManageFinance || !canAccessBuilding(user, buildingId)) {
+    return { error: "Neturite teisės tvarkyti šio objekto finansų." } as const;
+  }
+  const company = await prisma.company.findFirst({ where: { id: companyId, organizationId: user.organizationId } });
+  if (!company) return { error: "Įmonė nerasta." } as const;
+  return { user, company } as const;
+}
+
+const buildingScope = (user: CurrentUser) => ({
+  organizationId: user.organizationId,
+  ...(user.accessibleBuildingIds === "all" ? {} : { id: { in: user.accessibleBuildingIds } }),
+});
+
+const monthStart = (iso: string) => new Date(Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, 1));
+const nextMonthStart = (iso: string) => new Date(Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)), 1));
+const isoOf = (d: Date) => d.toISOString().slice(0, 10);
+
+/** Reads a statement and shows what would be recorded; nothing is saved yet. */
+export async function previewBankStatementAction(formData: FormData): Promise<BankPreview> {
+  const g = await financeGuard(String(formData.get("buildingId") ?? ""), String(formData.get("companyId") ?? ""));
+  if ("error" in g) return g;
+  const { user, company } = g;
+
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) return { error: "Pasirinkite banko išrašo PDF failą." };
+  if (file.size > MAX_BYTES) return { error: "Failas per didelis (iki 4 MB)." };
+  const buffer = Buffer.from(await file.arrayBuffer());
+  if (buffer.subarray(0, 5).toString("latin1") !== "%PDF-") return { error: "Tai ne PDF failas." };
+
+  let parsed;
+  try {
+    parsed = await parseBankStatementPdf(buffer);
+  } catch (err) {
+    console.error("previewBankStatementAction", err);
+    return { error: "Nepavyko perskaityti banko išrašo PDF." };
+  }
+
+  // The statement's own account tells which company it belongs to.
+  const account = parsed.accounts.length === 1 ? parsed.accounts[0] : null;
+  if (account && !company.ibans.includes(account)) {
+    const owner = await prisma.company.findFirst({
+      where: { organizationId: user.organizationId, ibans: { has: account } },
+      select: { name: true },
+    });
+    if (owner) {
+      return { error: `Šis išrašas yra ${owner.name} sąskaitos (${account}). Viršuje pasirinkite „${owner.name}“ ir įkelkite dar kartą.` };
+    }
+  }
+
+  let skipped = 0;
+  const seen = new Map<string, number>();
+  const lines: Array<Omit<BankRow, "unitId" | "occupantId" | "how" | "status" | "reason">> = [];
+  for (const p of parsed.payments) {
+    const date = parseBankDate(p.data);
+    const amountMilli = parseBankAmount(p.suma);
+    if (!date || amountMilli === null) {
+      skipped++; // outgoing payments, bank fees, unreadable lines
+      continue;
+    }
+    const payer = p.moketojas.replace(/\s+/g, " ").trim();
+    const base = `bank:${company.id}:${date}:${amountMilli}:${normalizePayer(payer)}`;
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    lines.push({ key: `${base}:${n}`, date, payer, amountMilli });
+  }
+  if (lines.length === 0) {
+    return { error: parsed.payments.length ? "Išraše nerasta gautų mokėjimų." : "Dokumente nerasta mokėjimų eilučių." };
+  }
+
+  const dates = lines.map((l) => l.date).sort();
+  const scope = buildingScope(user);
+  const [matcher, known, earlier, buildings] = await Promise.all([
+    loadPayerMatcher(user.organizationId, user.accessibleBuildingIds),
+    prisma.payment.findMany({ where: { dedupeKey: { in: lines.map((l) => l.key) } }, select: { dedupeKey: true, ignored: true } }),
+    // Payments of the same period that came another way (old app, sheet, by hand).
+    prisma.payment.findMany({
+      where: {
+        companyId: company.id,
+        building: scope,
+        dedupeKey: null,
+        date: { gte: monthStart(dates[0]), lt: nextMonthStart(dates[dates.length - 1]) },
+      },
+      select: { id: true, date: true, amountMilli: true, payer: true, unitId: true, source: true },
+    }),
+    prisma.building.findMany({
+      where: scope,
+      select: {
+        id: true,
+        name: true,
+        units: { select: { id: true, projectNumber: true, number: true, ownerName: true } },
+      },
+      orderBy: { name: "asc" },
+    }),
+  ]);
+  const knownKey = new Map(known.map((k) => [k.dedupeKey!, k.ignored]));
+  const used = new Set<string>();
+
+  const rows: BankRow[] = lines.map((l) => {
+    const m = matcher.match(l.payer, l.date);
+    const row: BankRow = {
+      ...l,
+      unitId: m?.unitId ?? null,
+      occupantId: m?.occupantId ?? null,
+      how: m?.how ?? null,
+      status: "new",
+      reason: null,
+    };
+    if (knownKey.has(l.key)) {
+      row.status = knownKey.get(l.key) ? "ignored" : "duplicate";
+      row.reason = knownKey.get(l.key) ? "Anksčiau pažymėta „ne mūsų“" : "Jau įkelta iš ankstesnio išrašo";
+      return row;
+    }
+    const norm = normalizePayer(l.payer);
+    // The old app kept the bank's date and payer: same day, sum and name = the same payment.
+    const same = earlier.find(
+      (e) =>
+        !used.has(e.id) &&
+        e.source === "LEGACY_APP" &&
+        isoOf(e.date) === l.date &&
+        e.amountMilli === l.amountMilli &&
+        (!e.payer || normalizePayer(e.payer) === norm)
+    );
+    if (same) {
+      used.add(same.id);
+      row.status = "duplicate";
+      row.reason = "Jau yra (perkelta iš senos sistemos)";
+      return row;
+    }
+    // A sheet only knows the month; a hand entry may be this very transfer.
+    const maybe = row.unitId
+      ? earlier.find(
+          (e) =>
+            !used.has(e.id) &&
+            (e.source === "SHEETS" || e.source === "MANUAL") &&
+            e.unitId === row.unitId &&
+            e.amountMilli === l.amountMilli &&
+            isoOf(e.date).slice(0, 7) === l.date.slice(0, 7)
+        )
+      : undefined;
+    if (maybe) {
+      used.add(maybe.id);
+      row.status = "possible";
+      row.reason =
+        maybe.source === "SHEETS"
+          ? `Buh lape jau yra ${l.date.slice(0, 7)} mokėjimas ${eur(l.amountMilli)} €`
+          : `Ranka jau įvestas ${isoOf(maybe.date)} mokėjimas ${eur(l.amountMilli)} €`;
+    }
+    return row;
+  });
+
+  const natural = (a: string, b: string) => a.localeCompare(b, "lt", { numeric: true, sensitivity: "base" });
+  const units = buildings.flatMap((b) =>
+    b.units
+      .map((u) => ({
+        id: u.id,
+        label: `${u.projectNumber ?? `Butas ${u.number}`}${u.ownerName ? ` — ${u.ownerName}` : ""}`,
+        buildingId: b.id,
+        buildingName: b.name,
+      }))
+      .sort((a, b2) => natural(a.label, b2.label))
+  );
+
+  return { rows: rows.sort((a, b) => a.date.localeCompare(b.date)), units, account, skipped };
+}
+
+export type BankImportInput = {
+  buildingId: string;
+  companyId: string;
+  account: string | null;
+  rows: Array<{
+    key: string;
+    date: string;
+    payer: string;
+    amountMilli: number;
+    unitId: string | null;
+    occupantId: string | null;
+    /** Chosen or confirmed by hand / matched by name: remember payer → unit. */
+    learn: boolean;
+  }>;
+};
+
+export type BankImportResult = ActionResult & { inserted?: number; assigned?: number; rematched?: number };
+
+/** Records the chosen statement lines; unrecognised ones wait in "Nepriskirti mokėjimai". */
+export async function importBankPaymentsAction(input: BankImportInput): Promise<BankImportResult> {
+  const g = await financeGuard(input.buildingId, input.companyId);
+  if ("error" in g) return g;
+  const { user, company } = g;
+  if (input.rows.length === 0) return { error: "Nepažymėtas nė vienas mokėjimas." };
+
+  for (const r of input.rows) {
+    const ok =
+      r.key.startsWith(`bank:${company.id}:${r.date}:${r.amountMilli}:`) &&
+      /^\d{4}-\d{2}-\d{2}$/.test(r.date) &&
+      Number.isInteger(r.amountMilli) &&
+      r.amountMilli > 0;
+    if (!ok) return { error: "Neteisingi išrašo duomenys — įkelkite išrašą iš naujo." };
+  }
+  const unitIds = [...new Set(input.rows.map((r) => r.unitId).filter((x): x is string => !!x))];
+  const units = await prisma.unit.findMany({
+    where: { id: { in: unitIds }, building: buildingScope(user) },
+    select: { id: true, buildingId: true, occupants: { select: { id: true } } },
+  });
+  const unitById = new Map(units.map((u) => [u.id, u]));
+  if (unitById.size !== unitIds.length) return { error: "Pasirinktas butas nerastas." };
+
+  const data = input.rows.map((r) => {
+    const unit = r.unitId ? unitById.get(r.unitId)! : null;
+    return {
+      buildingId: unit?.buildingId ?? input.buildingId,
+      companyId: company.id,
+      unitId: unit?.id ?? null,
+      occupantId: unit && r.occupantId && unit.occupants.some((o) => o.id === r.occupantId) ? r.occupantId : null,
+      date: new Date(`${r.date}T00:00:00Z`),
+      amountMilli: r.amountMilli,
+      payer: r.payer || null,
+      source: "BANK" as const,
+      dedupeKey: r.key,
+    };
+  });
+  const { count: inserted } = await prisma.payment.createMany({ data, skipDuplicates: true });
+
+  // Learn payer → unit, so the next statement recognises them by itself.
+  for (const r of input.rows) {
+    if (!r.learn || !r.unitId || !r.payer) continue;
+    const unit = unitById.get(r.unitId)!;
+    await prisma.payerAlias.upsert({
+      where: { buildingId_name: { buildingId: unit.buildingId, name: r.payer } },
+      update: { unitId: unit.id },
+      create: { buildingId: unit.buildingId, name: r.payer, unitId: unit.id },
+    });
+  }
+  if (input.account && /^LT\d{18}$/.test(input.account)) {
+    const taken = await prisma.company.findFirst({
+      where: { organizationId: user.organizationId, ibans: { has: input.account } },
+      select: { id: true },
+    });
+    if (!taken) await prisma.company.update({ where: { id: company.id }, data: { ibans: { push: input.account } } });
+  }
+  const rematched = await rematchUnassigned(user);
+
+  const assigned = data.filter((d) => d.unitId).length;
+  const dates = input.rows.map((r) => r.date).sort();
+  await logAction(
+    actorOf(user),
+    "payment.bank_import",
+    `${company.name}: banko išrašas ${dates[0]} – ${dates[dates.length - 1]}${input.account ? ` (${input.account})` : ""} — įrašyta ${inserted} mokėj., priskirta butams ${assigned}${rematched ? `, anksčiau nepriskirtų priskirta ${rematched}` : ""}`,
+    { entityType: "building", entityId: input.buildingId }
+  );
+  for (const b of new Set([input.buildingId, ...data.map((d) => d.buildingId)])) revalidatePath(`/app/objects/${b}/finance`);
+  return { success: true, inserted, assigned, rematched };
+}
+
+/** Earlier unrecognised payments, tried again with what is known now. */
+async function rematchUnassigned(user: CurrentUser): Promise<number> {
+  const open = await prisma.payment.findMany({
+    where: { unitId: null, ignored: false, payer: { not: null }, building: buildingScope(user) },
+    select: { id: true, payer: true, date: true },
+  });
+  if (open.length === 0) return 0;
+  const matcher = await loadPayerMatcher(user.organizationId, user.accessibleBuildingIds);
+  let n = 0;
+  for (const p of open) {
+    const m = matcher.match(p.payer, isoOf(p.date));
+    if (!m) continue;
+    await prisma.payment.update({
+      where: { id: p.id },
+      data: { unitId: m.unitId, buildingId: m.buildingId, occupantId: m.occupantId },
+    });
+    n++;
+  }
+  return n;
+}
+
+async function paymentForUser(paymentId: string) {
+  const user = await requireUser();
+  const payment = await prisma.payment.findFirst({
+    where: { id: paymentId, building: { organizationId: user.organizationId } },
+    include: { company: { select: { name: true } } },
+  });
+  if (!payment) return { error: "Mokėjimas nerastas." } as const;
+  if (!user.permissions.canManageFinance || !canAccessBuilding(user, payment.buildingId)) {
+    return { error: "Neturite teisės tvarkyti šio objekto finansų." } as const;
+  }
+  return { user, payment } as const;
+}
+
+/** Assigns an unrecognised payment; the payer is remembered and their other open payments follow. */
+export async function assignPaymentUnitAction(paymentId: string, unitId: string): Promise<ActionResult & { also?: number }> {
+  const g = await paymentForUser(paymentId);
+  if ("error" in g) return g;
+  const { user, payment } = g;
+  const unit = await prisma.unit.findFirst({
+    where: { id: unitId, building: buildingScope(user) },
+    select: { id: true, buildingId: true, projectNumber: true, number: true },
+  });
+  if (!unit) return { error: "Pasirinkite butą." };
+
+  await prisma.payment.update({
+    where: { id: paymentId },
+    data: { unitId: unit.id, buildingId: unit.buildingId, occupantId: null, ignored: false },
+  });
+  let also = 0;
+  if (payment.payer) {
+    await prisma.payerAlias.upsert({
+      where: { buildingId_name: { buildingId: unit.buildingId, name: payment.payer } },
+      update: { unitId: unit.id },
+      create: { buildingId: unit.buildingId, name: payment.payer, unitId: unit.id },
+    });
+    also = (
+      await prisma.payment.updateMany({
+        where: { unitId: null, ignored: false, payer: payment.payer, building: buildingScope(user) },
+        data: { unitId: unit.id, buildingId: unit.buildingId },
+      })
+    ).count;
+  }
+  await logAction(
+    actorOf(user),
+    "payment.assign_unit",
+    `${payment.company.name}: mokėjimas ${isoOf(payment.date)} ${eur(payment.amountMilli)} €${payment.payer ? ` (${payment.payer})` : ""} → ${unit.projectNumber ?? unit.number}${also ? `; to paties mokėtojo dar ${also}` : ""}`,
+    { entityType: "payment", entityId: paymentId }
+  );
+  revalidatePath(`/app/objects/${payment.buildingId}/finance`);
+  if (unit.buildingId !== payment.buildingId) revalidatePath(`/app/objects/${unit.buildingId}/finance`);
+  return { success: true, also };
+}
+
+/** "Ne mūsų": an unassigned line that belongs to no unit (another building, a refund…); not counted. */
+export async function ignorePaymentAction(paymentId: string, ignored: boolean): Promise<ActionResult> {
+  const g = await paymentForUser(paymentId);
+  if ("error" in g) return g;
+  const { user, payment } = g;
+  if (payment.unitId) return { error: "Mokėjimas jau priskirtas butui." };
+  await prisma.payment.update({ where: { id: paymentId }, data: { ignored } });
+  await logAction(
+    actorOf(user),
+    "payment.ignore",
+    `${payment.company.name}: mokėjimas ${isoOf(payment.date)} ${eur(payment.amountMilli)} €${payment.payer ? ` (${payment.payer})` : ""} — ${ignored ? "pažymėtas „ne mūsų“" : "grąžintas į nepriskirtus"}`,
+    { entityType: "payment", entityId: paymentId }
+  );
+  revalidatePath(`/app/objects/${payment.buildingId}/finance`);
+  return { success: true };
+}

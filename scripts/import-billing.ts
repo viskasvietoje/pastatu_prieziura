@@ -935,7 +935,7 @@ async function main() {
         await tx.invoice.deleteMany({ where: { ...mine, source: { in: ["LEGACY_APP", "SHEETS"] } } });
         await tx.ledgerAdjustment.deleteMany({ where: { ...mine, imported: true } });
         if (legacy && !financeOnly) {
-          await tx.payerAlias.deleteMany({ where: { buildingId: building.id } });
+          // Aliases learnt here (bank imports, hand assignments) stay; old ones only fill gaps.
           await tx.unitServiceLine.deleteMany({ where: { unitId: { in: unitIds } } });
           for (const u of unitUpdates) await tx.unit.update({ where: { id: u.id }, data: u.data });
           await tx.unitServiceLine.createMany({ data: serviceLines });

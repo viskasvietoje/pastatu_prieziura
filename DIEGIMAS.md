@@ -420,6 +420,38 @@ nėra, PDF priskiriamas sąskaitai, išrašytai tą patį mėnesį kaip PDF (buh
 sąskaitų numerius perskaičiuoja iš naujo, todėl jį galima kartoti; po
 `import:billing` jį reikia paleisti dar kartą.
 
+## Banko išrašai ir mokėjimai
+
+Finansuose, pasirinkus įmonę, **„Banko išrašas“** įkelia banko išrašą (PDF).
+Skaitymas perimtas iš komunalinių sąskaitų sistemos (`scripts/extract-bank-payments.py`,
+Python + pdfplumber — įdiegta Docker atvaizde). Prieš įrašant parodomas sąrašas:
+
+- mokėtojai atpažįstami pagal išmoktus vardus (PayerAlias), tada pagal
+  savininkų / nuomininkų vardus (be diakritikų, abiem žodžių tvarkom). Jei
+  vardas tinka keliems butams — paliekama nepriskirta;
+- jau įkeltos eilutės („Jau įkeltas“) ir senos sistemos mokėjimai (ta pati
+  data, suma, mokėtojas) praleidžiami; Buh lape ar ranka įvestas tos pačios
+  sumos to paties mėnesio mokėjimas pažymimas „Galimai jau yra“ (nepažymėtas);
+- išrašo sąskaita (IBAN) įsimenama įmonei — kitos įmonės išrašo įkelti
+  nebeleidžiama.
+
+Neatpažinti mokėjimai lieka sąraše **„Nepriskirti mokėjimai“**: priskyrus butui
+mokėtojas įsimenamas (ir kiti to paties mokėtojo mokėjimai priskiriami), o
+„Ne mūsų“ pažymi eilutę, kuri nepriklauso nė vienam butui (neskaičiuojama).
+Grynieji ir į kitą sąskaitą sumokėti — **„+ Mokėjimas“**.
+
+Senos sistemos rankomis sukaupti mokėtojų sąrašai (`config/payer-aliases*.json`,
+`{"Vardas banke": "A1-01"}`) perkeliami taip (nukopijuokite failą į `import/`):
+
+```bash
+docker compose exec app npm run import:payer-aliases -- --building "Monopolio Namai" \
+  --file /app/import/payer-aliases.json
+docker compose exec app npm run import:payer-aliases -- --building "Monopolio Namai" \
+  --file /app/import/payer-aliases.json --apply
+```
+
+Jau esami (išmokti) vardai neperrašomi; `import:billing` jų irgi nebetrina.
+
 ## Backblaze B2 – sąskaitų PDF saugykla
 
 Visi sąskaitų PDF saugomi **privačiame** B2 bucket'e. Naršyklė jų tiesiogiai

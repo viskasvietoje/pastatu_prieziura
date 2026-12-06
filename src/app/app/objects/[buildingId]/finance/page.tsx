@@ -32,6 +32,14 @@ export default async function FinancePage({
   const data = company
     ? await buildingFinance(buildingId, company.id)
     : { units: [], months: [], unassigned: { count: 0, milli: 0 } };
+  // Bank lines nobody could recognise (and those marked "ne mūsų").
+  const open = company
+    ? await prisma.payment.findMany({
+        where: { buildingId, companyId: company.id, unitId: null },
+        select: { id: true, date: true, amountMilli: true, payer: true, purpose: true, ignored: true, source: true },
+        orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+      })
+    : [];
 
   return (
     <>
@@ -48,6 +56,15 @@ export default async function FinancePage({
         units={data.units}
         months={data.months}
         unassigned={data.unassigned}
+        unassignedPayments={open.map((p) => ({
+          id: p.id,
+          date: p.date.toISOString().slice(0, 10),
+          amountMilli: p.amountMilli,
+          payer: p.payer,
+          purpose: p.purpose,
+          ignored: p.ignored,
+          monthOnly: p.source === "SHEETS",
+        }))}
         canManageFinance={user.permissions.canManageFinance}
       />
     </>

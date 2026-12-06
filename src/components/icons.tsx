@@ -49,6 +49,7 @@ export const PlusIcon = base('<path d="M12 5v14M5 12h14"/>');
 export const CloseIcon = base('<path d="M6 6l12 12M18 6 6 18"/>');
 export const EditIcon = base('<path d="M16.5 3.5 20 7l-11 11H5v-4L16.5 3.5Z"/>');
 export const TrashIcon = base('<path d="M5 7h14M9 7V5h6v2M7 7l1 13h8l1-13"/>');
+export const UploadIcon = base('<path d="M12 15V4M7 9l5-5 5 5M5 15v4h14v-4"/>');
 export const SortIcon = base('<path d="M8 15 12 19 16 15M8 9 12 5 16 9"/>');
 export const SortUpIcon = base('<path d="M6 15 12 9 18 15"/>');
 export const SortDownIcon = base('<path d="M6 9 12 15 18 9"/>');

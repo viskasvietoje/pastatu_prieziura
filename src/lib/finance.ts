@@ -120,7 +120,7 @@ export async function buildingFinance(buildingId: string, companyId: string, tod
       },
     }),
     prisma.payment.findMany({
-      where: { buildingId, companyId },
+      where: { buildingId, companyId, ignored: false },
       select: {
         id: true,
         unitId: true,

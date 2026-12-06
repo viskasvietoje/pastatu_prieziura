@@ -4,8 +4,10 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { assignPaymentOccupantAction } from "@/lib/actions/occupant-actions";
 import { deletePaymentAction, updateInvoiceNumberAction } from "@/lib/actions/finance-actions";
-import { CloseIcon, EditIcon, PlusIcon, SortDownIcon, SortIcon, SortUpIcon, TrashIcon } from "@/components/icons";
+import { CloseIcon, EditIcon, PlusIcon, SortDownIcon, SortIcon, SortUpIcon, TrashIcon, UploadIcon } from "@/components/icons";
 import { PaymentDialog } from "./payment-dialog";
+import { BankImportDialog } from "./bank-import-dialog";
+import { UnassignedPayments, type OpenPayment } from "./unassigned-payments";
 import { MONTHS_LT } from "@/lib/readings";
 import type { FinanceState, LedgerEntry, MonthTotals, OccupantAccount, UnitFinance } from "@/lib/finance";
 
@@ -40,6 +42,7 @@ export function FinanceView({
   units,
   months,
   unassigned,
+  unassignedPayments,
   canManageFinance,
 }: {
   buildingId: string;
@@ -48,6 +51,7 @@ export function FinanceView({
   units: UnitFinance[];
   months: MonthTotals[];
   unassigned: { count: number; milli: number };
+  unassignedPayments: OpenPayment[];
   canManageFinance: boolean;
 }) {
   const router = useRouter();
@@ -58,6 +62,7 @@ export function FinanceView({
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "projectNumber", dir: 1 });
   const [openId, setOpenId] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
+  const [importing, setImporting] = useState(false);
   const companyName = companies.find((c) => c.id === companyId)?.name ?? "";
 
   const withHistory = units.filter((u) => u.accounts.some((a) => a.entries.length > 0) || u.issueInvoice);
@@ -130,9 +135,14 @@ export function FinanceView({
           <span />
         )}
         {canManageFinance && companyId && (
-          <button type="button" className="btn primary" onClick={() => setPaying(true)} title="Grynais ar į kitą sąskaitą sumokėtas mokėjimas">
-            <PlusIcon /> Mokėjimas
-          </button>
+          <div className="finance-actions">
+            <button type="button" className="btn" onClick={() => setImporting(true)} title="Įkelti banko išrašą (PDF)">
+              <UploadIcon /> Banko išrašas
+            </button>
+            <button type="button" className="btn primary" onClick={() => setPaying(true)} title="Grynais ar į kitą sąskaitą sumokėtas mokėjimas">
+              <PlusIcon /> Mokėjimas
+            </button>
+          </div>
         )}
       </div>
       <div className="metrics">
@@ -152,9 +162,13 @@ export function FinanceView({
           <div className="label">Permokos</div>
           <strong style={{ color: "#248256" }}>{money(credit)}</strong>
           <div className="muted">
-            {unassigned.count > 0
-              ? `Nepriskirtų mokėjimų: ${unassigned.count} (${money(unassigned.milli)})`
-              : "Visi mokėjimai priskirti butams"}
+            {unassigned.count > 0 ? (
+              <a href="#unassigned">
+                Nepriskirtų mokėjimų: {unassigned.count} ({money(unassigned.milli)})
+              </a>
+            ) : (
+              "Visi mokėjimai priskirti butams"
+            )}
           </div>
         </div>
       </div>
@@ -280,6 +294,8 @@ export function FinanceView({
         </div>
       </div>
 
+      <UnassignedPayments payments={unassignedPayments} units={units} canManageFinance={canManageFinance} />
+
       <div className="panel">
         <div className="panel-title">
           <h3>Pagal mėnesius</h3>
@@ -336,6 +352,14 @@ export function FinanceView({
           companyName={companyName}
           canManageFinance={canManageFinance}
           onClose={() => setOpenId(null)}
+        />
+      )}
+      {importing && companyId && (
+        <BankImportDialog
+          buildingId={buildingId}
+          companyId={companyId}
+          companyName={companyName}
+          onClose={() => setImporting(false)}
         />
       )}
       {paying && companyId && (
