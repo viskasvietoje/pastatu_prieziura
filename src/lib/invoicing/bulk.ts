@@ -103,13 +103,13 @@ export async function startBulk(p: {
       job.current = d.code;
       try {
         const ex = d.existing;
-        if (ex && ex.source !== "APP") {
-          // Written by the old system: its sending is the old system's business.
+        if (ex?.sentAt) {
           job.skipped++;
-        } else if (ex?.sentAt) {
+        } else if (!p.send && ex) {
           job.skipped++;
         } else {
           let invoiceId = ex?.id ?? null;
+          if (ex && !ex.pdfKey) throw new InvoiceError("senos sistemos sąskaita be PDF");
           if (!invoiceId) {
             const blocked = blockingReason(d);
             if (blocked) throw new InvoiceError(blocked);
@@ -118,8 +118,7 @@ export async function startBulk(p: {
             job.issued++;
           }
           if (p.send) {
-            if (d.emails.length === 0)
-              throw new InvoiceError("nenurodytas el. paštas");
+            if (d.emails.length === 0) throw new InvoiceError("nenurodytas el. paštas");
             const wait = lastMail + PAUSE_MS - Date.now();
             if (wait > 0) await sleep(wait);
             lastMail = Date.now();

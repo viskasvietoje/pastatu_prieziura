@@ -588,3 +588,15 @@ tr:hover .row-tools,.row-tools:focus-within{opacity:1}
 .billing-err{color:#c0392b;max-width:260px}
 .billing-warn{color:#9a6700;max-width:260px}
 .nowrap{white-space:nowrap}
+.billing-filters{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.billing-filters .field{min-width:220px}
+.seg-tabs{display:inline-flex;flex-wrap:wrap;gap:2px;padding:3px;background:#eef1f5;border-radius:10px}
+.seg-tabs button{border:0;background:transparent;padding:7px 12px;border-radius:8px;font:inherit;font-size:13px;color:#4a586c;cursor:pointer;white-space:nowrap}
+.seg-tabs button span{color:#8a96a8;margin-left:2px}
+.seg-tabs button.active{background:#fff;color:#1d2a3c;font-weight:650;box-shadow:0 1px 2px rgba(20,30,50,.08)}
+.billing-row{cursor:pointer}
+.billing-row:hover td{background:#f8fafd}
+.pill.fin-pill.ready{color:#2f5fbf;border-color:#93b2ee}
+.billing-dialog .modal-head .muted{font-size:13px}
+.billing-dialog-status{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:0 0 12px}
+.billing-dialog-status .small-note{margin:0}

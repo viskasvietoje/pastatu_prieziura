@@ -102,10 +102,11 @@ export async function sendInvoiceAction(
         month: t.month,
       },
       orderBy: { createdAt: "desc" },
-      select: { id: true, source: true },
+      select: { id: true, source: true, pdfKey: true },
     });
-    if (existing && existing.source !== "APP")
-      return { error: "Ši sąskaita išrašyta senoje sistemoje." };
+    if (existing && existing.source !== "APP" && !existing.pdfKey) {
+      return { error: "Senos sistemos sąskaita be PDF — išsiųsti negalima." };
+    }
     let invoiceId = existing?.id;
     let label: string | undefined;
     if (!invoiceId) {

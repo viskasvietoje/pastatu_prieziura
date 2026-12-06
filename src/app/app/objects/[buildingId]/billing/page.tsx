@@ -46,7 +46,8 @@ export default async function BillingPage({
       ? Number(m[2])
       : prev.getUTCMonth() + 1;
   const periods: string[] = [];
-  for (let i = -1; i < 24; i++) {
+  // Only the month being invoiced and the one before; older ones live in the unit's history.
+  for (let i = 0; i < 2; i++) {
     const d = new Date(
       Date.UTC(prev.getUTCFullYear(), prev.getUTCMonth() - i, 1),
     );
@@ -56,6 +57,7 @@ export default async function BillingPage({
   }
   const current = `${year}-${String(month).padStart(2, "0")}`;
   if (!periods.includes(current)) periods.push(current);
+  periods.sort().reverse();
 
   await syncCurrentOccupants({ buildingId });
   const configured = company ? companyInvoices(company) : false;

@@ -37,6 +37,8 @@ export type ExistingInvoice = {
   sentAt: string | null;
   sentTo: string | null;
   sentError: string | null;
+  /** Changes when the invoice is rewritten (a cache-buster for its PDF). */
+  version: string;
 };
 
 export type InvoiceDraft = {
@@ -317,6 +319,7 @@ export async function computeInvoiceDrafts(
             sentAt: existing.sentAt ? existing.sentAt.toISOString() : null,
             sentTo: existing.sentTo,
             sentError: existing.sentError,
+            version: String(existing.updatedAt.getTime()),
           }
         : null,
     });
