@@ -38,6 +38,7 @@ export const FinanceIcon = base(
   '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h4"/>'
 );
 export const InvoiceSendIcon = base('<path d="M4 4h16v16H4z"/><path d="m4 6 8 6 8-6"/>');
+export const BankIcon = base('<path d="M3 10h18L12 4 3 10ZM5 10v8m4.7-8v8m4.6-8v8M19 10v8M3 21h18"/>');
 export const TariffIcon = base('<path d="M13 3 5 14h6l-1 7 8-11h-6l1-7Z"/>');
 export const SupplierIcon = base('<path d="M4 3h12l4 4v14H4zM15 3v5h5M8 12h8m-8 4h5"/>');
 export const UsersIcon = base(

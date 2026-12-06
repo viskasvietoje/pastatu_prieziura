@@ -600,3 +600,19 @@ tr:hover .row-tools,.row-tools:focus-within{opacity:1}
 .billing-dialog .modal-head .muted{font-size:13px}
 .billing-dialog-status{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:0 0 12px}
 .billing-dialog-status .small-note{margin:0}
+/* Banko išrašai */
+.statements-table .statement-file{max-width:320px;word-break:break-word}
+.statement-head{display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap;margin:0 0 16px}
+.statement-head>.link-btn{margin-top:6px;white-space:nowrap}
+.statement-title{flex:1;min-width:220px}
+.statement-title h2{margin:0;font-size:19px;word-break:break-word}
+.statement-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+.statement-split.no-pdf{grid-template-columns:1fr}
+.statement-split>.panel{margin-bottom:0}
+.statement-original{position:sticky;top:96px;display:flex;flex-direction:column;height:calc(100vh - 120px);min-height:420px}
+.statement-original iframe{flex:1;width:100%;border:0;display:block;background:#f4f5f8}
+.statement-lines td{vertical-align:top}
+.statement-lines .unassigned-actions{margin-top:6px}
+@media (max-width:1100px){.statement-split{grid-template-columns:1fr}.statement-original{position:static;height:70vh}}
+.statement-lines .unassigned-actions{display:flex;flex-wrap:wrap;gap:6px}
+.statement-lines .unassigned-actions select{flex:1 1 100%;min-width:0;max-width:100%}

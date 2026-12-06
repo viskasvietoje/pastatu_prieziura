@@ -58,6 +58,7 @@ model Company {
   invoices    Invoice[]
   payments    Payment[]
   adjustments LedgerAdjustment[]
+  bankStatements BankStatement[]
 
   @@unique([organizationId, name])
 }
@@ -165,6 +166,7 @@ model Building {
   payments          Payment[]
   payerAliases      PayerAlias[]
   ledgerAdjustments LedgerAdjustment[]
+  bankStatements    BankStatement[]
 }
 
 /// Which users can see/act on which buildings. Users whose Role has
@@ -572,6 +574,9 @@ model Payment {
   /// Kieno mokėjimas; tuščia — pagal datą.
   occupantId  String?
   occupant    UnitOccupant? @relation(fields: [occupantId], references: [id], onDelete: SetNull)
+  /// Iš kurio įkelto banko išrašo.
+  bankStatementId String?
+  bankStatement   BankStatement? @relation(fields: [bankStatementId], references: [id], onDelete: SetNull)
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
@@ -609,4 +614,38 @@ model LedgerAdjustment {
   occupantId  String?
   occupant    UnitOccupant? @relation(fields: [occupantId], references: [id], onDelete: SetNull)
   createdAt   DateTime      @default(now())
+}
+
+/// Įkeltas banko išrašas: originalus PDF (B2) ir tai, kas iš jo nuskaityta.
+model BankStatement {
+  id         String   @id @default(cuid())
+  companyId  String
+  company    Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  /// Objektas, kuriame įkeltas.
+  buildingId String
+  building   Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+
+  fileName  String
+  /// sha256 — tas pats failas įkeliamas į tą patį įrašą.
+  fileHash  String
+  sizeBytes Int
+  pdfKey    String
+  account   String?
+  dateFrom  DateTime? @db.Date
+  dateTo    DateTime? @db.Date
+  /// Nuskaitytos eilutės, kaip parodytos įkeliant: [{key,date,payer,amountMilli,status,reason,chosen,unitLabel}].
+  rows      Json
+  /// Išlaidų ir neperskaitytų eilučių skaičius.
+  skipped   Int @default(0)
+  inserted  Int @default(0)
+
+  uploadedById   String?
+  uploadedByName String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  payments Payment[]
+
+  @@unique([companyId, fileHash])
+  @@index([buildingId, createdAt])
 }

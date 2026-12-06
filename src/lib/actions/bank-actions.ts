@@ -7,6 +7,11 @@ import { logAction } from "@/lib/audit";
 import { parseBankAmount, parseBankDate, parseBankStatementPdf } from "@/lib/bank/statement-parser";
 import { loadPayerMatcher, normalizePayer } from "@/lib/bank/matcher";
 import type { ActionResult } from "@/lib/actions/building-actions";
+import { createHash } from "crypto";
+import { storeFile } from "@/lib/storage/invoice-pdf";
+import { b2Config } from "@/lib/storage/b2";
+import { statementPdfKey } from "@/lib/bank/statements";
+import type { Prisma } from "@prisma/client";
 
 const actorOf = (u: CurrentUser) => ({ id: u.id, name: u.name, organizationId: u.organizationId });
 const eur = (milli: number) => (milli / 1000).toFixed(2).replace(".", ",");
@@ -34,7 +39,24 @@ export type BankPreview = {
   units?: Array<{ id: string; label: string; buildingId: string; buildingName: string }>;
   account?: string | null;
   skipped?: number;
+  /** The uploaded PDF, kept with the statement once recorded. */
+  file?: { hash: string; name: string; size: number; stored: boolean };
+  /** The same file was uploaded before. */
+  already?: { id: string; createdAt: string; by: string } | null;
 };
+
+/** One read line as shown at upload, kept with the statement. */
+export type StatementRow = {
+  key: string;
+  date: string;
+  payer: string;
+  amountMilli: number;
+  status: BankRowStatus;
+  reason: string | null;
+  chosen: boolean;
+  unitId: string | null;
+};
+
 
 async function financeGuard(buildingId: string, companyId: string) {
   const user = await requireUser();
@@ -188,6 +210,20 @@ export async function previewBankStatementAction(formData: FormData): Promise<Ba
     return row;
   });
 
+  // Keep the original: it stays viewable next to what was read from it.
+  const hash = createHash("sha256").update(buffer).digest("hex");
+  let stored = true;
+  try {
+    await storeFile(statementPdfKey(company.id, hash), buffer, "application/pdf");
+  } catch (err) {
+    stored = false;
+    console.error("bank statement PDF not stored", err);
+  }
+  const prior = await prisma.bankStatement.findUnique({
+    where: { companyId_fileHash: { companyId: company.id, fileHash: hash } },
+    select: { id: true, createdAt: true, uploadedByName: true },
+  });
+
   const natural = (a: string, b: string) => a.localeCompare(b, "lt", { numeric: true, sensitivity: "base" });
   const units = buildings.flatMap((b) =>
     b.units
@@ -200,7 +236,14 @@ export async function previewBankStatementAction(formData: FormData): Promise<Ba
       .sort((a, b2) => natural(a.label, b2.label))
   );
 
-  return { rows: rows.sort((a, b) => a.date.localeCompare(b.date)), units, account, skipped };
+  return {
+    rows: rows.sort((a, b) => a.date.localeCompare(b.date)),
+    units,
+    account,
+    skipped,
+    file: { hash, name: file.name || "israsas.pdf", size: file.size, stored },
+    already: prior ? { id: prior.id, createdAt: prior.createdAt.toISOString(), by: prior.uploadedByName } : null,
+  };
 }
 
 export type BankImportInput = {
@@ -217,16 +260,18 @@ export type BankImportInput = {
     /** Chosen or confirmed by hand / matched by name: remember payer → unit. */
     learn: boolean;
   }>;
+  /** The uploaded file and every line read from it (also those not recorded). */
+  statement?: { hash: string; stored: boolean; fileName: string; size: number; skipped: number; rows: StatementRow[] };
 };
 
-export type BankImportResult = ActionResult & { inserted?: number; assigned?: number; rematched?: number };
+export type BankImportResult = ActionResult & { inserted?: number; assigned?: number; rematched?: number; statementId?: string };
 
 /** Records the chosen statement lines; unrecognised ones wait in "Nepriskirti mokėjimai". */
 export async function importBankPaymentsAction(input: BankImportInput): Promise<BankImportResult> {
   const g = await financeGuard(input.buildingId, input.companyId);
   if ("error" in g) return g;
   const { user, company } = g;
-  if (input.rows.length === 0) return { error: "Nepažymėtas nė vienas mokėjimas." };
+  if (input.rows.length === 0 && !input.statement) return { error: "Nepažymėtas nė vienas mokėjimas." };
 
   for (const r of input.rows) {
     const ok =
@@ -244,6 +289,59 @@ export async function importBankPaymentsAction(input: BankImportInput): Promise<
   const unitById = new Map(units.map((u) => [u.id, u]));
   if (unitById.size !== unitIds.length) return { error: "Pasirinktas butas nerastas." };
 
+  // The statement itself: the same file again updates its record.
+  let statementId: string | null = null;
+  const st = input.statement;
+  if (st && /^[0-9a-f]{64}$/.test(st.hash)) {
+    const all = st.rows.filter((r) => r.key.startsWith(`bank:${company.id}:`) && /^\d{4}-\d{2}-\d{2}$/.test(r.date));
+    const chosenKeys = new Set(input.rows.map((r) => r.key));
+    const unitOfKey = new Map(input.rows.map((r) => [r.key, r.unitId]));
+    const snapshot: StatementRow[] = all.map((r) => ({
+      key: r.key,
+      date: r.date,
+      payer: String(r.payer ?? "").slice(0, 300),
+      amountMilli: Number(r.amountMilli) || 0,
+      status: r.status,
+      reason: r.reason ? String(r.reason).slice(0, 300) : null,
+      chosen: chosenKeys.has(r.key),
+      unitId: unitOfKey.get(r.key) ?? null,
+    }));
+    const dates = snapshot.map((r) => r.date).sort();
+    const fields = {
+      buildingId: input.buildingId,
+      fileName: String(st.fileName).slice(0, 200),
+      sizeBytes: Math.max(0, Math.round(Number(st.size) || 0)),
+      pdfKey: st.stored ? (b2Config() ? "b2:" : "file:") + statementPdfKey(company.id, st.hash) : "",
+      account: input.account,
+      dateFrom: dates.length ? new Date(`${dates[0]}T00:00:00Z`) : null,
+      dateTo: dates.length ? new Date(`${dates[dates.length - 1]}T00:00:00Z`) : null,
+      skipped: Math.max(0, Math.round(Number(st.skipped) || 0)),
+      uploadedById: user.id,
+      uploadedByName: user.name,
+    };
+    const prior = await prisma.bankStatement.findUnique({
+      where: { companyId_fileHash: { companyId: company.id, fileHash: st.hash } },
+      select: { id: true, rows: true },
+    });
+    if (prior) {
+      // Lines recorded earlier stay "chosen".
+      const before = new Set(((prior.rows as StatementRow[] | null) ?? []).filter((r) => r.chosen).map((r) => r.key));
+      for (const r of snapshot) if (before.has(r.key)) r.chosen = true;
+      await prisma.bankStatement.update({
+        where: { id: prior.id },
+        data: { ...fields, uploadedById: undefined, uploadedByName: undefined, rows: snapshot as unknown as Prisma.InputJsonValue },
+      });
+      statementId = prior.id;
+    } else {
+      statementId = (
+        await prisma.bankStatement.create({
+          data: { ...fields, companyId: company.id, fileHash: st.hash, rows: snapshot as unknown as Prisma.InputJsonValue },
+          select: { id: true },
+        })
+      ).id;
+    }
+  }
+
   const data = input.rows.map((r) => {
     const unit = r.unitId ? unitById.get(r.unitId)! : null;
     return {
@@ -256,6 +354,7 @@ export async function importBankPaymentsAction(input: BankImportInput): Promise<
       payer: r.payer || null,
       source: "BANK" as const,
       dedupeKey: r.key,
+      bankStatementId: statementId,
     };
   });
   const { count: inserted } = await prisma.payment.createMany({ data, skipDuplicates: true });
@@ -278,17 +377,21 @@ export async function importBankPaymentsAction(input: BankImportInput): Promise<
     if (!taken) await prisma.company.update({ where: { id: company.id }, data: { ibans: { push: input.account } } });
   }
   const rematched = await rematchUnassigned(user);
+  if (statementId) await prisma.bankStatement.update({ where: { id: statementId }, data: { inserted: { increment: inserted } } });
 
   const assigned = data.filter((d) => d.unitId).length;
-  const dates = input.rows.map((r) => r.date).sort();
+  const dates = (input.rows.length ? input.rows : (input.statement?.rows ?? [])).map((r) => r.date).sort();
   await logAction(
     actorOf(user),
     "payment.bank_import",
-    `${company.name}: banko išrašas ${dates[0]} – ${dates[dates.length - 1]}${input.account ? ` (${input.account})` : ""} — įrašyta ${inserted} mokėj., priskirta butams ${assigned}${rematched ? `, anksčiau nepriskirtų priskirta ${rematched}` : ""}`,
+    `${company.name}: banko išrašas${input.statement ? ` „${input.statement.fileName}“` : ""} ${dates[0] ?? ""} – ${dates[dates.length - 1] ?? ""}${input.account ? ` (${input.account})` : ""} — įrašyta ${inserted} mokėj., priskirta butams ${assigned}${rematched ? `, anksčiau nepriskirtų priskirta ${rematched}` : ""}`,
     { entityType: "building", entityId: input.buildingId }
   );
-  for (const b of new Set([input.buildingId, ...data.map((d) => d.buildingId)])) revalidatePath(`/app/objects/${b}/finance`);
-  return { success: true, inserted, assigned, rematched };
+  for (const b of new Set([input.buildingId, ...data.map((d) => d.buildingId)])) {
+    revalidatePath(`/app/objects/${b}/finance`);
+    revalidatePath(`/app/objects/${b}/bank`);
+  }
+  return { success: true, inserted, assigned, rematched, statementId: statementId ?? undefined };
 }
 
 /** Earlier unrecognised payments, tried again with what is known now. */
@@ -361,6 +464,7 @@ export async function assignPaymentUnitAction(paymentId: string, unitId: string)
     { entityType: "payment", entityId: paymentId }
   );
   revalidatePath(`/app/objects/${payment.buildingId}/finance`);
+  revalidatePath(`/app/objects/${payment.buildingId}/bank`, "layout");
   if (unit.buildingId !== payment.buildingId) revalidatePath(`/app/objects/${unit.buildingId}/finance`);
   return { success: true, also };
 }
@@ -379,5 +483,6 @@ export async function ignorePaymentAction(paymentId: string, ignored: boolean): 
     { entityType: "payment", entityId: paymentId }
   );
   revalidatePath(`/app/objects/${payment.buildingId}/finance`);
+  revalidatePath(`/app/objects/${payment.buildingId}/bank`, "layout");
   return { success: true };
 }

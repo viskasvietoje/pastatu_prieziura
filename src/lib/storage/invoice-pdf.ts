@@ -7,9 +7,12 @@ import { downloadDriveFile, driveFileId } from "@/lib/storage/drive";
 const LOCAL_ROOT = path.join(process.cwd(), "data");
 
 /** Saves a written invoice's PDF; returns the Invoice.pdfKey ("b2:…"). */
-export async function storeInvoicePdf(key: string, pdf: Buffer): Promise<string> {
+export const storeInvoicePdf = (key: string, pdf: Buffer) => storeFile(key, pdf, "application/pdf");
+
+/** Saves a file in the bucket (or ./data in development); returns its key ("b2:…" / "file:…"). */
+export async function storeFile(key: string, pdf: Buffer, contentType: string): Promise<string> {
   if (b2Config()) {
-    await putObject(key, pdf, "application/pdf");
+    await putObject(key, pdf, contentType);
     return `b2:${key}`;
   }
   if (process.env.NODE_ENV === "production") {
@@ -21,7 +24,7 @@ export async function storeInvoicePdf(key: string, pdf: Buffer): Promise<string>
   return `file:${key}`;
 }
 
-/** An invoice PDF from wherever it lives (B2, the old Drive archive, local dev). */
+/** A stored file (invoice or bank statement PDF) from wherever it lives (B2, the old Drive archive, local dev). */
 export async function loadInvoicePdf(pdfKey: string): Promise<Buffer | null> {
   if (pdfKey.startsWith("b2:")) {
     const obj = await getObject(pdfKey.slice(3));

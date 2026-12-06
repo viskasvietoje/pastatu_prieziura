@@ -452,6 +452,18 @@ docker compose exec app npm run import:payer-aliases -- --building "Monopolio Na
 
 Jau esami (išmokti) vardai neperrašomi; `import:billing` jų irgi nebetrina.
 
+### Įkeltų išrašų archyvas („Banko išrašai“)
+
+Kiekvienas įkeltas išrašas išsaugomas: originalus PDF (B2, `bank-statements/…`)
+ir visos nuskaitytos eilutės. Lape **„Banko išrašai“** (meniu) matomas visų
+įkeltų išrašų sąrašas (laikotarpis, sąskaita, eilučių, įrašyta, kas ir kada
+įkėlė), o atidarius išrašą — originalas šalia nuskaitymo rezultato: kiekviena
+eilutė su dabartine būsena (Priskirta / Nepriskirta / Ne mūsų / Jau buvo
+įkelta / Neįrašyta). Nepriskirtus galima priskirti iš čia. Išrašus galima
+įkelti ir šiame lape. Tas pats failas antrą kartą įrašomas į tą patį įrašą
+(įspėjama „Šis failas jau įkeltas“). Iki šio atnaujinimo įkelti išrašai
+neišsaugoti — jų mokėjimai lieka finansuose, bet archyve jų nėra.
+
 ## Sąskaitų išrašymas ir siuntimas („Sąskaitos“)
 
 Lapas **„Sąskaitos“** (meniu, prie „Finansai“) perima senos sistemos sąskaitų

@@ -11,6 +11,7 @@ import {
   ReadingsIcon,
   FinanceIcon,
   InvoiceSendIcon,
+  BankIcon,
   TariffIcon,
   SupplierIcon,
   UsersIcon,
@@ -41,6 +42,7 @@ function activeSection(pathname: string) {
   if (pathname.includes("/readings")) return "readings";
   if (pathname.includes("/finance")) return "finance";
   if (pathname.includes("/billing")) return "billing";
+  if (pathname.includes("/bank")) return "bank";
   if (pathname.includes("/tariffs")) return "tariffs";
   if (pathname.includes("/suppliers")) return "suppliers";
   if (pathname.includes("/rooms")) return "rooms";
@@ -96,6 +98,12 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
           <Link href="/app/billing" className={`nav ${active === "billing" ? "active" : ""}`}>
             <InvoiceSendIcon />
             <span>Sąskaitos</span>
+          </Link>
+        )}
+        {p.canViewFinance && (
+          <Link href="/app/bank" className={`nav ${active === "bank" ? "active" : ""}`}>
+            <BankIcon />
+            <span>Banko išrašai</span>
           </Link>
         )}
         {p.canViewTariffs && (

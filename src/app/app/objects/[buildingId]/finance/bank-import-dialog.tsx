@@ -9,6 +9,7 @@ import {
   type BankRow,
   type BankRowStatus,
 } from "@/lib/actions/bank-actions";
+import Link from "next/link";
 import { CloseIcon } from "@/components/icons";
 
 const moneyFmt = new Intl.NumberFormat("lt-LT", { style: "currency", currency: "EUR" });
@@ -21,7 +22,11 @@ const STATUS: Record<BankRowStatus, { label: string; cls: string }> = {
   ignored: { label: "Ne mūsų", cls: "muted" },
 };
 
-type Loaded = Required<Pick<BankPreview, "rows" | "units" | "skipped">> & { account: string | null };
+type Loaded = Required<Pick<BankPreview, "rows" | "units" | "skipped">> & {
+  account: string | null;
+  file: BankPreview["file"];
+  already: BankPreview["already"];
+};
 
 /**
  * Bank statement upload: read the PDF, show each received payment with the
@@ -45,6 +50,7 @@ export function BankImportDialog({
   const [unitOf, setUnitOf] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [savedId, setSavedId] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   useEffect(() => {
@@ -56,6 +62,7 @@ export function BankImportDialog({
   function read(file: File) {
     setError(null);
     setDone(null);
+    setSavedId(null);
     const fd = new FormData();
     fd.set("buildingId", buildingId);
     fd.set("companyId", companyId);
@@ -67,7 +74,14 @@ export function BankImportDialog({
         setData(null);
         return;
       }
-      setData({ rows: r.rows, units: r.units, skipped: r.skipped ?? 0, account: r.account ?? null });
+      setData({
+        rows: r.rows,
+        units: r.units,
+        skipped: r.skipped ?? 0,
+        account: r.account ?? null,
+        file: r.file,
+        already: r.already ?? null,
+      });
       setChosen(new Set(r.rows.filter((x) => x.status === "new").map((x) => x.key)));
       setUnitOf(Object.fromEntries(r.rows.map((x) => [x.key, x.unitId ?? ""])));
     });
@@ -123,12 +137,32 @@ export function BankImportDialog({
             learn: !!unitId && (changed || r.how === "name"),
           };
         }),
+        statement: data.file
+          ? {
+              hash: data.file.hash,
+              stored: data.file.stored,
+              fileName: data.file.name,
+              size: data.file.size,
+              skipped: data.skipped,
+              rows: data.rows.map((r) => ({
+                key: r.key,
+                date: r.date,
+                payer: r.payer,
+                amountMilli: r.amountMilli,
+                status: r.status,
+                reason: r.reason,
+                chosen: chosen.has(r.key),
+                unitId: unitOf[r.key] || null,
+              })),
+            }
+          : undefined,
       });
       if (res.error) {
         setError(res.error);
         return;
       }
       router.refresh();
+      setSavedId(res.statementId ?? null);
       const unknown = (res.inserted ?? 0) - (res.assigned ?? 0);
       setDone(
         `Įrašyta mokėjimų: ${res.inserted}, priskirta butams: ${res.assigned}.` +
@@ -163,7 +197,28 @@ export function BankImportDialog({
         </div>
 
         {error && <div className="auth-error">{error}</div>}
-        {done && <div className="notice-ok">✓ {done}</div>}
+        {done && (
+          <div className="notice-ok">
+            ✓ {done}
+            {savedId && (
+              <>
+                {" "}
+                <Link href={`/app/objects/${buildingId}/bank/${savedId}`} onClick={onClose}>
+                  Atidaryti išrašą →
+                </Link>
+              </>
+            )}
+          </div>
+        )}
+        {data?.already && (
+          <div className="billing-banner warn">
+            Šis failas jau įkeltas {new Date(data.already.createdAt).toLocaleString("lt-LT")} ({data.already.by}) —{" "}
+            <Link href={`/app/objects/${buildingId}/bank/${data.already.id}`} onClick={onClose}>
+              atidaryti
+            </Link>
+            . Jau įrašytos eilutės pažymėtos „Jau įkeltas“.
+          </div>
+        )}
 
         {!data && (
           <label className={`bank-drop ${pending ? "busy" : ""}`}>
@@ -306,8 +361,17 @@ export function BankImportDialog({
             {done ? "Uždaryti" : "Atšaukti"}
           </button>
           {data && (
-            <button type="button" className="btn primary" onClick={save} disabled={pending || selected.length === 0}>
-              {pending ? "Saugoma…" : `Įrašyti ${selected.length} mokėj. (${money(selectedMilli)})`}
+            <button
+              type="button"
+              className="btn primary"
+              onClick={save}
+              disabled={pending || (selected.length === 0 && (!data.file || !!data.already))}
+            >
+              {pending
+                ? "Saugoma…"
+                : selected.length === 0
+                  ? "Išsaugoti išrašą"
+                  : `Įrašyti ${selected.length} mokėj. (${money(selectedMilli)})`}
             </button>
           )}
         </div>
