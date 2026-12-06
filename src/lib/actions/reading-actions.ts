@@ -34,7 +34,7 @@ export async function saveReadingsAction(
   rows: ReadingRowInput[]
 ): Promise<SaveReadingsResult> {
   const user = await requireUser();
-  const isAdmin = user.isSystemRole;
+  const isAdmin = user.permissions.canApproveReadings;
 
   if (!user.permissions.canFillReadings || !canAccessBuilding(user, buildingId)) {
     return { error: "Neturite teisės pildyti šio objekto rodmenų." };

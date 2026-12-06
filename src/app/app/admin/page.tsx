@@ -41,7 +41,7 @@ const CATEGORY_CLASS: Record<string, string> = {
 
 export default async function AdminPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const user = await requireUser();
-  if (!user.isSystemRole) {
+  if (!user.permissions.canViewAuditLog) {
     return (
       <>
         <h1>Administratoriaus panelė</h1>

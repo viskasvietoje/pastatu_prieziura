@@ -2,6 +2,7 @@ import { requireUser } from "@/lib/current-user";
 import { prisma } from "@/lib/prisma";
 import { buildingWhere } from "@/lib/scope";
 import { ObjectsIcon } from "@/components/icons";
+import { firstBuildingSection } from "@/lib/permissions";
 import { NewBuildingForm } from "./new-building-form";
 import { DeleteBuildingButton } from "./delete-building-button";
 import { EditBuildingForm } from "./edit-building-form";
@@ -9,6 +10,7 @@ import { EditBuildingForm } from "./edit-building-form";
 export default async function ObjectsPage() {
   const user = await requireUser();
 
+  const section = firstBuildingSection(user.permissions);
   const buildings = (
     await prisma.building.findMany({
       where: buildingWhere(user),
@@ -28,12 +30,14 @@ export default async function ObjectsPage() {
           <div className="object-grid">
             {buildings.map((b) => (
               <div className="object-card" key={b.id}>
-                <a
-                  className="object-card-link"
-                  href={`/app/objects/${b.id}/rooms`}
-                  aria-label={`Atidaryti ${b.name}`}
-                />
-                {user.permissions.canManageUnits && (
+                {section && (
+                  <a
+                    className="object-card-link"
+                    href={`/app/objects/${b.id}/${section}`}
+                    aria-label={`Atidaryti ${b.name}`}
+                  />
+                )}
+                {user.permissions.canManageBuildings && (
                   <>
                     <EditBuildingForm building={b} />
                     <DeleteBuildingButton buildingId={b.id} name={b.name} />
@@ -54,10 +58,10 @@ export default async function ObjectsPage() {
               </div>
             ))}
 
-            {user.permissions.canManageUnits && <NewBuildingForm />}
+            {user.permissions.canManageBuildings && <NewBuildingForm />}
           </div>
 
-          {buildings.length === 0 && !user.permissions.canManageUnits && (
+          {buildings.length === 0 && !user.permissions.canManageBuildings && (
             <div style={{ padding: 32, textAlign: "center", color: "#788597" }}>
               Dar nėra pridėtų objektų.
             </div>

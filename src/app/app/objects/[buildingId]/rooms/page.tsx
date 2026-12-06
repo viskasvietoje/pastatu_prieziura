@@ -1,3 +1,4 @@
+import { notFound } from "next/navigation";
 import Link from "next/link";
 import { requireUser } from "@/lib/current-user";
 import { requireBuilding } from "@/lib/building-guard";
@@ -14,6 +15,7 @@ export default async function RoomsPage({
 }) {
   const { buildingId } = await params;
   const user = await requireUser();
+  if (!user.permissions.canViewData) notFound();
   const building = await requireBuilding(user, buildingId);
 
   await syncCurrentOccupants({ buildingId });

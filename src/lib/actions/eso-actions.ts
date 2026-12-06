@@ -107,7 +107,7 @@ async function pdfToText(file: File): Promise<string> {
 
 async function requireAdminBuilding(buildingId: string) {
   const user = await requireUser();
-  if (!user.isSystemRole) return { error: "ESO sąskaitas gali įkelti tik administratorius." } as const;
+  if (!user.permissions.canImportEso) return { error: "Neturite teisės importuoti ESO sąskaitų." } as const;
   const building = await prisma.building.findFirst({
     where: { id: buildingId, organizationId: user.organizationId },
     select: { id: true, name: true },

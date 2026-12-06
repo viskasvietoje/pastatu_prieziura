@@ -3,12 +3,12 @@ import { prisma } from "@/lib/prisma";
 import { canAccessBuilding, getCurrentUser } from "@/lib/current-user";
 import { getObject } from "@/lib/storage/b2";
 
-/** A supplier invoice's PDF, for users who may see the building's finances. */
+/** A supplier invoice's PDF, for users who may see the building's supplier invoices. */
 export async function GET(request: NextRequest, ctx: { params: Promise<{ invoiceId: string }> }) {
   const { invoiceId } = await ctx.params;
   const user = await getCurrentUser();
   if (!user) return new Response("Neprisijungta", { status: 401 });
-  if (!user.permissions.canViewFinance) return new Response("Nėra teisės", { status: 403 });
+  if (!user.permissions.canViewSuppliers) return new Response("Nėra teisės", { status: 403 });
 
   const inv = await prisma.supplierInvoice.findUnique({
     where: { id: invoiceId },

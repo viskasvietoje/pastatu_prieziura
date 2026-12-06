@@ -34,7 +34,7 @@ export async function createBuildingAction(
   formData: FormData
 ): Promise<ActionResult> {
   const user = await requireUser();
-  if (!user.permissions.canManageUnits) {
+  if (!user.permissions.canManageBuildings) {
     return { error: "Neturite teisės pridėti objektų." };
   }
 
@@ -85,7 +85,7 @@ export async function updateBuildingAction(
   formData: FormData
 ): Promise<ActionResult> {
   const user = await requireUser();
-  if (!user.permissions.canManageUnits) {
+  if (!user.permissions.canManageBuildings) {
     return { error: "Neturite teisės redaguoti objektų." };
   }
 
@@ -156,7 +156,7 @@ export async function updateBuildingAction(
 
 export async function deleteBuildingAction(buildingId: string): Promise<ActionResult> {
   const user = await requireUser();
-  if (!user.permissions.canManageUnits) {
+  if (!user.permissions.canManageBuildings) {
     return { error: "Neturite teisės šalinti objektų." };
   }
 

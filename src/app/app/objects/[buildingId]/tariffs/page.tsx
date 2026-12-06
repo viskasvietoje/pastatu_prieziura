@@ -18,7 +18,7 @@ const FIRST = { year: 2025, month: 1 };
 export default async function TariffsPage({ params }: { params: Promise<{ buildingId: string }> }) {
   const { buildingId } = await params;
   const user = await requireUser();
-  if (!user.permissions.canViewFinance && !user.permissions.canManageTariffs) notFound();
+  if (!user.permissions.canViewTariffs) notFound();
   const building = await requireBuilding(user, buildingId);
 
   const stored = await prisma.tariffMonth.findMany({ where: { buildingId } });

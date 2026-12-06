@@ -4,7 +4,7 @@ import { resolvePreferredBuildingId } from "@/lib/scope";
 
 export default async function TariffsEntryPage() {
   const user = await requireUser();
-  if (!user.permissions.canViewFinance && !user.permissions.canManageTariffs) notFound();
+  if (!user.permissions.canViewTariffs) notFound();
   const buildingId = await resolvePreferredBuildingId(user);
 
   redirect(buildingId ? `/app/objects/${buildingId}/tariffs` : "/app/objects");

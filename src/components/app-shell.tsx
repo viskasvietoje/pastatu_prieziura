@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { logoutAction } from "@/lib/actions/auth-actions";
+import type { Permissions } from "@/lib/permissions";
 import {
   OverviewIcon,
   ObjectsIcon,
@@ -20,11 +21,7 @@ import {
 type ShellUser = {
   name: string;
   roleName: string;
-  canAssignUsers: boolean;
-  canManageRoles: boolean;
-  canViewFinance: boolean;
-  canManageTariffs: boolean;
-  isAdmin: boolean;
+  permissions: Permissions;
 };
 
 function initials(name: string) {
@@ -52,6 +49,7 @@ function activeSection(pathname: string) {
 export function AppShell({ user, children }: { user: ShellUser; children: React.ReactNode }) {
   const pathname = usePathname();
   const active = activeSection(pathname);
+  const p = user.permissions;
 
   return (
     <div className="shell">
@@ -74,52 +72,52 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
           <ObjectsIcon />
           <span>Objektai</span>
         </Link>
-        <Link href="/app/rooms" className={`nav ${active === "rooms" ? "active" : ""}`}>
-          <RoomsIcon />
-          <span>Patalpos / butai</span>
-        </Link>
-        <Link href="/app/readings" className={`nav ${active === "readings" ? "active" : ""}`}>
-          <ReadingsIcon />
-          <span>Rodmenys</span>
-        </Link>
-        {user.canViewFinance && (
+        {p.canViewData && (
+          <Link href="/app/rooms" className={`nav ${active === "rooms" ? "active" : ""}`}>
+            <RoomsIcon />
+            <span>Patalpos / butai</span>
+          </Link>
+        )}
+        {p.canViewReadings && (
+          <Link href="/app/readings" className={`nav ${active === "readings" ? "active" : ""}`}>
+            <ReadingsIcon />
+            <span>Rodmenys</span>
+          </Link>
+        )}
+        {p.canViewFinance && (
           <Link href="/app/finance" className={`nav ${active === "finance" ? "active" : ""}`}>
             <FinanceIcon />
             <span>Finansai</span>
           </Link>
         )}
-        {(user.canViewFinance || user.canManageTariffs) && (
+        {p.canViewTariffs && (
           <Link href="/app/tariffs" className={`nav ${active === "tariffs" ? "active" : ""}`}>
             <TariffIcon />
             <span>Tarifai</span>
           </Link>
         )}
-        {user.canViewFinance && (
+        {p.canViewSuppliers && (
           <Link href="/app/suppliers" className={`nav ${active === "suppliers" ? "active" : ""}`}>
             <SupplierIcon />
             <span>Tiekėjai</span>
           </Link>
         )}
 
-        <div className="tiny">Administravimas</div>
-        <Link
-          href={user.canAssignUsers ? "/app/users" : "#"}
-          aria-disabled={!user.canAssignUsers}
-          className={`nav ${active === "users" ? "active" : ""} ${!user.canAssignUsers ? "disabled" : ""}`}
-        >
-          <UsersIcon />
-          <span>Vartotojai</span>
-        </Link>
-        <Link
-          href={user.canManageRoles ? "/app/roles" : "#"}
-          aria-disabled={!user.canManageRoles}
-          className={`nav ${active === "rights" ? "active" : ""} ${!user.canManageRoles ? "disabled" : ""}`}
-        >
-          <RightsIcon />
-          <span>Rolės ir teisės</span>
-        </Link>
-        {user.isAdmin && (
-          <Link href="/app/admin" className={`nav ${active === "admin" ? "active" : ""}`}>
+        {(p.canAssignUsers || p.canManageRoles || p.canViewAuditLog || p.canImportEso) && <div className="tiny">Administravimas</div>}
+        {p.canAssignUsers && (
+          <Link href="/app/users" className={`nav ${active === "users" ? "active" : ""}`}>
+            <UsersIcon />
+            <span>Vartotojai</span>
+          </Link>
+        )}
+        {p.canManageRoles && (
+          <Link href="/app/roles" className={`nav ${active === "rights" ? "active" : ""}`}>
+            <RightsIcon />
+            <span>Rolės ir teisės</span>
+          </Link>
+        )}
+        {(p.canViewAuditLog || p.canImportEso) && (
+          <Link href={p.canViewAuditLog ? "/app/admin" : "/app/admin/eso"} className={`nav ${active === "admin" ? "active" : ""}`}>
             <AdminIcon />
             <span>Administratoriaus panelė</span>
           </Link>

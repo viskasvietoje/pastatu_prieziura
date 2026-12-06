@@ -16,23 +16,25 @@ export default async function RolesPage() {
 
   const roles = await prisma.role.findMany({
     where: { organizationId: user.organizationId },
+    include: { _count: { select: { users: true } } },
     orderBy: { createdAt: "asc" },
   });
 
   const roleRows: RoleRow[] = roles.map((r) => {
-    const row = { id: r.id, name: r.name, isSystem: r.isSystem } as RoleRow;
-    for (const key of PERMISSION_KEYS) {
-      row[key] = r[key];
-    }
+    const row = { id: r.id, name: r.name, isSystem: r.isSystem, users: r._count.users } as RoleRow;
+    // The administrator role always has everything, also flags added later.
+    for (const key of PERMISSION_KEYS) row[key] = r.isSystem || r[key];
     return row;
   });
 
   return (
     <>
       <h1>Rolės ir teisės</h1>
-      <div className="muted">Nustatykite, ką kiekviena vartotojų grupė gali atlikti</div>
+      <div className="muted">
+        Sukurkite roles ir pažymėkite, ką kiekviena gali daryti. Ko rolė negali matyti, to jos vartotojai nemato ir meniu.
+      </div>
 
-      <RolesManager roles={roleRows} />
+      <RolesManager roles={roleRows} ownRoleId={user.roleId} />
     </>
   );
 }

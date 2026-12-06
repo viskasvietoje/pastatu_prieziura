@@ -9,7 +9,7 @@ import { SuppliersView, type SupplierInvoiceRow } from "./suppliers-view";
 export default async function SuppliersPage({ params }: { params: Promise<{ buildingId: string }> }) {
   const { buildingId } = await params;
   const user = await requireUser();
-  if (!user.permissions.canViewFinance) notFound();
+  if (!user.permissions.canViewSuppliers) notFound();
   const building = await requireBuilding(user, buildingId);
 
   const invoices = await prisma.supplierInvoice.findMany({ where: { buildingId }, orderBy: [{ year: "desc" }, { month: "desc" }] });
@@ -38,7 +38,7 @@ export default async function SuppliersPage({ params }: { params: Promise<{ buil
         buildingId={buildingId}
         invoices={rows}
         lastMonth={last}
-        canEdit={user.permissions.canManageFinance}
+        canEdit={user.permissions.canManageSuppliers}
       />
     </>
   );

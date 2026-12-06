@@ -20,7 +20,7 @@ export async function saveCommonMeterReadingsAction(
   if (!user.permissions.canFillReadings || !canAccessBuilding(user, buildingId)) {
     return { error: "Neturite teisės pildyti šio objekto rodmenų." };
   }
-  if (isLockedMonth(year, month) && !(user.isSystemRole && unlockLocked)) {
+  if (isLockedMonth(year, month) && !(user.permissions.canApproveReadings && unlockLocked)) {
     return { error: "Šis mėnuo užrakintas: rodmenų keisti nebegalima." };
   }
   const meters = await prisma.commonMeter.findMany({

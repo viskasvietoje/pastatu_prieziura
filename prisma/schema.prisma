@@ -51,16 +51,23 @@ model Role {
   createdAt      DateTime     @default(now())
 
   // Permission flags — mirrors the "Rolės ir teisės" matrix.
-  canViewData        Boolean @default(true)
-  canFillReadings    Boolean @default(false)
-  canApproveReadings Boolean @default(false)
+  // The list, labels and groups are in src/lib/permissions.ts.
+  canViewData        Boolean @default(true) // patalpos / butai: matyti
+  canManageBuildings Boolean @default(false)
   canManageUnits     Boolean @default(false)
-  canAssignUsers     Boolean @default(false)
-  canManageRoles     Boolean @default(false)
-  canExportData      Boolean @default(false)
+  canViewReadings    Boolean @default(true)
+  canFillReadings    Boolean @default(false)
+  canApproveReadings Boolean @default(false) // užrakinti mėnesiai, mažesni už praėjusį rodmenys
   canViewFinance     Boolean @default(false)
   canManageFinance   Boolean @default(false)
+  canViewTariffs     Boolean @default(false)
   canManageTariffs   Boolean @default(false)
+  canViewSuppliers   Boolean @default(false)
+  canManageSuppliers Boolean @default(false)
+  canImportEso       Boolean @default(false)
+  canAssignUsers     Boolean @default(false)
+  canManageRoles     Boolean @default(false)
+  canViewAuditLog    Boolean @default(false)
 
   users User[]
 

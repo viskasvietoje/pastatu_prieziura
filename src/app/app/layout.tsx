@@ -9,11 +9,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       user={{
         name: user.name,
         roleName: user.roleName,
-        canAssignUsers: user.permissions.canAssignUsers,
-        canManageRoles: user.permissions.canManageRoles,
-        canViewFinance: user.permissions.canViewFinance,
-        canManageTariffs: user.permissions.canManageTariffs,
-        isAdmin: user.isSystemRole,
+        permissions: user.permissions,
       }}
     >
       {children}

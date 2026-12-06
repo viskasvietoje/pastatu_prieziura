@@ -1,3 +1,4 @@
+import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/current-user";
 import { requireBuilding } from "@/lib/building-guard";
 import { prisma } from "@/lib/prisma";
@@ -23,6 +24,7 @@ export default async function ReadingsPage({
   const { buildingId } = await params;
   const sp = await searchParams;
   const user = await requireUser();
+  if (!user.permissions.canViewReadings) notFound();
   const building = await requireBuilding(user, buildingId);
 
   const defaults = reportingYearMonth();
@@ -137,7 +139,7 @@ export default async function ReadingsPage({
         initialUnits={unitRows}
         canFill={user.permissions.canFillReadings}
         locked={locked}
-        isAdmin={user.isSystemRole}
+        isAdmin={user.permissions.canApproveReadings}
         years={years}
         reporting={defaults}
       />
@@ -149,7 +151,7 @@ export default async function ReadingsPage({
         meters={meterRows}
         canEdit={user.permissions.canFillReadings}
         locked={locked}
-        isAdmin={user.isSystemRole}
+        isAdmin={user.permissions.canApproveReadings}
       />
     </>
   );

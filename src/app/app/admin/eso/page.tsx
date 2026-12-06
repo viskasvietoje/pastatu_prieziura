@@ -6,7 +6,7 @@ import { EsoImport } from "./eso-import";
 
 export default async function EsoPage() {
   const user = await requireUser();
-  if (!user.isSystemRole) {
+  if (!user.permissions.canImportEso) {
     return (
       <>
         <h1>Administratoriaus panelė</h1>

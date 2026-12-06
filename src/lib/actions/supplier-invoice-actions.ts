@@ -20,7 +20,7 @@ const actor = (u: CurrentUser) => ({ id: u.id, name: u.name, organizationId: u.o
 
 async function guard(buildingId: string) {
   const user = await requireUser();
-  if (!user.permissions.canManageFinance || !canAccessBuilding(user, buildingId)) return { error: "Neturite teisės keisti tiekėjų sąskaitų." } as const;
+  if (!user.permissions.canManageSuppliers || !canAccessBuilding(user, buildingId)) return { error: "Neturite teisės keisti tiekėjų sąskaitų." } as const;
   const building = await prisma.building.findFirst({
     where: { id: buildingId, organizationId: user.organizationId },
     select: { id: true, name: true },
