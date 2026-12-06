@@ -556,3 +556,35 @@ tr:hover .row-tools,.row-tools:focus-within{opacity:1}
 .unassigned-toggle{margin:10px 0 0;font-size:13px}
 .metric a{color:inherit;text-decoration:underline dotted}
 @media (max-width:640px){.modal.bank-modal{padding:18px 14px}.bank-table select{max-width:160px}}
+
+/* Objekto antraštė lieka viršuje slenkant — visada matosi, kuriame objekte esi */
+.sticky-sentinel{height:1px;margin-bottom:-1px}
+.sticky-header{position:sticky;top:0;z-index:15;margin:0 -32px 8px;padding:0 32px;background:#f5f5f5;transition:box-shadow .15s,padding .15s}
+.sticky-header .building-header{margin-bottom:0}
+.sticky-header.stuck{padding-top:8px;padding-bottom:8px;box-shadow:0 6px 16px -10px rgba(20,35,56,.35);border-bottom:1px solid #e3e8f0;background:rgba(245,245,245,.96);backdrop-filter:blur(6px)}
+.sticky-header.stuck .building-header-logo,.sticky-header.stuck .building-header-icon{width:40px;height:40px;border-radius:9px}
+.sticky-header.stuck .building-header-icon svg{width:20px;height:20px}
+.sticky-header.stuck .building-header-left{gap:12px}
+.sticky-header.stuck .building-header-name{font-size:19px;margin:0;letter-spacing:-.3px}
+.sticky-header.stuck .building-header-eyebrow{display:none}
+.sticky-header.stuck .building-header .muted{font-size:11px}
+@media(max-width:850px){.sticky-header{margin:0 -17px 8px;padding:0 17px}}
+@media(max-width:430px){.sticky-header{margin:0 -10px 8px;padding:0 10px}}
+/* Sąskaitos (invoice sending) */
+.billing-pickers{display:flex;gap:18px;flex-wrap:wrap;align-items:center}
+.billing-pickers .company-switch select{min-width:160px}
+.billing-empty{padding:20px;color:#5b6778}
+.billing-banner{margin:0 0 16px;padding:12px 14px;border-radius:10px;border:1px solid #dfe5ee;background:#fff;font-size:13px}
+.billing-banner.warn{background:#fff8e6;border-color:#f3d48a;color:#7a5200}
+.billing-banner.ok{background:#ecf8f1;border-color:#bfe3cf}
+.billing-progress-head{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.billing-progress-head .link-btn,.billing-progress-head .btn{margin-left:auto}
+.billing-bar{height:6px;border-radius:3px;background:#e8edf3;margin-top:8px;overflow:hidden}
+.billing-bar span{display:block;height:100%;background:#2f6fde;border-radius:3px;transition:width .4s}
+.billing-failed{margin:8px 0 0;padding-left:18px;color:#a3321f}
+.billing-table td{vertical-align:top}
+.billing-payer{max-width:280px}
+.billing-actions{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.billing-err{color:#c0392b;max-width:260px}
+.billing-warn{color:#9a6700;max-width:260px}
+.nowrap{white-space:nowrap}

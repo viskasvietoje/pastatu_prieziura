@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { canAccessBuilding, getCurrentUser } from "@/lib/current-user";
 import { getObject } from "@/lib/storage/b2";
 import { downloadDriveFile, driveFileId } from "@/lib/storage/drive";
+import { loadInvoicePdf } from "@/lib/storage/invoice-pdf";
 
 /**
  * An invoice PDF, shown inline (or downloaded with ?download=1). The bucket is
@@ -52,6 +53,12 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ invoice
       if (!obj.Body) return new Response("Nerasta", { status: 404 });
       if (obj.ContentLength) headers.set("Content-Length", String(obj.ContentLength));
       return new Response(obj.Body.transformToWebStream(), { headers });
+    }
+    if (invoice.pdfKey.startsWith("file:")) {
+      const bytes = await loadInvoicePdf(invoice.pdfKey);
+      if (!bytes) return new Response("Nerasta", { status: 404 });
+      headers.set("Content-Length", String(bytes.byteLength));
+      return new Response(new Uint8Array(bytes), { headers });
     }
     const fileId = driveFileId(invoice.pdfKey);
     if (fileId) {

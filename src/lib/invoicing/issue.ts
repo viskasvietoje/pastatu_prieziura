@@ -1,0 +1,348 @@
+import { prisma } from "@/lib/prisma";
+import { logAction } from "@/lib/audit";
+import { invoicePdfKey } from "@/lib/storage/b2";
+import { loadInvoicePdf, storeInvoicePdf } from "@/lib/storage/invoice-pdf";
+import {
+  COMPANY_INVOICE_FIELDS,
+  blockingReason,
+  computeInvoiceDrafts,
+  splitEmails,
+  type CompanyForInvoices,
+  type InvoiceDraft,
+} from "@/lib/invoicing/compute";
+import {
+  GENITIVE_MONTHS,
+  inlineImage,
+  invoiceFileName,
+  invoiceHtml,
+  type InvoiceDocument,
+} from "@/lib/invoicing/template";
+import { renderPdf } from "@/lib/invoicing/pdf";
+import {
+  emailConfigured,
+  sendMail,
+  type MailAttachment,
+} from "@/lib/invoicing/email";
+
+export type Actor = { id: string; name: string; organizationId: string };
+
+export class InvoiceError extends Error {}
+
+/** Today in Vilnius, YYYY-MM-DD. */
+export const todayVilnius = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Vilnius" }).format(
+    new Date(),
+  );
+const lastDayOfMonth = (iso: string) => {
+  const d = new Date(
+    Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)), 0),
+  );
+  return d.toISOString().slice(0, 10);
+};
+export const numberLabel = (series: string, number: number) =>
+  `${series} - ${number}`;
+const ym = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
+
+// Numbers are handed out one at a time (one server process).
+let chain: Promise<unknown> = Promise.resolve();
+function serial<T>(fn: () => Promise<T>): Promise<T> {
+  const run = chain.then(fn, fn);
+  chain = run.catch(() => {});
+  return run;
+}
+
+export async function loadCompany(
+  organizationId: string,
+  companyId: string,
+): Promise<CompanyForInvoices | null> {
+  return prisma.company.findFirst({
+    where: { id: companyId, organizationId },
+    select: COMPANY_INVOICE_FIELDS,
+  });
+}
+
+/** The document for a draft (preview: no number, today's date). */
+export function documentFor(
+  company: CompanyForInvoices,
+  d: InvoiceDraft,
+  year: number,
+  month: number,
+  opts: { numberLabel: string | null; issueDate: string; watermark?: string },
+): InvoiceDocument | null {
+  if (
+    d.totalMilli === null ||
+    d.vatMilli === null ||
+    d.grandTotalMilli === null ||
+    d.openingBalanceMilli === null ||
+    d.payableMilli === null ||
+    d.vatRate === null
+  ) {
+    return null;
+  }
+  return {
+    company,
+    numberLabel: opts.numberLabel,
+    year,
+    month,
+    issueDate: opts.issueDate,
+    dueDate: lastDayOfMonth(opts.issueDate),
+    code: d.code,
+    area: d.area,
+    payerName: d.payerName,
+    payerCompany: d.payerCompany,
+    lines: d.lines,
+    vatRate: d.vatRate,
+    totalMilli: d.totalMilli,
+    vatMilli: d.vatMilli,
+    grandTotalMilli: d.grandTotalMilli,
+    openingBalanceMilli: d.openingBalanceMilli,
+    payableMilli: d.payableMilli,
+    watermark: opts.watermark,
+  };
+}
+
+/**
+ * Writes one unit's invoice for the service month: gives the next number of
+ * its series, prints the PDF, stores it and records the invoice with its
+ * lines. An invoice already written is left as it is unless `rewrite`
+ * (same number, fresh figures); old-system invoices are never rewritten.
+ */
+export async function issueInvoice(p: {
+  actor: Actor;
+  buildingId: string;
+  company: CompanyForInvoices;
+  unitId: string;
+  year: number;
+  month: number;
+  rewrite?: boolean;
+  draft?: InvoiceDraft;
+}): Promise<{ invoiceId: string; label: string; created: boolean }> {
+  return serial(async () => {
+    const draft =
+      p.draft ??
+      (
+        await computeInvoiceDrafts(p.buildingId, p.company, p.year, p.month)
+      ).find((d) => d.unitId === p.unitId);
+    if (!draft)
+      throw new InvoiceError("Šiam butui šį mėnesį sąskaita nerašoma.");
+    const existing = await prisma.invoice.findFirst({
+      where: {
+        buildingId: p.buildingId,
+        companyId: p.company.id,
+        unitId: p.unitId,
+        year: p.year,
+        month: p.month,
+      },
+      orderBy: { createdAt: "desc" },
+    });
+    if (existing && !p.rewrite) {
+      return {
+        invoiceId: existing.id,
+        label:
+          existing.series && existing.number !== null
+            ? numberLabel(existing.series, existing.number)
+            : "be numerio",
+        created: false,
+      };
+    }
+    if (existing && existing.source !== "APP") {
+      throw new InvoiceError(
+        "Ši sąskaita išrašyta senoje sistemoje — čia jos perrašyti negalima.",
+      );
+    }
+    const blocked = blockingReason(draft);
+    if (blocked) throw new InvoiceError(`Sąskaita neišrašyta: ${blocked}`);
+
+    let series = existing?.series ?? draft.series!;
+    let number = existing?.number ?? null;
+    if (number === null) {
+      series = draft.series!;
+      const max = await prisma.invoice.aggregate({
+        where: { companyId: p.company.id, series },
+        _max: { number: true },
+      });
+      number = (max._max.number ?? 0) + 1;
+    }
+    const label = numberLabel(series, number);
+    const issueDate = todayVilnius();
+    const doc = documentFor(p.company, draft, p.year, p.month, {
+      numberLabel: label,
+      issueDate,
+    })!;
+    const pdf = await renderPdf(await invoiceHtml(doc));
+    const key = invoicePdfKey({
+      buildingId: p.buildingId,
+      year: p.year,
+      month: p.month,
+      unitCode: draft.code,
+      series,
+      number,
+      id: "",
+    });
+    const pdfKey = await storeInvoicePdf(key, pdf);
+
+    const data = {
+      occupantId: draft.occupantId,
+      series,
+      number,
+      issueDate: new Date(`${issueDate}T00:00:00Z`),
+      dueDate: new Date(`${doc.dueDate}T00:00:00Z`),
+      vatRate: draft.vatRate,
+      totalMilli: doc.totalMilli,
+      vatMilli: doc.vatMilli,
+      grandTotalMilli: doc.grandTotalMilli,
+      openingBalanceMilli: doc.openingBalanceMilli,
+      payableMilli: doc.payableMilli,
+      pdfKey,
+      source: "APP" as const,
+    };
+    const lines = draft.lines.map((l, i) => ({
+      sortOrder: i,
+      name: l.name,
+      unitLabel: l.unitLabel,
+      service: l.service,
+      quantity: l.quantity,
+      priceMicro: l.priceMicro,
+      sumMilli: l.sumMilli ?? 0,
+      note: l.note,
+    }));
+    const invoice = await prisma.$transaction(async (tx) => {
+      if (existing) {
+        await tx.invoiceLine.deleteMany({ where: { invoiceId: existing.id } });
+        return tx.invoice.update({
+          where: { id: existing.id },
+          data: {
+            ...data,
+            status: existing.sentAt ? "SENT" : "ISSUED",
+            lines: { create: lines },
+          },
+        });
+      }
+      return tx.invoice.create({
+        data: {
+          ...data,
+          buildingId: p.buildingId,
+          companyId: p.company.id,
+          unitId: p.unitId,
+          year: p.year,
+          month: p.month,
+          status: "ISSUED",
+          lines: { create: lines },
+        },
+      });
+    });
+    await logAction(
+      p.actor,
+      "invoice.issue",
+      `${p.company.name}: ${draft.code} ${ym(p.year, p.month)} — ${label}${existing ? " (perrašyta)" : ""}, ${(doc.grandTotalMilli / 1000).toFixed(2)} €, mokėti ${(doc.payableMilli / 1000).toFixed(2)} €`,
+      { entityType: "invoice", entityId: invoice.id },
+    );
+    return { invoiceId: invoice.id, label, created: !existing };
+  });
+}
+
+/** E-mails a written invoice (its stored PDF) to the payer, with the unit's copies (BCC). */
+export async function sendInvoice(p: {
+  actor: Actor;
+  invoiceId: string;
+}): Promise<{ to: string }> {
+  if (!emailConfigured())
+    throw new InvoiceError(
+      "El. pašto siuntimas nesukonfigūruotas: serverio .env trūksta SMTP2GO_API_KEY.",
+    );
+  const inv = await prisma.invoice.findFirst({
+    where: {
+      id: p.invoiceId,
+      building: { organizationId: p.actor.organizationId },
+    },
+    include: {
+      company: { select: COMPANY_INVOICE_FIELDS },
+      unit: {
+        select: {
+          projectNumber: true,
+          number: true,
+          invoiceEmail: true,
+          bccEmails: true,
+        },
+      },
+      occupant: { select: { invoiceEmail: true, bccEmails: true } },
+    },
+  });
+  if (!inv) throw new InvoiceError("Sąskaita nerasta.");
+  if (!inv.pdfKey)
+    throw new InvoiceError("Sąskaitos PDF nėra — pirmiausia ją išrašykite.");
+  const company = inv.company;
+  if (!company.senderEmail)
+    throw new InvoiceError(`${company.name}: nenurodytas siuntėjo el. paštas.`);
+  const code = inv.unit.projectNumber ?? inv.unit.number;
+  const to = splitEmails(inv.occupant?.invoiceEmail ?? inv.unit.invoiceEmail);
+  if (to.length === 0)
+    throw new InvoiceError("Nenurodytas gavėjo el. paštas (buto nustatymai).");
+  const bcc = (inv.occupant?.bccEmails ?? inv.unit.bccEmails)
+    .flatMap((e) => splitEmails(e))
+    .filter((e) => !to.includes(e));
+
+  const pdf = await loadInvoicePdf(inv.pdfKey);
+  if (!pdf)
+    throw new InvoiceError("Sąskaitos PDF nepavyko gauti iš saugyklos.");
+
+  const attachments: MailAttachment[] = [
+    {
+      filename: invoiceFileName(company.filePrefix, code, inv.year, inv.month),
+      mimetype: "application/pdf",
+      content: pdf,
+    },
+  ];
+  const logo = await inlineImage(company.logoUrl);
+  let signature = "";
+  if (logo) {
+    const m = /^data:([^;]+);base64,(.*)$/.exec(logo);
+    if (m) {
+      attachments.push({
+        filename: "logo",
+        mimetype: m[1],
+        content: Buffer.from(m[2], "base64"),
+        cid: "company-logo",
+      });
+      signature = `<br>---<br><div style="background-color:white;padding:10px"><img src="cid:company-logo" width="150" alt="Logo"></div>`;
+    }
+  }
+  const when = `${inv.year} m. ${GENITIVE_MONTHS[inv.month - 1]} mėn.`;
+  const subject = `Sąskaita ${code}`;
+  const html = `Sveiki,<br><br>Siunčiame sąskaitą už ${when} paslaugas.<br><br><br>Geros dienos.<br><br>${signature}`;
+  const text = `Sveiki,\n\nSiunčiame sąskaitą už ${when} paslaugas.\n\n\nGeros dienos.`;
+
+  try {
+    await sendMail({
+      sender: company.senderEmail,
+      to,
+      bcc,
+      subject,
+      html,
+      text,
+      attachments,
+    });
+  } catch (err) {
+    const message = (err instanceof Error ? err.message : String(err)).slice(
+      0,
+      500,
+    );
+    await prisma.invoice.update({
+      where: { id: inv.id },
+      data: { sentError: message },
+    });
+    throw new InvoiceError(message);
+  }
+  const sentTo = to.join(", ");
+  await prisma.invoice.update({
+    where: { id: inv.id },
+    data: { status: "SENT", sentAt: new Date(), sentTo, sentError: null },
+  });
+  await logAction(
+    p.actor,
+    "invoice.send",
+    `${company.name}: ${code} ${ym(inv.year, inv.month)} ${inv.series && inv.number !== null ? numberLabel(inv.series, inv.number) : ""} → ${sentTo}${bcc.length ? ` (BCC ${bcc.length})` : ""}`,
+    { entityType: "invoice", entityId: inv.id },
+  );
+  return { to: sentTo };
+}

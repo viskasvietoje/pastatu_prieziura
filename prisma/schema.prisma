@@ -31,6 +31,28 @@ model Company {
   sortOrder      Int          @default(0)
   /// Banko sąskaitos (IBAN be tarpų), į kurias mokama šiai įmonei — atpažįstamos iš išrašų.
   ibans          String[]     @default([])
+
+  /// Rekvizitai sąskaitoje.
+  legalCode      String? // Įm.k.
+  vatCode        String? // PVM mokėtojo kodas
+  address        String?
+  /// Kontaktinis el. paštas sąskaitoje.
+  email          String?
+  /// Iš kurio adreso siunčiamos sąskaitos (turi būti patvirtintas SMTP2GO).
+  senderEmail    String?
+  /// „Atsiskaitomoji sąskaita“ sąskaitos apačioje, pvz. „UAB Urbo bankas LT76 …“.
+  bankAccount    String?
+  /// Logotipas ir apatinis baneris: kelias public/ aplanke („/invoice/…“) arba data: URL.
+  logoUrl        String?
+  bannerUrl      String?
+  /// PDF failo pavadinimo pradžia: „SF KMN“ → „SF KMN A1-01 26.11.pdf“.
+  filePrefix     String?
+  /// Serija ir PVM % pagal buto būseną; tuščia serija — šiai įmonei sąskaitų čia nerašoma.
+  seriesRented   String?
+  seriesSold     String?
+  vatRented      Int?
+  vatSold        Int?
+
   createdAt      DateTime     @default(now())
 
   invoices    Invoice[]

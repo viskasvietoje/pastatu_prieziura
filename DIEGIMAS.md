@@ -452,6 +452,40 @@ docker compose exec app npm run import:payer-aliases -- --building "Monopolio Na
 
 Jau esami (išmokti) vardai neperrašomi; `import:billing` jų irgi nebetrina.
 
+## Sąskaitų išrašymas ir siuntimas („Sąskaitos“)
+
+Lapas **„Sąskaitos“** (meniu, prie „Finansai“) perima senos sistemos sąskaitų
+siuntimą: pasirinkus įmonę ir mėnesį (numatytas — praėjęs) matomas kiekvieno
+buto sąskaitos projektas, jo būsena ir problemos (trūkstami ar neigiami
+rodmenys, nepatvirtinti rodmenys, nėra el. pašto). Galima:
+
+- **Peržiūra** — sąskaita, kokia būtų išrašyta dabar (niekas neišsaugoma);
+- **Išrašyti** — suteikiamas kitas serijos numeris (MNK nuomojamiems, 0 % PVM;
+  KMN parduotiems, 21 % PVM), PDF išsaugomas B2 ir sąskaita įrašoma į finansus;
+- **Siųsti** — PDF išsiunčiamas mokėtojo el. paštu (+ BCC kopijos iš buto
+  nustatymų); neišrašyta sąskaita pirmiau išrašoma;
+- **Perrašyti** — tas pats numeris, nauji skaičiai ir PDF (pvz. pataisius rodmenį);
+- **Išrašyti ir siųsti visas** — visos mėnesio sąskaitos po vieną (~2,5 s
+  tarp laiškų) fone; jau išsiųstos ir senoje sistemoje išrašytos praleidžiamos.
+  Eigą matys ir kitas vartotojas, atsidaręs lapą.
+
+Reikia:
+
+1. `.env` faile `SMTP2GO_API_KEY="…"` (tas pats raktas, kurį naudojo sena
+   sistema), tada `./scripts/update.sh`. Atvaizde dabar yra Chromium (PDF
+   spausdinimui) — pirmas atnaujinimas užtruks ilgiau.
+2. B2 nustatymai (žr. žemiau) — be jų produkcijoje sąskaitų išrašyti negalima.
+
+**Perėjimas nuo senos sistemos.** Numeriai tęsia didžiausią jau įrašytą
+serijos numerį, todėl prieš pirmą išrašymą čia paleiskite `import:billing`
+(žr. „Finansų perkėlimas“), kad būtų perkeltos paskutinės senos sistemos
+sąskaitos. To paties mėnesio sąskaitų nesiųskite iš abiejų sistemų — senoje
+išrašytos čia rodomos kaip „Senoje sistemoje“ ir neperrašomos.
+
+Įmonės rekvizitai sąskaitoje (įm. kodas, PVM kodas, banko sąskaita, logotipas,
+serijos) laikomi lentelėje `Company`; UAB Ka29 užpildyta migracija.
+UAB Romvista serijos dar nenustatytos — jai sąskaitos neišrašomos.
+
 ## Backblaze B2 – sąskaitų PDF saugykla
 
 Visi sąskaitų PDF saugomi **privačiame** B2 bucket'e. Naršyklė jų tiesiogiai

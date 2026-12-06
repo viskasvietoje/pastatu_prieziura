@@ -1,4 +1,5 @@
 import { ObjectsIcon } from "@/components/icons";
+import { StickyHeader } from "@/components/sticky-header";
 
 export function BuildingHeader({
   eyebrow,
@@ -14,23 +15,25 @@ export function BuildingHeader({
   actions?: React.ReactNode;
 }) {
   return (
-    <div className="building-header">
-      <div className="building-header-left">
-        {logoDataUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={logoDataUrl} alt="" className="building-header-logo" />
-        ) : (
-          <div className="building-header-icon">
-            <ObjectsIcon />
+    <StickyHeader>
+      <div className="building-header">
+        <div className="building-header-left">
+          {logoDataUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={logoDataUrl} alt="" className="building-header-logo" />
+          ) : (
+            <div className="building-header-icon">
+              <ObjectsIcon />
+            </div>
+          )}
+          <div>
+            {eyebrow && <div className="building-header-eyebrow">{eyebrow}</div>}
+            <h1 className="building-header-name">{name}</h1>
+            {subtitle && <div className="muted">{subtitle}</div>}
           </div>
-        )}
-        <div>
-          {eyebrow && <div className="building-header-eyebrow">{eyebrow}</div>}
-          <h1 className="building-header-name">{name}</h1>
-          {subtitle && <div className="muted">{subtitle}</div>}
         </div>
+        {actions && <div className="building-header-actions">{actions}</div>}
       </div>
-      {actions && <div className="building-header-actions">{actions}</div>}
-    </div>
+    </StickyHeader>
   );
 }

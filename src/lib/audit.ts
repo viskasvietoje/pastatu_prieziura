@@ -45,6 +45,9 @@ export const ACTION_LABELS: Record<string, string> = {
   "payment.bank_import": "Banko išrašo įkėlimas",
   "payment.assign_unit": "Mokėjimas priskirtas butui",
   "payment.ignore": "Mokėjimas atmestas („ne mūsų“)",
+  "invoice.issue": "Sąskaita išrašyta",
+  "invoice.send": "Sąskaita išsiųsta",
+  "invoice.bulk": "Masinis sąskaitų siuntimas",
   "tariff.update": "Tarifai",
   "supplier.invoice": "Tiekėjo sąskaita",
 };
