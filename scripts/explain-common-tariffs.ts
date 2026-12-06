@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { JWT } from "google-auth-library";
 import { PrismaClient } from "@prisma/client";
 import { commonElectricityMethod } from "../src/lib/tariffs/common-electricity";
+import { invoicedFor } from "../src/lib/unit-invoicing";
 
 const ELECTRICITY_SHEET = "1uN7slL9H-XJgFn1QFRw0izzkwrPFCNO4_PXxiF4Jxbo"; // „Elektra“
 const KMN_SHEET = "1AcmDSs_8-BA3ZI5aODmqmDLYIkBAiR4XgvnSLGS_SRg"; // „KMN“, VST eilutė
@@ -91,13 +92,13 @@ async function main() {
     });
     const invoices = await prisma.invoice.findMany({
       where: { buildingId: b.id, year, month },
-      select: { status: true, source: true, unitId: true, unit: { select: { number: true, projectNumber: true, issueInvoice: true } }, lines: { select: { service: true, name: true, sumMilli: true } } },
+      select: { status: true, source: true, unitId: true, unit: { select: { number: true, projectNumber: true, issueInvoice: true, invoiceFromYear: true, invoiceFromMonth: true, invoiceToYear: true, invoiceToMonth: true } }, lines: { select: { service: true, name: true, sumMilli: true } } },
     });
     const isHeating = (l: { service: string | null; name: string }) =>
       l.service === "HEATING" || (/šild|sild/i.test(l.name) && !/bendr/i.test(l.name));
-    const counted = invoices.filter((i) => i.status !== "DRAFT" && i.unit.issueInvoice);
-    const unmarked = invoices.filter((i) => !i.unit.issueInvoice);
-    if (unmarked.length) console.log(`  (neskaičiuojamos – butas be „Rašoma sąskaita“: ${unmarked.map((i) => i.unit.number).join(", ")})`);
+    const counted = invoices.filter((i) => i.status !== "DRAFT" && invoicedFor(i.unit, year, month));
+    const unmarked = invoices.filter((i) => !invoicedFor(i.unit, year, month));
+    if (unmarked.length) console.log(`  (neskaičiuojamos – butas be „Rašoma sąskaita“ tą mėnesį: ${unmarked.map((i) => i.unit.number).join(", ")})`);
     const marked = await prisma.unit.count({ where: { buildingId: b.id, issueInvoice: true } });
     const byName = new Map<string, { n: number; milli: number }>();
     for (const i of counted) for (const l of i.lines.filter(isHeating)) {
@@ -134,10 +135,12 @@ async function main() {
       }
     }
     const withInvoice = new Set(invoices.map((i) => i.unitId));
-    const missing = await prisma.unit.findMany({
-      where: { buildingId: b.id, issueInvoice: true, id: { notIn: [...withInvoice] } },
-      select: { number: true, projectNumber: true },
-    });
+    const missing = (
+      await prisma.unit.findMany({
+        where: { buildingId: b.id, issueInvoice: true, id: { notIn: [...withInvoice] } },
+        select: { number: true, projectNumber: true, issueInvoice: true, invoiceFromYear: true, invoiceFromMonth: true, invoiceToYear: true, invoiceToMonth: true },
+      })
+    ).filter((u) => invoicedFor(u, year, month));
     if (missing.length) console.log(`  pažymėti „Rašoma sąskaita“, bet sąskaitos už ${header} nėra: ${missing.map((u) => u.projectNumber ?? u.number).join(", ")}`);
     console.log(`  programa: (${eur(mg?.netMilli)} − ${eur(apartments)}) ÷ ${area ?? "—"} = ${dec(appHeat)} €/m²; įrašyta tarifuose: ${dec(t?.commonHeatingMicro == null ? null : t.commonHeatingMicro / 1e6)}`);
     if (typeof vst === "number" && area) {

@@ -1,0 +1,4 @@
+ALTER TABLE "Unit" ADD COLUMN "invoiceFromYear" INTEGER;
+ALTER TABLE "Unit" ADD COLUMN "invoiceFromMonth" INTEGER;
+ALTER TABLE "Unit" ADD COLUMN "invoiceToYear" INTEGER;
+ALTER TABLE "Unit" ADD COLUMN "invoiceToMonth" INTEGER;

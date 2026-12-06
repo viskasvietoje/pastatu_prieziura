@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { EditIcon, SortIcon, SortUpIcon, SortDownIcon } from "@/components/icons";
 import { EditUnitForm } from "./edit-unit-form";
+import { invoicingLabel } from "@/lib/unit-invoicing";
 import type { OccupantRow } from "./occupants-section";
 
 export type UnitRow = {
@@ -21,6 +22,10 @@ export type UnitRow = {
   trackElectricity: boolean;
   /** „Rašoma sąskaita“: the unit gets a monthly invoice. */
   issueInvoice: boolean;
+  invoiceFromYear: number | null;
+  invoiceFromMonth: number | null;
+  invoiceToYear: number | null;
+  invoiceToMonth: number | null;
   registryNumber: string | null;
   uniqueNumber: string | null;
   invoiceEmail: string | null;
@@ -154,7 +159,7 @@ export function UnitsTable({
                   <span className={`pill ${STATUS_PILL[u.occupancyStatus]}`}>
                     {STATUS_LABEL[u.occupancyStatus]}
                   </span>
-                  {u.issueInvoice && <div className="muted">rašoma sąskaita</div>}
+                  {invoicingLabel(u) && <div className="muted">{invoicingLabel(u)}</div>}
                 </td>
                 <td>{u.ownerName ?? <span className="muted">—</span>}</td>
                 {canManageUnits && (

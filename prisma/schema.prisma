@@ -163,6 +163,11 @@ model Unit {
 
   /// Sąskaitos. Serija ir PVM pagal occupancyStatus: RENTED → MNK 0 %, SOLD → KMN 21 %.
   issueInvoice      Boolean  @default(false) // „Rašoma sąskaita“
+  /// Sąskaitų laikotarpis (imtinai): nuo kurio ir iki kurio mėnesio rašomos. Tuščia – neribota.
+  invoiceFromYear   Int?
+  invoiceFromMonth  Int?
+  invoiceToYear     Int?
+  invoiceToMonth    Int?
   addressNumber     String? // Tikras buto numeris pagal adresą, rodomas sąskaitoje
   invoiceEmail      String?
   bccEmails         String[]

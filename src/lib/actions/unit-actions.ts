@@ -6,6 +6,7 @@ import { requireUser, canAccessBuilding } from "@/lib/current-user";
 import { describeChanges, logAction } from "@/lib/audit";
 import { currentCalendarMonth, occupantFor, sortOccupants } from "@/lib/occupants";
 import type { ActionResult } from "@/lib/actions/building-actions";
+import { monthInputValue, parseMonthInput } from "@/lib/unit-invoicing";
 import { UnitOccupancyStatus, UnitOwnerType, UnitType } from "@prisma/client";
 
 const OCCUPANCY_STATUSES = new Set<string>(Object.values(UnitOccupancyStatus));
@@ -14,6 +15,20 @@ const OWNER_TYPES = new Set<string>(Object.values(UnitOwnerType));
 function stringOrNull(formData: FormData, key: string): string | null {
   const value = String(formData.get(key) ?? "").trim();
   return value || null;
+}
+
+/** „Rašoma sąskaita nuo … iki …“ (month inputs, either may be empty). */
+function invoicePeriod(formData: FormData) {
+  const [invoiceFromYear, invoiceFromMonth] = parseMonthInput(formData.get("invoiceFrom")) ?? [null, null];
+  const [invoiceToYear, invoiceToMonth] = parseMonthInput(formData.get("invoiceTo")) ?? [null, null];
+  return { invoiceFromYear, invoiceFromMonth, invoiceToYear, invoiceToMonth };
+}
+
+function invoicePeriodError(f: ReturnType<typeof invoicePeriod>): string | null {
+  if (f.invoiceFromYear === null || f.invoiceToYear === null) return null;
+  const from = f.invoiceFromYear * 12 + f.invoiceFromMonth!;
+  const to = f.invoiceToYear * 12 + f.invoiceToMonth!;
+  return to < from ? "Sąskaitų laikotarpis: „iki“ mėnuo negali būti ankstesnis už „nuo“." : null;
 }
 
 function parseUnitFields(formData: FormData) {
@@ -45,6 +60,7 @@ function parseUnitFields(formData: FormData) {
     meterNumber: stringOrNull(formData, "meterNumber"),
     trackElectricity: formData.get("trackElectricity") === "on",
     issueInvoice: formData.get("issueInvoice") === "on",
+    ...invoicePeriod(formData),
   } as const;
 }
 
@@ -72,6 +88,16 @@ function unitDiff(before: Partial<Record<keyof UnitFields, unknown>>, after: Uni
     { label: "Skaitliuko nr.", from: before.meterNumber, to: after.meterNumber },
     { label: "Elektra sekama", from: yesNo(before.trackElectricity), to: yesNo(after.trackElectricity) },
     { label: "Rašoma sąskaita", from: yesNo(before.issueInvoice), to: yesNo(after.issueInvoice) },
+    {
+      label: "Sąskaitos nuo",
+      from: before.invoiceFromYear === undefined ? undefined : monthInputValue(before.invoiceFromYear as number | null, before.invoiceFromMonth as number | null) || null,
+      to: monthInputValue(after.invoiceFromYear, after.invoiceFromMonth) || null,
+    },
+    {
+      label: "Sąskaitos iki",
+      from: before.invoiceToYear === undefined ? undefined : monthInputValue(before.invoiceToYear as number | null, before.invoiceToMonth as number | null) || null,
+      to: monthInputValue(after.invoiceToYear, after.invoiceToMonth) || null,
+    },
   ]);
 }
 
@@ -102,6 +128,8 @@ export async function createUnitAction(
   if (!fields.number || !Number.isFinite(fields.floor) || !Number.isFinite(fields.area) || fields.area <= 0) {
     return { error: "Patikrinkite patalpos numerį, aukštą ir plotą." };
   }
+  const periodError = invoicePeriodError(fields);
+  if (periodError) return { error: periodError };
 
   const existing = await prisma.unit.findUnique({
     where: { buildingId_number: { buildingId, number: fields.number } },
@@ -148,6 +176,8 @@ export async function updateUnitAction(
   if (!fields.number || !Number.isFinite(fields.floor) || !Number.isFinite(fields.area) || fields.area <= 0) {
     return { error: "Patikrinkite patalpos numerį, aukštą ir plotą." };
   }
+  const periodError = invoicePeriodError(fields);
+  if (periodError) return { error: periodError };
 
   const clash = await prisma.unit.findUnique({
     where: { buildingId_number: { buildingId: unit.buildingId, number: fields.number } },

@@ -5,9 +5,12 @@ import { prisma } from "@/lib/prisma";
 import { BuildingHeader } from "@/components/building-header";
 import { lastFinalMonth } from "@/lib/tariffs/sync";
 import { electricityPriceMicro, type ElectricityInputs } from "@/lib/tariffs/electricity";
+import { invoicedFor } from "@/lib/unit-invoicing";
 import type { CommonHeatingInputs } from "@/lib/tariffs/common-heating";
 import { commonElectricityMethod, type CommonElectricityInputs } from "@/lib/tariffs/common-electricity";
 import { TariffsView, type TariffRow } from "./tariffs-view";
+
+const INVOICING = { issueInvoice: true, invoiceFromYear: true, invoiceFromMonth: true, invoiceToYear: true, invoiceToMonth: true } as const;
 
 /** Tariffs are kept from this month on (the Buh sheet history starts here). */
 const FIRST = { year: 2025, month: 1 };
@@ -81,10 +84,11 @@ export default async function TariffsPage({ params }: { params: Promise<{ buildi
   const isHeating = (l: { service: string | null; name: string }) =>
     l.service === "HEATING" || (/šild|sild/i.test(l.name) && !/bendr/i.test(l.name));
   for (const inv of await prisma.invoice.findMany({
-    // Only the units marked „Rašoma sąskaita“: the apartments actually billed.
     where: { buildingId, status: { not: "DRAFT" }, unit: { issueInvoice: true } },
-    select: { year: true, month: true, lines: { select: { service: true, name: true, sumMilli: true } } },
+    select: { year: true, month: true, unit: { select: INVOICING }, lines: { select: { service: true, name: true, sumMilli: true } } },
   })) {
+    // Only units invoiced for that month („Rašoma sąskaita“ nuo … iki …): the apartments actually billed.
+    if (!invoicedFor(inv.unit, inv.year, inv.month)) continue;
     const k = inv.year * 12 + inv.month - 1;
     const h = inv.lines.filter(isHeating);
     const b = heatBilled.get(k) ?? { milli: 0, invoices: 0, lines: 0 };

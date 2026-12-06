@@ -1,6 +1,7 @@
 "use client";
 
-import { useId } from "react";
+import { useId, useState } from "react";
+import { monthInputValue } from "@/lib/unit-invoicing";
 import { StatusPicker } from "@/components/status-picker";
 import { OwnerFields } from "@/components/owner-fields";
 import type { UnitRow } from "./units-table";
@@ -11,6 +12,7 @@ import type { UnitRow } from "./units-table";
  */
 export function UnitFields({ defaults }: { defaults?: Partial<UnitRow> }) {
   const id = useId();
+  const [issue, setIssue] = useState(defaults?.issueInvoice ?? false);
 
   return (
     <div className="field-grid-2">
@@ -58,9 +60,35 @@ export function UnitFields({ defaults }: { defaults?: Partial<UnitRow> }) {
           Elektra sekama (rodmenys privalomi)
         </label>
         <label className="checkrow" htmlFor={`${id}-issueInvoice`}>
-          <input id={`${id}-issueInvoice`} name="issueInvoice" type="checkbox" defaultChecked={defaults?.issueInvoice ?? false} />
+          <input
+            id={`${id}-issueInvoice`}
+            name="issueInvoice"
+            type="checkbox"
+            checked={issue}
+            onChange={(e) => setIssue(e.target.checked)}
+          />
           Rašoma sąskaita
         </label>
+        {issue && (
+          <div className="invoice-period">
+            <label htmlFor={`${id}-invoiceFrom`}>nuo</label>
+            <input
+              id={`${id}-invoiceFrom`}
+              name="invoiceFrom"
+              type="month"
+              defaultValue={monthInputValue(defaults?.invoiceFromYear, defaults?.invoiceFromMonth)}
+              title="Pirmas mėnuo, už kurį rašoma sąskaita (tuščia – neribota)"
+            />
+            <label htmlFor={`${id}-invoiceTo`}>iki</label>
+            <input
+              id={`${id}-invoiceTo`}
+              name="invoiceTo"
+              type="month"
+              defaultValue={monthInputValue(defaults?.invoiceToYear, defaults?.invoiceToMonth)}
+              title="Paskutinis mėnuo, už kurį rašoma sąskaita (tuščia – neribota)"
+            />
+          </div>
+        )}
       </div>
 
       <div className="auth-field">
