@@ -32,16 +32,21 @@ const monthLabel = (year: number, month: number) => `${MONTHS_LT[month - 1]} ${y
 type SortKey = "projectNumber" | "balance" | "state";
 
 export function FinanceView({
+  companies,
+  companyId,
   units,
   months,
   unassigned,
   canManageFinance,
 }: {
+  companies: Array<{ id: string; name: string }>;
+  companyId: string | null;
   units: UnitFinance[];
   months: MonthTotals[];
   unassigned: { count: number; milli: number };
   canManageFinance: boolean;
 }) {
+  const router = useRouter();
   const [section, setSection] = useState("all");
   const [state, setState] = useState<"all" | FinanceState>("all");
   const [onlyInvoiced, setOnlyInvoiced] = useState(true);
@@ -96,6 +101,25 @@ export function FinanceView({
 
   return (
     <>
+      {companies.length > 1 && (
+        <div className="company-switch">
+          <label htmlFor="fin-company">Sąskaitas išrašo</label>
+          <select
+            id="fin-company"
+            value={companyId ?? ""}
+            onChange={(e) => {
+              const first = companies[0]?.id;
+              router.push(e.target.value === first ? "?" : `?company=${encodeURIComponent(e.target.value)}`, { scroll: false });
+            }}
+          >
+            {companies.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       <div className="metrics">
         <div className="metric">
           <div className="label">Skolos iš viso</div>

@@ -18,6 +18,24 @@ model Organization {
   roles     Role[]
   buildings Building[]
   auditLogs AuditLog[]
+  companies Company[]
+}
+
+/// A company that issues invoices to the units (e.g. UAB Ka29 for utilities,
+/// UAB Romvista for administration). Each has its own invoices, payments and debts.
+model Company {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  sortOrder      Int          @default(0)
+  createdAt      DateTime     @default(now())
+
+  invoices    Invoice[]
+  payments    Payment[]
+  adjustments LedgerAdjustment[]
+
+  @@unique([organizationId, name])
 }
 
 /// Who did what and when. actorName is a snapshot so entries stay readable
@@ -436,6 +454,9 @@ model Invoice {
   building   Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
   unitId     String
   unit       Unit     @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  /// Kas išrašė.
+  companyId  String
+  company    Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
   /// Už kurį mėnesį.
   year  Int
@@ -472,7 +493,7 @@ model Invoice {
   lines    InvoiceLine[]
   payments Payment[]
 
-  @@unique([buildingId, series, number])
+  @@unique([buildingId, companyId, series, number])
   @@unique([buildingId, legacyId])
   @@index([buildingId, year, month])
   @@index([unitId, year, month])
@@ -505,6 +526,9 @@ model Payment {
   building    Building      @relation(fields: [buildingId], references: [id], onDelete: Cascade)
   unitId      String?
   unit        Unit?         @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  /// Kuriai įmonei sumokėta.
+  companyId   String
+  company     Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
   invoiceId   String?
   invoice     Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
   date        DateTime      @db.Date
@@ -548,6 +572,8 @@ model LedgerAdjustment {
   building    Building      @relation(fields: [buildingId], references: [id], onDelete: Cascade)
   unitId      String
   unit        Unit          @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  companyId   String
+  company     Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
   date        DateTime      @db.Date
   amountMilli Int
   reason      String

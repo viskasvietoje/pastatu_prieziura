@@ -83,8 +83,14 @@ export default async function TariffsPage({ params }: { params: Promise<{ buildi
   const heatBilled = new Map<number, { milli: number; invoices: number; lines: number }>();
   const isHeating = (l: { service: string | null; name: string }) =>
     l.service === "HEATING" || (/šild|sild/i.test(l.name) && !/bendr/i.test(l.name));
+  // The apartments' own heating is billed by the utilities company (the first one, UAB Ka29).
+  const utilities = await prisma.company.findFirst({
+    where: { organizationId: user.organizationId },
+    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    select: { id: true },
+  });
   for (const inv of await prisma.invoice.findMany({
-    where: { buildingId, status: { not: "DRAFT" }, unit: { issueInvoice: true } },
+    where: { buildingId, companyId: utilities?.id, status: { not: "DRAFT" }, unit: { issueInvoice: true } },
     select: { year: true, month: true, unit: { select: INVOICING }, lines: { select: { service: true, name: true, sumMilli: true } } },
   })) {
     // Only units invoiced for that month („Rašoma sąskaita“ nuo … iki …): the apartments actually billed.

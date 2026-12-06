@@ -80,9 +80,10 @@ type RawEntry = Omit<LedgerEntry, "balanceMilli"> & { order: number; notDue: num
 /**
  * Every unit's account in a building: invoices (grand total, without the
  * carried-over debt) minus payments plus adjustments — split by owner/tenant
- * when the unit has a history of them.
+ * when the unit has a history of them. Only one company's invoices, payments
+ * and corrections: each company keeps its own account with the unit.
  */
-export async function buildingFinance(buildingId: string, today = new Date()) {
+export async function buildingFinance(buildingId: string, companyId: string, today = new Date()) {
   const [units, invoices, payments, adjustments] = await Promise.all([
     prisma.unit.findMany({
       where: { buildingId },
@@ -99,7 +100,7 @@ export async function buildingFinance(buildingId: string, today = new Date()) {
       },
     }),
     prisma.invoice.findMany({
-      where: { buildingId, status: { not: "DRAFT" } },
+      where: { buildingId, companyId, status: { not: "DRAFT" } },
       select: {
         id: true,
         unitId: true,
@@ -115,7 +116,7 @@ export async function buildingFinance(buildingId: string, today = new Date()) {
       },
     }),
     prisma.payment.findMany({
-      where: { buildingId },
+      where: { buildingId, companyId },
       select: {
         id: true,
         unitId: true,
@@ -129,7 +130,7 @@ export async function buildingFinance(buildingId: string, today = new Date()) {
       },
     }),
     prisma.ledgerAdjustment.findMany({
-      where: { buildingId },
+      where: { buildingId, companyId },
       select: { id: true, unitId: true, occupantId: true, date: true, amountMilli: true, reason: true },
     }),
   ]);

@@ -14,6 +14,12 @@ async function main() {
   const organization = await prisma.organization.create({
     data: { name: "Pastatai Demo", slug: "demo" },
   });
+  await prisma.company.createMany({
+    data: [
+      { organizationId: organization.id, name: "UAB Ka29", sortOrder: 0 },
+      { organizationId: organization.id, name: "UAB Romvista", sortOrder: 1 },
+    ],
+  });
 
   const roles = await Promise.all(
     DEFAULT_ROLES.map((role) =>

@@ -3,7 +3,9 @@
  * the old invoice PDFs in Google Drive.
  *
  *   npm run import:drive-invoices -- --building "Monopolio Namai" \
- *     --folder <Drive folder ID or link> [--inspect] [--apply]
+ *     --folder <Drive folder ID or link> [--company "UAB Romvista"] [--inspect] [--apply]
+ *
+ * Only the given company's invoices are matched (default „UAB Ka29“).
  *
  * Every PDF under the folder (any depth) is read: apartment code and service
  * period from the file name ("SF KMN A0-01 26.10.pdf"), number, issue date and
@@ -130,10 +132,18 @@ async function main() {
         process.exit(1);
       }
       const building = buildings[0];
+      const companyName = arg("company") ?? "UAB Ka29";
+      const company = await prisma.company.findUnique({
+        where: { organizationId_name: { organizationId: building.organizationId, name: companyName } },
+      });
+      if (!company) {
+        console.error(`Įmonės „${companyName}“ nėra.`);
+        process.exit(1);
+      }
       const units = await prisma.unit.findMany({ where: { buildingId: building.id }, select: { id: true, projectNumber: true } });
       const unitByCode = new Map(units.map((u) => [(u.projectNumber ?? "").toUpperCase(), u.id]));
       const invoices = await prisma.invoice.findMany({
-        where: { buildingId: building.id },
+        where: { buildingId: building.id, companyId: company.id },
         select: { id: true, unitId: true, year: true, month: true, series: true, number: true, grandTotalMilli: true, pdfKey: true, source: true },
       });
       const byCell = new Map<string, typeof invoices>();

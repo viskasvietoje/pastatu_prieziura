@@ -333,6 +333,24 @@ Buh lentelė turi būti pasidalinta su tuo pačiu service account kaip rodmenų
 lentelės. Kiti projektai senoje sistemoje parenkami `--legacy-project <slug arba id>`
 (numatytasis `monopolio-namai`).
 
+### UAB Romvista (bendros paslaugos ir administravimas)
+
+Finansuose kiekviena įmonė turi atskiras sąskaitas, mokėjimus ir likučius
+(pasirinkimas „Sąskaitas išrašo“). Viskas, kas importuota iki šiol, priklauso
+UAB Ka29. Romvistos istorija – iš tos pačios Buh lentelės lapo „Romvista“ ir
+senos sistemos projekto `romvista-ka29`:
+
+```bash
+docker compose exec app npm run import:billing -- --building "Monopolio Namai" \
+  --company "UAB Romvista" --legacy-db /app/import/app.db --legacy-project romvista-ka29 \
+  --buh-sheet 1aajonVnUcbtJpMnDxY445RRdIIwfarZgNX_tvNaN_K8 --tabs Romvista --only-sheets --inspect
+```
+
+`--inspect` parodo lapo pirmas eilutes: jei VISO ir likutis ne J ir K
+stulpeliuose, nurodykite `--total-col <raidė> --balance-col <raidė>`. Tada be
+`--inspect` (bandomasis) ir su `--apply`. Kitos įmonės importas keičia tik jos
+sąskaitas, mokėjimus ir pataisas — butų nustatymai, paslaugos ir tarifai lieka.
+
 ### 3. Įrašymas
 
 Kai suvestinė teisinga — ta pati komanda su `--apply`. Jei kai kurių butų

@@ -6,7 +6,8 @@
  * - every apartment takes two rows: the top one has its code in column B and,
  *   in each month column, the invoice total ("Bendra suma") issued that month;
  *   the row below holds that month's bank payments as a formula "=a+b+c";
- * - column K (merged over both rows) is the balance, NEGATIVE = debt.
+ * - column K (merged over both rows) is the balance, NEGATIVE = debt
+ *   (other columns can be given, e.g. for the „Romvista“ tab).
  */
 
 export type BuhMonth = {
@@ -40,8 +41,9 @@ export type BuhTab = {
 const CODE = /^[A-ZĄČĘĖĮŠŲŪŽ]\d+-\d+$/i;
 // "25-1" (2025 tabs) and "26-01" (2026) are both used.
 const MONTH = /^(\d{2}|\d{4})[-.](\d{1,2})$/;
-const TOTAL_COL = 9; // J
-const BALANCE_COL = 10; // K
+/** Where the VISO totals and the balance are (0-based); "A Buh" tabs: J and K. */
+export type BuhColumns = { total: number; balance: number };
+const DEFAULT_COLUMNS: BuhColumns = { total: 9, balance: 10 };
 
 const toMilli = (eur: number) => Math.round(eur * 1000);
 
@@ -78,7 +80,15 @@ export function parseSumFormula(raw: unknown): number[] | null {
  * @param formatted the same range as displayed (FORMATTED_VALUE) — month
  *   headers typed as dates are only recognisable this way
  */
-export function parseBuhTab(tab: string, values: unknown[][], formulas: unknown[][], formatted?: unknown[][]): BuhTab {
+export function parseBuhTab(
+  tab: string,
+  values: unknown[][],
+  formulas: unknown[][],
+  formatted?: unknown[][],
+  columns: BuhColumns = DEFAULT_COLUMNS
+): BuhTab {
+  const TOTAL_COL = columns.total;
+  const BALANCE_COL = columns.balance;
   // The header is the first row (of the top few) with at least two month labels.
   const shown = formatted ?? values;
   const monthsIn = (row: unknown[] | undefined) => {

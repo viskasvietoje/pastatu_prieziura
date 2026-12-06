@@ -58,6 +58,8 @@ export async function registerAction(
     const organization = await tx.organization.create({
       data: { name: displayName, slug },
     });
+    // The company its invoices are issued by; more can be added later.
+    await tx.company.create({ data: { organizationId: organization.id, name: displayName } });
 
     const roles = await Promise.all(
       DEFAULT_ROLES.map((role) =>
