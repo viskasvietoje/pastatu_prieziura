@@ -13,6 +13,7 @@ import type { UnitRow } from "./units-table";
 export function UnitFields({ defaults }: { defaults?: Partial<UnitRow> }) {
   const id = useId();
   const [issue, setIssue] = useState(defaults?.issueInvoice ?? false);
+  const [status, setStatus] = useState<string>(defaults?.occupancyStatus ?? "VACANT");
 
   return (
     <div className="field-grid-2">
@@ -102,10 +103,11 @@ export function UnitFields({ defaults }: { defaults?: Partial<UnitRow> }) {
 
       <div className="auth-field" style={{ gridColumn: "1 / -1" }}>
         <label>Būsena</label>
-        <StatusPicker defaultValue={defaults?.occupancyStatus} />
+        <StatusPicker defaultValue={defaults?.occupancyStatus} onChange={setStatus} />
       </div>
 
       <OwnerFields
+        tenant={status === "RENTED"}
         defaults={{
           ownerName: defaults?.ownerName,
           ownerType: defaults?.ownerType,

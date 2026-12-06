@@ -4,7 +4,10 @@ import { useId } from "react";
 
 export function OwnerFields({
   defaults,
+  tenant = false,
 }: {
+  /** The unit is rented: the person is the tenant, not the owner. */
+  tenant?: boolean;
   defaults?: {
     ownerName?: string | null;
     ownerType?: "INDIVIDUAL" | "COMPANY";
@@ -18,7 +21,7 @@ export function OwnerFields({
   return (
     <>
       <div className="auth-field" style={{ gridColumn: "1 / -1" }}>
-        <label htmlFor={`${id}-name`}>Savininkas</label>
+        <label htmlFor={`${id}-name`}>{tenant ? "Nuomininkas" : "Savininkas"}</label>
         <input
           id={`${id}-name`}
           name="ownerName"
@@ -29,7 +32,7 @@ export function OwnerFields({
       </div>
 
       <div className="auth-field" style={{ gridColumn: "1 / -1" }}>
-        <label>Savininko tipas</label>
+        <label>{tenant ? "Nuomininko tipas" : "Savininko tipas"}</label>
         <div className="toggle-group">
           <label className="toggle-bubble">
             <input type="radio" name="ownerType" value="INDIVIDUAL" defaultChecked={ownerType === "INDIVIDUAL"} />

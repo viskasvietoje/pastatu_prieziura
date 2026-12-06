@@ -8,7 +8,7 @@ const OPTIONS = [
   { value: "SOLD", label: "Parduotas", className: "sold" },
 ] as const;
 
-export function StatusPicker({ defaultValue = "VACANT" }: { defaultValue?: string }) {
+export function StatusPicker({ defaultValue = "VACANT", onChange }: { defaultValue?: string; onChange?: (value: string) => void }) {
   const id = useId();
 
   return (
@@ -21,6 +21,7 @@ export function StatusPicker({ defaultValue = "VACANT" }: { defaultValue?: strin
             value={opt.value}
             defaultChecked={defaultValue === opt.value}
             id={`${id}-${opt.value}`}
+            onChange={() => onChange?.(opt.value)}
           />
           {opt.label}
         </label>
