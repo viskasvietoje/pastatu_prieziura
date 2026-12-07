@@ -36,6 +36,8 @@ export async function statementsForBuilding(buildingId: string, companyId: strin
       unassigned: n(open, s.id),
       hasPdf: !!s.pdfKey,
       elsewhere: s.buildingId !== buildingId,
+      /** Lower-case text the list's search looks in: file, account and every payer. */
+      haystack: [s.fileName, s.account ?? "", s.uploadedByName, ...rows.map((r) => r.payer)].join("\n").toLowerCase(),
     };
   });
 }

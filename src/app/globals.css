@@ -616,3 +616,7 @@ tr:hover .row-tools,.row-tools:focus-within{opacity:1}
 @media (max-width:1100px){.statement-split{grid-template-columns:1fr}.statement-original{position:static;height:70vh}}
 .statement-lines .unassigned-actions{display:flex;flex-wrap:wrap;gap:6px}
 .statement-lines .unassigned-actions select{flex:1 1 100%;min-width:0;max-width:100%}
+.statement-filters{border-bottom:1px solid #eef1f6}
+.statement-filters .field{margin:0}
+.statement-filters input[type=search]{width:280px;max-width:100%}
+.statement-found{align-self:center;padding-bottom:10px}

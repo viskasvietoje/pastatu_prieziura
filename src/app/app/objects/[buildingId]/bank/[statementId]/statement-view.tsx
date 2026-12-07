@@ -1,5 +1,6 @@
 "use client";
 
+import { statementPeriod } from "@/lib/bank/period";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -108,7 +109,7 @@ export function StatementView({
           <div className="muted">
             {s.companyName}
             {s.account ? ` · ${s.account}` : ""}
-            {s.dateFrom ? ` · ${s.dateFrom} – ${s.dateTo}` : ""} · įkėlė {s.uploadedByName} {dateTime(s.createdAt)}
+            {s.dateFrom ? ` · ${statementPeriod(s.dateFrom, s.dateTo)}` : ""} · įkėlė {s.uploadedByName} {dateTime(s.createdAt)}
           </div>
         </div>
         {s.hasPdf && (

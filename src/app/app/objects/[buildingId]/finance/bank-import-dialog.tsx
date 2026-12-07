@@ -117,14 +117,16 @@ export function BankImportDialog({
     });
   }
 
-  function save() {
+  /** `archiveOnly`: keep the statement (PDF and what was read) without recording any payment — for old statements already entered. */
+  function save(archiveOnly = false) {
     if (!data) return;
+    const recordRows = archiveOnly ? [] : selected;
     startTransition(async () => {
       const res = await importBankPaymentsAction({
         buildingId,
         companyId,
         account: data.account,
-        rows: selected.map((r) => {
+        rows: recordRows.map((r) => {
           const unitId = unitOf[r.key] || null;
           const changed = unitId !== r.unitId;
           return {
@@ -151,7 +153,7 @@ export function BankImportDialog({
                 amountMilli: r.amountMilli,
                 status: r.status,
                 reason: r.reason,
-                chosen: chosen.has(r.key),
+                chosen: !archiveOnly && chosen.has(r.key),
                 unitId: unitOf[r.key] || null,
               })),
             }
@@ -164,6 +166,11 @@ export function BankImportDialog({
       router.refresh();
       setSavedId(res.statementId ?? null);
       const unknown = (res.inserted ?? 0) - (res.assigned ?? 0);
+      if (recordRows.length === 0) {
+        setDone("Išrašas išsaugotas archyve. Mokėjimai neįrašyti.");
+        setData(null);
+        return;
+      }
       setDone(
         `Įrašyta mokėjimų: ${res.inserted}, priskirta butams: ${res.assigned}.` +
           (unknown > 0 ? ` Nepriskirti (${unknown}) laukia sąraše „Nepriskirti mokėjimai“.` : "") +
@@ -360,11 +367,22 @@ export function BankImportDialog({
           <button type="button" className="btn" onClick={onClose}>
             {done ? "Uždaryti" : "Atšaukti"}
           </button>
+          {data && data.file && !data.already && selected.length > 0 && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => save(true)}
+              disabled={pending}
+              title="Senas išrašas, kurio mokėjimai jau įrašyti: išsaugomas tik failas ir nuskaitymas"
+            >
+              Išsaugoti be įrašymo
+            </button>
+          )}
           {data && (
             <button
               type="button"
               className="btn primary"
-              onClick={save}
+              onClick={() => save()}
               disabled={pending || (selected.length === 0 && (!data.file || !!data.already))}
             >
               {pending

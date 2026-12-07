@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { UploadIcon } from "@/components/icons";
 import type { StatementSummary } from "@/lib/bank/statements";
+import { statementPeriod } from "@/lib/bank/period";
 import { BankImportDialog } from "../finance/bank-import-dialog";
 
 const moneyFmt = new Intl.NumberFormat("lt-LT", { style: "currency", currency: "EUR" });
@@ -29,7 +30,30 @@ export function BankStatementsView({
   const router = useRouter();
   const [importing, setImporting] = useState(false);
   const company = companies.find((c) => c.id === companyId);
+  const [query, setQuery] = useState("");
+  const [period, setPeriod] = useState("");
   const open = statements.reduce((s, x) => s + x.unassigned, 0);
+  // Years, newest first, each with its months.
+  const years = useMemo(() => {
+    const byYear = new Map<string, Set<string>>();
+    for (const s of statements) {
+      if (!s.dateFrom) continue;
+      const m = s.dateFrom.slice(0, 7);
+      const y = m.slice(0, 4);
+      byYear.set(y, (byYear.get(y) ?? new Set()).add(m));
+    }
+    return [...byYear.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([y, ms]) => ({ y, months: [...ms].sort().reverse() }));
+  }, [statements]);
+  const q = query.trim().toLowerCase();
+  const shown = statements.filter((s) => {
+    if (period) {
+      // A year ("2026") or a month ("2026-10"): the statement's period touches it.
+      const from = (s.dateFrom ?? "").slice(0, period.length);
+      const to = (s.dateTo ?? s.dateFrom ?? "").slice(0, period.length);
+      if (!(from <= period && period <= to)) return false;
+    }
+    return !q || s.haystack.includes(q);
+  });
   const href = (id: string) => `/app/objects/${buildingId}/bank/${id}`;
 
   return (
@@ -77,6 +101,41 @@ export function BankStatementsView({
             )}
           </span>
         </div>
+        {statements.length > 0 && (
+          <div className="filters statement-filters">
+            <div className="field">
+              <label htmlFor="stmt-q">Paieška</label>
+              <input
+                id="stmt-q"
+                type="search"
+                placeholder="Mokėtojas, failas ar sąskaita"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="stmt-period">Laikotarpis</label>
+              <select id="stmt-period" value={period} onChange={(e) => setPeriod(e.target.value)}>
+                <option value="">Visi laikotarpiai</option>
+                {years.map(({ y, months }) => (
+                  <optgroup key={y} label={y}>
+                    <option value={y}>Visi {y} m.</option>
+                    {months.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            </div>
+            {(q || period) && (
+              <span className="muted statement-found">
+                Rasta: {shown.length} iš {statements.length}
+              </span>
+            )}
+          </div>
+        )}
         <div className="scroll">
           <table className="ledger-table statements-table">
             <thead>
@@ -98,11 +157,18 @@ export function BankStatementsView({
                   </td>
                 </tr>
               )}
-              {statements.map((s) => (
+              {statements.length > 0 && shown.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="muted" style={{ padding: 20, textAlign: "center" }}>
+                    Pagal paiešką išrašų nerasta.
+                  </td>
+                </tr>
+              )}
+              {shown.map((s) => (
                 <tr key={s.id} className="billing-row" onClick={() => router.push(href(s.id))}>
                   <td className="nowrap">
                     <Link href={href(s.id)} className="unit-link">
-                      {s.dateFrom ? (s.dateFrom === s.dateTo ? s.dateFrom : `${s.dateFrom} – ${s.dateTo}`) : "—"}
+                      {statementPeriod(s.dateFrom, s.dateTo)}
                     </Link>
                   </td>
                   <td className="statement-file">
