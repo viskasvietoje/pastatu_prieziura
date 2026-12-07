@@ -163,6 +163,11 @@ sugeneruokite su `openssl rand -hex 16`). Jis patenka į `DATABASE_URL` kaip
 tekstas be URL-encode'inimo — simboliai `@ : / # %` sulaužys adresą ir
 Prisma mes `P1013: invalid port number`, net jei pats slaptažodis teisingas.
 
+**`NEXTAUTH_URL` turi būti tikslus adresas, kuriuo atidaroma sistema**
+(pvz. `https://pastatai.example.lt`). Pagal jį veikia prisijungimas su
+Passkey: raktai susiejami su šiuo domenu, todėl jį pakeitus anksčiau sukurti
+raktai nebeveiks (prisijungti slaptažodžiu bus galima ir toliau).
+
 ```bash
 # 4. Paleidimas (tas pats skriptas kaip atnaujinimui)
 ./scripts/update.sh

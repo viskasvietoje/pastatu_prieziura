@@ -133,10 +133,14 @@ model User {
   passwordHash String
   status       UserStatus @default(ACTIVE)
   createdAt    DateTime   @default(now())
+  /// TOTP (autentifikavimo programėlė): šifruota paslaptis; įjungta, kai patvirtintas pirmas kodas.
+  totpSecret    String?
+  totpEnabledAt DateTime?
 
   buildingAccess    BuildingAccess[]
   submittedReadings MeterReading[]   @relation("SubmittedBy")
   auditLogs         AuditLog[]
+  passkeys          Passkey[]
 }
 
 enum UserStatus {
@@ -751,4 +755,21 @@ model EsoStatement {
 
   @@unique([buildingId, fileHash])
   @@index([buildingId, year, month])
+}
+
+/// Prisijungimo raktas (Passkey / WebAuthn).
+model Passkey {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// base64url
+  credentialId String    @unique
+  publicKey    Bytes
+  counter      Int
+  transports   String[]
+  name         String
+  createdAt    DateTime  @default(now())
+  lastUsedAt   DateTime?
+
+  @@index([userId])
 }

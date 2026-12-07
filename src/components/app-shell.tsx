@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { usePathname } from "next/navigation";
+import { AccountDialog } from "@/components/account-dialog";
 import { logoutAction } from "@/lib/actions/auth-actions";
 import type { Permissions } from "@/lib/permissions";
 import {
@@ -15,7 +17,6 @@ import {
   TariffIcon,
   SupplierIcon,
   UsersIcon,
-  RightsIcon,
   LogoutIcon,
   AdminIcon,
 } from "@/components/icons";
@@ -54,6 +55,7 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
   const pathname = usePathname();
   const active = activeSection(pathname);
   const p = user.permissions;
+  const [accountOpen, setAccountOpen] = useState(false);
 
   return (
     <div className="shell">
@@ -134,11 +136,13 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
         )}
 
         <div className="profile">
-          <div className="avatar">{initials(user.name)}</div>
-          <div className="profileText">
-            <strong style={{ color: "#fff", fontSize: 12 }}>{user.name}</strong>
-            <div style={{ fontSize: 11 }}>{user.roleName}</div>
-          </div>
+          <button type="button" className="profile-btn" onClick={() => setAccountOpen(true)} title="Mano paskyra">
+            <div className="avatar">{initials(user.name)}</div>
+            <div className="profileText">
+              <strong style={{ color: "#fff", fontSize: 12 }}>{user.name}</strong>
+              <div style={{ fontSize: 11 }}>{user.roleName}</div>
+            </div>
+          </button>
           <form action={logoutAction}>
             <button type="submit" className="logout-icon-btn" aria-label="Atsijungti" title="Atsijungti">
               <LogoutIcon />
@@ -150,6 +154,7 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
       <main className="main">
         <div className="content">{children}</div>
       </main>
+      {accountOpen && <AccountDialog onClose={() => setAccountOpen(false)} />}
     </div>
   );
 }
