@@ -38,6 +38,8 @@ export type BuhApartment = {
   totalPaidMilli: number | null;
   /** „Likučiai“: debt before the first month column (positive = debt), when the tab has it. */
   openingMilli: number | null;
+  /** What the row says about the unit, where the tab has such columns (m2, Savininkas, Mail, Parkavimo vieta). */
+  details: { area: number | null; owner: string | null; email: string | null; parking: string | null };
   months: BuhMonth[];
 };
 
@@ -138,6 +140,11 @@ export function parseBuhTab(
     col !== undefined && values.slice(headerRow + 1).some((row) => CODE.test(String(row?.[col] ?? "").trim()));
   const CODE_COL = [headed(/^(butas|patalpa|kodas)$/), 1, 0].find(holdsCodes) ?? 1;
   const OPENING_COL = headed(/^likučiai$/);
+  const AREA_COL = headed(/^(m2|m²|plotas)$/);
+  const OWNER_COL = headed(/^(savininkas|nuomininkas|gyventojas)$/);
+  const EMAIL_COL = headed(/^(mail|e-?mail|el\. ?paštas)$/);
+  const PARKING_COL = headed(/^parkavimo/);
+  const text = (row: unknown[], col: number | undefined) => (col === undefined ? null : String(row[col] ?? "").trim() || null);
 
   const apartments: BuhApartment[] = [];
   for (let r = headerRow + 1; r < values.length; r++) {
@@ -176,6 +183,12 @@ export function parseBuhTab(
       balanceMilli: balance === null ? null : -toMilli(balance),
       totalInvoicedMilli: num(top[TOTAL_COL]) === null ? null : toMilli(num(top[TOTAL_COL])!),
       totalPaidMilli: num(bottomValues[TOTAL_COL]) === null ? null : toMilli(num(bottomValues[TOTAL_COL])!),
+      details: {
+        area: AREA_COL === undefined ? null : num(top[AREA_COL]),
+        owner: text(top, OWNER_COL),
+        email: text(top, EMAIL_COL),
+        parking: text(top, PARKING_COL),
+      },
       openingMilli:
         OPENING_COL === undefined || (num(top[OPENING_COL]) === null && num(bottomValues[OPENING_COL]) === null)
           ? null

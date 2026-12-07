@@ -33,6 +33,9 @@
  * account is evened up to the balance they have now; credit notes missing
  * from the sheet are added.
  *
+ * --create-units: units in the sheet that are not here yet are created from
+ * their row (area, owner, e-mail; a neighbour's invoice lines, parking with „Yes“).
+ *
  * Payments already entered here from a bank statement or by hand (same unit,
  * amount and month) are not imported again.
  *
@@ -608,6 +611,61 @@ async function main() {
       return end < todayDay ? end : todayDay;
     };
 
+    // --create-units: a unit in the sheet but not here (no invoices were written
+    // for it so far) is created from the sheet row — area, owner, e-mail; its
+    // invoice lines are a neighbour's, the parking line only with „Yes“.
+    if (flag("create-units")) {
+      const lines = await prisma.unitServiceLine.findMany({ where: { unit: { buildingId: building.id } }, orderBy: { sortOrder: "asc" } });
+      const linesOf = new Map<string, typeof lines>();
+      for (const l of lines) linesOf.set(l.unitId, [...(linesOf.get(l.unitId) ?? []), l]);
+      const statuses = new Map<UnitOccupancyStatus, number>();
+      for (const u of units) statuses.set(u.occupancyStatus, (statuses.get(u.occupancyStatus) ?? 0) + 1);
+      const status = [...statuses].sort((x, y) => y[1] - x[1])[0]?.[0] ?? "RENTED";
+      for (const tab of buh) {
+        for (const a of tab.apartments) {
+          if (unitByCode.get(a.code)) continue;
+          // The closest code with invoice lines: C1-12 → C1-11, C1-13…
+          const neighbour = units
+            .filter((u) => u.projectNumber && linesOf.has(u.id))
+            .sort((x, y) => x.projectNumber!.localeCompare(y.projectNumber!, "lt", { numeric: true }))
+            .reduce<(typeof units)[number] | null>((best, u) => {
+              const prefix = (c: string) => c.replace(/\d+$/, "");
+              if (prefix(u.projectNumber!) !== prefix(a.code) && best) return best;
+              const dist = (c: string) => Math.abs(Number(/\d+$/.exec(c)?.[0] ?? 0) - Number(/\d+$/.exec(a.code)?.[0] ?? 0));
+              return !best || prefix(best.projectNumber!) !== prefix(a.code) || dist(u.projectNumber!) < dist(best.projectNumber!) ? u : best;
+            }, null);
+          const parking = /^(yes|taip)$/i.test(a.details.parking ?? "");
+          const template = lines.find((l) => l.service === "PARKING");
+          const newLines = (neighbour ? linesOf.get(neighbour.id)! : [])
+            .filter((l) => l.service !== "PARKING")
+            .concat(parking && template ? [template] : [])
+            .map(({ id: _id, unitId: _u, ...l }) => (l.service === "ADMINISTRATION" && l.quantity !== null ? { ...l, quantity: a.details.area ?? 0 } : l));
+          console.log(
+            `Nauja patalpa ${a.code} iš lapo „${tab.tab}“: ${a.details.area ?? "?"} m², ${a.details.owner ?? "—"}, ${a.details.email ?? "be el. pašto"}` +
+              `${parking ? ", parkavimo vieta" : ""}; eilutės kaip ${neighbour?.projectNumber ?? "—"} (${newLines.map((l) => l.name).join("; ") || "nėra"})`
+          );
+          const data = {
+            buildingId: building.id,
+            number: a.code,
+            projectNumber: a.code,
+            floor: Number(/-(\d)/.exec(a.code)?.[1] ?? 0),
+            area: a.details.area ?? 0,
+            type: /^K/i.test(a.code) ? ("COMMERCIAL" as const) : ("RESIDENTIAL" as const),
+            occupancyStatus: status,
+            issueInvoice: true,
+            trackElectricity: false,
+            ownerName: a.details.owner,
+            invoiceEmail: a.details.email,
+          };
+          const unit = apply
+            ? await prisma.unit.create({ data: { ...data, serviceLines: { createMany: { data: newLines } } } })
+            : ({ ...units[0], ...data, id: `new:${a.code}` } as (typeof units)[number]);
+          units.push(unit);
+          unitByCode.set(normCode(a.code), unit);
+        }
+      }
+    }
+
     for (const tab of buh) {
       for (const a of tab.apartments) {
         if (seenBuh.has(a.code)) {
@@ -813,35 +871,75 @@ async function main() {
     }
 
     // Payments the legacy app never assigned were put on an apartment by hand in
-    // the sheet: find that sheet entry (same month and amount) to get the date and payer.
+    // the sheet: find that sheet entry to get the date and payer. The same amount
+    // that month (or the next/previous, when only one unit fits there), or — for
+    // several payments of one payer on one day — their sum written as one entry.
+    const sameMonth = (a: Date, b: Date, shift = 0) =>
+      ymKey(a.getUTCFullYear(), a.getUTCMonth() + 1) === ymKey(b.getUTCFullYear(), b.getUTCMonth() + 1) + shift;
+    const sheetPaymentsFor = (amount: number, d: Date) => {
+      for (const shift of [0, 1, -1]) {
+        const c = payments.filter((p) => p.source === "SHEETS" && p.amountMilli === amount && sameMonth(p.date as Date, d, shift));
+        if (c.length > 0 || shift === -1) return { candidates: c, shift };
+      }
+      return { candidates: [], shift: 0 };
+    };
+    const fromLegacy = (lp: Prisma.PaymentCreateManyInput, unitId: string, note: string): Prisma.PaymentCreateManyInput => ({
+      ...lp,
+      unitId,
+      note,
+    });
+    const groups = new Map<string, Prisma.PaymentCreateManyInput[]>();
     for (const lp of unassignedLegacy) {
-      const d = lp.date as Date;
-      const candidates = payments.filter(
-        (p) =>
-          p.source === "SHEETS" &&
-          p.amountMilli === lp.amountMilli &&
-          (p.date as Date).getUTCFullYear() === d.getUTCFullYear() &&
-          (p.date as Date).getUTCMonth() === d.getUTCMonth()
-      );
-      const what = `Mokėjimas ${isoDay(d)} ${lp.payer} ${eur(lp.amountMilli)} € (senoje sistemoje be buto)`;
+      const k = `${lp.payer ?? ""}|${isoDay(lp.date as Date)}`;
+      groups.set(k, [...(groups.get(k) ?? []), lp]);
+    }
+    for (const group of groups.values()) {
+      const left: Prisma.PaymentCreateManyInput[] = [];
+      for (const lp of group) {
+        const d = lp.date as Date;
+        const what = `Mokėjimas ${isoDay(d)} ${lp.payer} ${eur(lp.amountMilli)} € (senoje sistemoje be buto)`;
+        const { candidates, shift } = sheetPaymentsFor(lp.amountMilli, d);
+        if (candidates.length === 1) {
+          const target = candidates[0];
+          const unit = units.find((u) => u.id === target.unitId);
+          Object.assign(target, {
+            date: lp.date,
+            payer: lp.payer,
+            purpose: lp.purpose,
+            dedupeKey: lp.dedupeKey,
+            legacyId: lp.legacyId,
+            source: "LEGACY_APP",
+            note: "Butas priskirtas Buh lape",
+          });
+          sheetPayments--;
+          enrichedPayments++;
+          note(`${what} — lape rastas prie ${unit?.projectNumber ?? "?"}${shift ? ` (${shift > 0 ? "kito" : "ankstesnio"} mėnesio stulpelyje)` : ""}, data ir mokėtojas paimti iš senos sistemos.`);
+        } else {
+          left.push(lp);
+          if (candidates.length > 1) note(`${what} — lape tinka ${candidates.length} butams, palikta pagal lapą.`);
+        }
+      }
+      if (left.length === 0) continue;
+      // Several payments of one day, written in the sheet as their sum.
+      const total = left.reduce((s, p) => s + p.amountMilli, 0);
+      const d = left[0].date as Date;
+      const { candidates, shift } = left.length > 1 ? sheetPaymentsFor(total, d) : { candidates: [], shift: 0 };
       if (candidates.length === 1) {
         const target = candidates[0];
-        const unit = units.find((u) => u.id === target.unitId);
-        Object.assign(target, {
-          date: lp.date,
-          payer: lp.payer,
-          purpose: lp.purpose,
-          dedupeKey: lp.dedupeKey,
-          legacyId: lp.legacyId,
-          source: "LEGACY_APP",
-          note: "Butas priskirtas Buh lape",
-        });
+        payments.splice(payments.indexOf(target), 1, ...left.map((lp) => fromLegacy(lp, target.unitId!, "Butas priskirtas Buh lape (lape — viena suma)")));
         sheetPayments--;
-        enrichedPayments++;
-        note(`${what} — lape rastas prie ${unit?.projectNumber ?? "?"}, data ir mokėtojas paimti iš senos sistemos.`);
-      } else {
+        enrichedPayments += left.length;
+        const unit = units.find((u) => u.id === target.unitId);
         note(
-          `${what} — ${candidates.length === 0 ? "lape tokios sumos tą mėnesį nerasta" : `lape tinka ${candidates.length} butams, palikta pagal lapą`}.`
+          `Mokėjimai ${isoDay(d)} ${left[0].payer} ${left.map((p) => eur(p.amountMilli)).join(" + ")} € (senoje sistemoje be buto) — lape viena suma ${eur(total)} € prie ${unit?.projectNumber ?? "?"}${shift ? ` (${shift > 0 ? "kito" : "ankstesnio"} mėnesio stulpelyje)` : ""}, įrašyti atskirai su data ir mokėtoju.`
+        );
+        continue;
+      }
+      for (const lp of left) {
+        if (sheetPaymentsFor(lp.amountMilli, lp.date as Date).candidates.length > 1) continue;
+        note(
+          `Mokėjimas ${isoDay(lp.date as Date)} ${lp.payer} ${eur(lp.amountMilli)} € (senoje sistemoje be buto) — lape tokios sumos nerasta; ` +
+            `jei jis lape įvestas kartu su kitais, pinigai istorijoje jau yra (iš lapo), tik be tikslios datos ir mokėtojo.`
         );
       }
     }

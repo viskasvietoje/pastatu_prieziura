@@ -569,7 +569,7 @@ docker compose exec app npm run import:billing -- --building "Fontanų Namai" --
   --legacy-db /app/import/app.db --legacy-project romvista \
   --buh-sheet 1hEccmX7DkQYqo_Dx3L6ZXAv0ripgr6kP0ZlivPdais4 --only-sheets \
   --invoices-month-from 2026-03 --payments-month-from 2026-03 --opening-balance \
-  --residents scripts/data/fontanu-gyventojai.json
+  --residents scripts/data/fontanu-gyventojai.json --create-units
 docker compose exec app npm run import:drive-invoices -- --building "Fontanų Namai" --company "UAB Romvista" \
   --folder 1B1IeT1L2IJbQF4h44a1QzIhrZlTr1huJ
 docker compose exec app npm run migrate:invoice-pdfs -- --building "Fontanų Namai"
