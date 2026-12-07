@@ -558,18 +558,18 @@ tr:hover .row-tools,.row-tools:focus-within{opacity:1}
 @media (max-width:640px){.modal.bank-modal{padding:18px 14px}.bank-table select{max-width:160px}}
 
 /* Objekto antraštė lieka viršuje slenkant — visada matosi, kuriame objekte esi */
-.sticky-sentinel{height:1px;margin-bottom:-1px}
-.sticky-header{position:sticky;top:0;z-index:15;margin:0 -32px 8px;padding:0 32px;background:#f5f5f5;transition:box-shadow .15s,padding .15s}
-.sticky-header .building-header{margin-bottom:0}
-.sticky-header.stuck{padding-top:8px;padding-bottom:8px;box-shadow:0 6px 16px -10px rgba(20,35,56,.35);border-bottom:1px solid #e3e8f0;background:rgba(245,245,245,.96);backdrop-filter:blur(6px)}
-.sticky-header.stuck .building-header-logo,.sticky-header.stuck .building-header-icon{width:40px;height:40px;border-radius:9px}
-.sticky-header.stuck .building-header-icon svg{width:20px;height:20px}
-.sticky-header.stuck .building-header-left{gap:12px}
-.sticky-header.stuck .building-header-name{font-size:19px;margin:0;letter-spacing:-.3px}
-.sticky-header.stuck .building-header-eyebrow{display:none}
-.sticky-header.stuck .building-header .muted{font-size:11px}
-@media(max-width:850px){.sticky-header{margin:0 -17px 8px;padding:0 17px}}
-@media(max-width:430px){.sticky-header{margin:0 -10px 8px;padding:0 10px}}
+.sticky-sentinel{height:1px;margin-top:-1px}
+.sticky-dock{position:sticky;top:0;height:0;z-index:15}
+.sticky-compact{position:absolute;top:0;left:-32px;right:-32px;padding:8px 32px;background:rgba(245,245,245,.97);backdrop-filter:blur(6px);border-bottom:1px solid #e3e8f0;box-shadow:0 6px 16px -10px rgba(20,35,56,.35);transform:translateY(-110%);opacity:0;pointer-events:none;transition:transform .18s ease,opacity .18s ease}
+.sticky-compact.show{transform:none;opacity:1;pointer-events:auto}
+.compact-header{display:flex;align-items:center;gap:12px}
+.compact-header-name{font-size:17px;font-weight:700;letter-spacing:-.3px;line-height:1.2;color:#1d2a3c}
+.compact-header .muted{font-size:11px}
+.building-header-logo.small,.building-header-icon.small{width:36px;height:36px;border-radius:8px}
+.building-header-icon.small svg{width:18px;height:18px}
+@media(max-width:850px){.sticky-compact{left:-17px;right:-17px;padding:8px 17px}}
+@media(max-width:430px){.sticky-compact{left:-10px;right:-10px;padding:8px 10px}}
+@media (prefers-reduced-motion:reduce){.sticky-compact{transition:none}}
 /* Sąskaitos (invoice sending) */
 .billing-pickers{display:flex;gap:18px;flex-wrap:wrap;align-items:center}
 .billing-pickers .company-switch select{min-width:160px}

@@ -14,18 +14,30 @@ export function BuildingHeader({
   subtitle?: React.ReactNode;
   actions?: React.ReactNode;
 }) {
+  const logo = (size: "" | " small") =>
+    logoDataUrl ? (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src={logoDataUrl} alt="" className={`building-header-logo${size}`} />
+    ) : (
+      <div className={`building-header-icon${size}`}>
+        <ObjectsIcon />
+      </div>
+    );
   return (
-    <StickyHeader>
+    <StickyHeader
+      compact={
+        <div className="compact-header">
+          {logo(" small")}
+          <div>
+            <div className="compact-header-name">{name}</div>
+            {typeof subtitle === "string" && <div className="muted">{subtitle}</div>}
+          </div>
+        </div>
+      }
+    >
       <div className="building-header">
         <div className="building-header-left">
-          {logoDataUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={logoDataUrl} alt="" className="building-header-logo" />
-          ) : (
-            <div className="building-header-icon">
-              <ObjectsIcon />
-            </div>
-          )}
+          {logo("")}
           <div>
             {eyebrow && <div className="building-header-eyebrow">{eyebrow}</div>}
             <h1 className="building-header-name">{name}</h1>

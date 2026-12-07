@@ -3,25 +3,29 @@
 import { useEffect, useRef, useState } from "react";
 
 /**
- * Keeps the building header at the top while the page scrolls, so it is
- * always clear which building one is in; once scrolled it shrinks to one line.
+ * The building header stays where it is; once it has scrolled away a compact
+ * strip with the building's name slides in at the top. The strip takes no
+ * room in the page, so showing it never moves the content (no scroll jitter).
  */
-export function StickyHeader({ children }: { children: React.ReactNode }) {
+export function StickyHeader({ children, compact }: { children: React.ReactNode; compact: React.ReactNode }) {
   const sentinel = useRef<HTMLDivElement>(null);
   const [stuck, setStuck] = useState(false);
 
   useEffect(() => {
     const el = sentinel.current;
     if (!el) return;
-    const io = new IntersectionObserver(([e]) => setStuck(!e.isIntersecting));
+    const io = new IntersectionObserver(([e]) => setStuck(!e.isIntersecting && e.boundingClientRect.top < 0));
     io.observe(el);
     return () => io.disconnect();
   }, []);
 
   return (
     <>
+      <div className="sticky-dock" aria-hidden={!stuck}>
+        <div className={`sticky-compact ${stuck ? "show" : ""}`}>{compact}</div>
+      </div>
+      {children}
       <div ref={sentinel} className="sticky-sentinel" aria-hidden />
-      <div className={`sticky-header ${stuck ? "stuck" : ""}`}>{children}</div>
     </>
   );
 }
