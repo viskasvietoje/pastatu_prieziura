@@ -1,6 +1,7 @@
 "use client";
 
 import { statementPeriod } from "@/lib/bank/period";
+import { spacedPayer } from "@/lib/bank/payer-name";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -8,8 +9,6 @@ import { assignPaymentUnitAction, ignorePaymentAction, recordStatementRowAction 
 
 const moneyFmt = new Intl.NumberFormat("lt-LT", { style: "currency", currency: "EUR" });
 const money = (milli: number) => moneyFmt.format(milli / 1000);
-/** Statements read earlier lost the space in Luminor names: "VytarasValatkevičius". */
-const spaced = (payer: string) => payer.replace(/(?<=[a-ząčęėįšųūž])(?=[A-ZĄČĘĖĮŠŲŪŽ])/g, " ");
 const dateTime = (iso: string) =>
   new Intl.DateTimeFormat("lt-LT", { timeZone: "Europe/Vilnius", dateStyle: "short", timeStyle: "short" }).format(new Date(iso));
 
@@ -203,7 +202,7 @@ export function StatementView({
               <li key={l.key}>
                 <div className="sl-main">
                   <span className="sl-date">{l.date}</span>
-                  <span className="sl-payer">{l.payer ? spaced(l.payer) : <span className="muted">—</span>}</span>
+                  <span className="sl-payer">{l.payer ? spacedPayer(l.payer) : <span className="muted">—</span>}</span>
                   <span className="sl-amount">{money(l.amountMilli)}</span>
                 </div>
                 <div className="sl-sub">

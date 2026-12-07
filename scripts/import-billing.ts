@@ -240,12 +240,14 @@ async function main() {
     console.log(`Buh lentelė paimta iš senos sistemos projekto nustatymų: ${sheetId}`);
   }
   if (sheetId && inspect) await listTabs(sheetId);
-  // Without --tabs a sheet that has no Buh tabs is read from its first tab.
+  // Without --tabs a sheet that has no Buh tabs is read from every tab that has
+  // units in it („C Korpusas“, „D Korpusas“…).
+  let everyTab = false;
   if (sheetId && !arg("tabs")) {
     const names = await tabNames(sheetId);
     const buhTabs = tabs.filter((t) => names.includes(t));
-    tabs = buhTabs.length ? buhTabs : names.slice(0, 1);
-    if (!buhTabs.length) console.log(`Skaitomas pirmas lapas „${tabs[0]}“.`);
+    everyTab = !buhTabs.length;
+    tabs = buhTabs.length ? buhTabs : names;
   }
   // --buh-json: {"A Buh": {"values": [...], "formulas": [...]}} — the same data offline (tests).
   const buhJson = arg("buh-json");
@@ -254,8 +256,9 @@ async function main() {
         ([tab, d]) => parseBuhTab(tab, d.values, d.formulas, undefined, columns)
       )
     : sheetId
-      ? await readBuhTabs(sheetId, tabs, columns)
+      ? (await readBuhTabs(sheetId, tabs, columns)).filter((t) => !everyTab || t.apartments.length > 0)
       : [];
+  if (everyTab) console.log(`Skaitomi lapai su butais: ${buh.map((t) => `„${t.tab}“ (${t.apartments.length})`).join(", ") || "—"}.`);
 
   if (inspect) {
     if (legacy) {

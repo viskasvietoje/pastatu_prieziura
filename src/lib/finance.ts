@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { spacedPayer } from "@/lib/bank/payer-name";
 import { currentCalendarMonth, occupantFor, sortOccupants, ymKey } from "@/lib/occupants";
 
 /** One line of an account, oldest first. amountMilli > 0 increases the debt. */
@@ -213,7 +214,7 @@ export async function buildingFinance(
       id: p.id,
       date: iso(d),
       dateLabel: monthOnly ? iso(d).slice(0, 7) : iso(d),
-      label: p.payer ? `Mokėjimas · ${p.payer}` : "Mokėjimas",
+      label: p.payer ? `Mokėjimas · ${spacedPayer(p.payer)}` : "Mokėjimas",
       note: monthOnly ? null : p.purpose,
       amountMilli: -p.amountMilli,
       assigned: p.occupantId !== null,
