@@ -143,7 +143,11 @@ export function UnitsTable({
           </thead>
           <tbody>
             {sorted.map((u) => (
-              <tr key={u.id} className={ROW_CLASS[u.occupancyStatus]}>
+              <tr
+                key={u.id}
+                className={`${ROW_CLASS[u.occupancyStatus]}${canManageUnits ? " clickable-row" : ""}`}
+                onClick={canManageUnits ? () => setEditingId(u.id) : undefined}
+              >
                 <td>{u.projectNumber ?? <span className="muted">—</span>}</td>
                 <td>
                   <strong>{u.number}</strong>

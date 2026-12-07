@@ -139,7 +139,7 @@ input[type=checkbox]:disabled{cursor:not-allowed;opacity:.6}
 .status-bubble:has(input:checked){border-color:transparent}
 .status-bubble.vacant:has(input:checked){background:#eef1f6;color:#43546b}
 .status-bubble.rented:has(input:checked){background:#fff3dc;color:#a36512}
-.status-bubble.sold:has(input:checked){background:#e8f6ee;color:#267b50}
+.status-bubble.sold:has(input:checked){background:#f2eef9;color:#5b3e8f}
 
 .sort-btn{display:inline-flex;align-items:center;gap:4px;background:none;border:none;color:inherit;font:inherit;font-weight:650;padding:0;cursor:pointer;white-space:nowrap}
 .sort-btn svg{width:12px;height:12px;opacity:.55}
