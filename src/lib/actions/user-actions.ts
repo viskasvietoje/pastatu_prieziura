@@ -139,3 +139,66 @@ export async function updateUserAccessAction(
   revalidatePath("/app/users");
   return { success: true };
 }
+
+export type UserAccountInput = {
+  name: string;
+  email: string;
+  roleId: string;
+  active: boolean;
+  buildingIds: string[];
+  /** Empty: unchanged. */
+  newPassword: string;
+};
+
+/** Everything about another user's account in one save (Vartotojai → Valdyti). */
+export async function updateUserAccountAction(targetUserId: string, input: UserAccountInput): Promise<ActionResult> {
+  const user = await requireUser();
+  if (!user.permissions.canAssignUsers) return { error: "Neturite teisės valdyti vartotojų." };
+
+  const target = await prisma.user.findFirst({
+    where: { id: targetUserId, organizationId: user.organizationId },
+    include: { role: { select: { name: true } } },
+  });
+  if (!target) return { error: "Vartotojas nerastas." };
+
+  const name = input.name.trim().replace(/\s+/g, " ");
+  const email = input.email.trim().toLowerCase();
+  if (!name) return { error: "Įveskite vardą ir pavardę." };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "Neteisingas el. pašto adresas." };
+  if (email !== target.email && (await prisma.user.findUnique({ where: { email } }))) {
+    return { error: "Vartotojas su šiuo el. paštu jau yra." };
+  }
+  const self = target.id === user.id;
+  if (self && !input.active) return { error: "Savo paskyros išjungti negalima." };
+  if (self && input.roleId !== target.roleId) return { error: "Savo rolės pakeisti negalima — paprašykite kito administratoriaus." };
+  if (input.newPassword && input.newPassword.length < 8) return { error: "Slaptažodis turi būti bent 8 simbolių." };
+
+  const result = await updateUserAccessAction(targetUserId, input.roleId, input.buildingIds);
+  if (result.error) return result;
+
+  const status = input.active ? (target.status === "DISABLED" ? "ACTIVE" : target.status) : "DISABLED";
+  await prisma.user.update({
+    where: { id: targetUserId },
+    data: {
+      name,
+      email,
+      status,
+      ...(input.newPassword ? { passwordHash: await bcrypt.hash(input.newPassword, 12) } : {}),
+    },
+  });
+  const changes = describeChanges([
+    { label: "Vardas", from: target.name, to: name },
+    { label: "El. paštas", from: target.email, to: email },
+    { label: "Būsena", from: target.status === "DISABLED" ? "išjungta" : "aktyvi", to: status === "DISABLED" ? "išjungta" : "aktyvi" },
+  ]);
+  if (changes || input.newPassword) {
+    await logAction(
+      { id: user.id, name: user.name, organizationId: user.organizationId },
+      "user.update",
+      `Vartotojas ${name} (${email}): ${[changes, input.newPassword ? "nustatytas naujas slaptažodis" : ""].filter(Boolean).join("; ")}`,
+      { entityType: "user", entityId: targetUserId }
+    );
+  }
+  revalidatePath("/app/users");
+  return { success: true };
+}

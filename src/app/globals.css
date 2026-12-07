@@ -689,3 +689,27 @@ button.month-pop-year.on{background:#326ff0;color:#fff}
 .extra-target select{min-width:150px}
 .extra-period{display:flex;flex-wrap:wrap;gap:16px}
 @media (max-width:600px){.invoice-lines li{grid-template-columns:24px minmax(0,1fr) 32px;padding-inline:14px}.invoice-lines .il-price{grid-column:2;text-align:left}}
+
+/* Users: one page with the roles as a tab; an account's settings in a dialog. */
+.page-head-row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 16px}
+.page-tabs a{display:inline-block;padding:7px 14px;border-radius:8px;font-size:13.5px;color:#4a586c;text-decoration:none;white-space:nowrap}
+.page-tabs a.active{background:#fff;color:#1d2a3c;font-weight:650;box-shadow:0 1px 2px rgba(20,30,50,.08)}
+.page-tabs a span{color:#8a96a8;margin-left:2px}
+.users-table tr.user-off td{opacity:.6}
+.pill.off{background:#f1f3f6;color:#7a8599}
+.account-modal{width:min(640px,100%);padding:28px}
+.account-modal .modal-head h3{font-size:20px;margin:0}
+.account-section{border-top:1px solid #eef1f6;padding:16px 0 4px}
+.account-section:first-of-type{border-top:0;padding-top:4px}
+.account-section h4{margin:0 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:#7a8799}
+.switch-row{display:flex;gap:10px;align-items:flex-start;margin:12px 0 6px;font-size:14px;cursor:pointer}
+.role-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.role-row select{min-width:220px;font-weight:600}
+.role-perms{display:grid;gap:6px;margin-top:12px;background:#f8fafc;border:1px solid #eef1f6;border-radius:10px;padding:12px}
+.role-perm-group{display:grid;grid-template-columns:140px minmax(0,1fr);gap:8px;align-items:start}
+.role-perm-chips{display:flex;flex-wrap:wrap;gap:5px}
+.role-perm-title{font-size:12px;font-weight:650;color:#4a586c;padding-top:2px}
+@media (max-width:600px){.role-perm-group{grid-template-columns:1fr}}
+.perm-chip{font-size:12px;background:#e8efff;color:#2f5fc4;border-radius:6px;padding:2px 8px}
+.building-checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
+.building-checks label{display:flex;gap:8px;align-items:center;font-size:14px;cursor:pointer}

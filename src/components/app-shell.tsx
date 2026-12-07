@@ -38,7 +38,7 @@ function initials(name: string) {
 function activeSection(pathname: string) {
   if (pathname.startsWith("/app/admin")) return "admin";
   if (pathname.startsWith("/app/users")) return "users";
-  if (pathname.startsWith("/app/roles")) return "rights";
+  if (pathname.startsWith("/app/roles")) return "users";
   if (pathname.includes("/readings")) return "readings";
   if (pathname.includes("/finance")) return "finance";
   if (pathname.includes("/billing")) return "billing";
@@ -120,16 +120,10 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
         )}
 
         {(p.canAssignUsers || p.canManageRoles || p.canViewAuditLog || p.canImportEso) && <div className="tiny">Administravimas</div>}
-        {p.canAssignUsers && (
+        {(p.canAssignUsers || p.canManageRoles) && (
           <Link href="/app/users" className={`nav ${active === "users" ? "active" : ""}`}>
             <UsersIcon />
             <span>Vartotojai</span>
-          </Link>
-        )}
-        {p.canManageRoles && (
-          <Link href="/app/roles" className={`nav ${active === "rights" ? "active" : ""}`}>
-            <RightsIcon />
-            <span>Rolės ir teisės</span>
           </Link>
         )}
         {(p.canViewAuditLog || p.canImportEso) && (
