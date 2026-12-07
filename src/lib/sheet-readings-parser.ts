@@ -167,3 +167,103 @@ export function parseReadingsSheet(rows: string[][]): { readings: SheetReading[]
 
   return { readings, periods: periodLabels };
 }
+
+export type WaterRow = { code: string; year: number; month: number; coldWater: number | null; hotWater: number | null };
+
+/**
+ * Parses the old water tab of Fontanų Namai („Senas Rimo failas“, one per
+ * korpusas):
+ *
+ *   rows 1–2:  per month a 3-column group — the meter reading („IKI“), the
+ *              consumption and the sum; the month („26.11“) sits above the
+ *              reading or above the consumption column, „IKI“ marks the reading
+ *   then:      a 2-row block per unit — K.V. (hot) and Š.V. (cold) in the
+ *              marker column; the unit („C1 11“ / „D3-11“) left of it in the
+ *              block's first row. Rows without a unit code (shops) are skipped.
+ *
+ * Months go from the newest (left) to the oldest (right).
+ */
+export function parseWaterHistorySheet(rows: string[][]): {
+  readings: WaterRow[];
+  periods: string[];
+  skipped: string[];
+} {
+  const DATE_RE = /^(\d{2})\.(\d{1,2})$/;
+  const isIki = (c: number) => [0, 1].some((r) => cell(rows, r, c).toUpperCase() === "IKI");
+
+  // Month columns, left to right.
+  const found: { col: number; year: number; month: number; raw: string }[] = [];
+  const width = Math.max(rows[0]?.length ?? 0, rows[1]?.length ?? 0);
+  for (let c = 0; c < width; c++) {
+    for (const r of [0, 1]) {
+      const raw = cell(rows, r, c);
+      const m = raw.match(DATE_RE);
+      if (!m) continue;
+      const readingCol = isIki(c) ? c : isIki(c - 1) ? c - 1 : -1;
+      if (readingCol === -1) continue;
+      found.push({ col: readingCol, year: 2000 + Number(m[1]), month: Number(m[2]), raw });
+    }
+  }
+  // "26.10" kept as a number shows as "26.1": the neighbours tell October from January.
+  for (let i = 0; i < found.length; i++) {
+    const f = found[i];
+    if (f.month !== 1 || !/\.1$/.test(f.raw)) continue;
+    const prev = found[i - 1];
+    const next = found[i + 1];
+    const key = (x: { year: number; month: number }) => x.year * 12 + x.month - 1;
+    const oct = f.year * 12 + 9;
+    if ((prev && key(prev) === oct + 1) || (next && key(next) === oct - 1)) f.month = 10;
+  }
+
+  const CODE_RE = /^([A-Za-z]\d)[\s-]*(\d{1,2})$/;
+  const marker = (raw: string) => {
+    const l = raw.toUpperCase().replace(/[\s.]/g, "");
+    return l === "KV" ? "hot" : l === "ŠV" || l === "SV" ? "cold" : null;
+  };
+  const byUnit = new Map<string, WaterRow>();
+  const skipped = new Set<string>();
+  for (let r = 2; r < rows.length; r++) {
+    let markerCol = -1;
+    let kind: "hot" | "cold" | null = null;
+    for (let c = 0; c < Math.min(20, rows[r]?.length ?? 0); c++) {
+      kind = marker(cell(rows, r, c));
+      if (kind) {
+        markerCol = c;
+        break;
+      }
+    }
+    if (!kind) continue;
+    // The unit's merged cell holds its value in the block's first row.
+    let code: string | null = null;
+    let label = "";
+    for (const rr of [r, r - 1]) {
+      for (let c = 0; c < markerCol && !code; c++) {
+        const v = cell(rows, rr, c);
+        const m = v.match(CODE_RE);
+        if (m) code = `${m[1].toUpperCase()}-${m[2].padStart(2, "0")}`;
+        else if (v && !label && /[A-Za-zĄČĘĖĮŠŲŪŽąčęėįšųūž]{3,}/.test(v)) label = v;
+      }
+      if (code) break;
+      if (rr === r && marker(cell(rows, r - 1, markerCol))) continue;
+      break;
+    }
+    if (!code) {
+      if (label && !marker(cell(rows, r - 1, markerCol))) skipped.add(label);
+      continue;
+    }
+    for (const p of found) {
+      const value = toNumber(cell(rows, r, p.col).replace(/ /g, ""));
+      if (value === null) continue;
+      const key = `${code}|${p.year}|${p.month}`;
+      const row = byUnit.get(key) ?? { code, year: p.year, month: p.month, coldWater: null, hotWater: null };
+      if (kind === "hot") row.hotWater = value;
+      else row.coldWater = value;
+      byUnit.set(key, row);
+    }
+  }
+  return {
+    readings: [...byUnit.values()],
+    periods: found.map((f) => `${f.year}-${String(f.month).padStart(2, "0")}`),
+    skipped: [...skipped],
+  };
+}

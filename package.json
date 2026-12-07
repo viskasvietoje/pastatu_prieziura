@@ -10,6 +10,7 @@
     "db:seed": "tsx prisma/seed.ts",
     "import:readings": "tsx scripts/import-sheet-readings.ts",
     "import:billing": "tsx scripts/import-billing.ts",
+    "import:water": "tsx scripts/import-water-history.ts",
     "import:numbering": "tsx scripts/import-numbering.ts",
     "import:units": "tsx scripts/import-units.ts",
     "import:company": "tsx scripts/import-company.ts",

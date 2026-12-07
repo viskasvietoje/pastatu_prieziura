@@ -425,6 +425,24 @@ nėra, PDF priskiriamas sąskaitai, išrašytai tą patį mėnesį kaip PDF (buh
 sąskaitų numerius perskaičiuoja iš naujo, todėl jį galima kartoti; po
 `import:billing` jį reikia paleisti dar kartą.
 
+### Ranka pataisytos eilutės ir pakartotinis importas
+
+Finansų lange kiekvieną eilutę galima pataisyti (pieštukas) arba ištrinti (šiukšliadėžė;
+banko mokėjimas tik pažymimas „Ne mūsų“). `import:billing` su `--apply` atsisako
+perrašyti, jei po paskutinio importo buvo tokių pataisymų (išvardija juos). Perrašyti
+vis tiek: `--overwrite-edits`.
+
+### Fontanų vandens rodmenys (lapai „Senas Rimo failas“)
+
+Šalto (Š.V.) ir karšto (K.V.) vandens rodmenys pagal korpusus, nuo 2025-01.
+Esami rodmenys sistemoje nekeičiami (skirtumai išvardijami; perrašyti: `--overwrite`).
+
+```bash
+docker compose exec app npm run import:water -- --building "Fontanų Namai" --sheet 1Reg5tBmPi9ZzyKj-W7oq147aPcYtIBHkEbWisXlx2vc
+docker compose exec app npm run import:water -- --building "Fontanų Namai" --sheet 1idiLVt0TPgMqDFHI7bPExaKjf83u04OHZNxBf5XdL0g
+```
+Pirmas – C korpusas, antras – D. Patikrinus pridėti `--apply`.
+
 ## Banko išrašai ir mokėjimai
 
 Finansuose, pasirinkus įmonę, **„Banko išrašas“** įkelia banko išrašą (PDF).
