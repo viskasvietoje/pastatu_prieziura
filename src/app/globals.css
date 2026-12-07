@@ -713,3 +713,7 @@ button.month-pop-year.on{background:#326ff0;color:#fff}
 .perm-chip{font-size:12px;background:#e8efff;color:#2f5fc4;border-radius:6px;padding:2px 8px}
 .building-checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
 .building-checks label{display:flex;gap:8px;align-items:center;font-size:14px;cursor:pointer}
+.eso-modal{width:min(1180px,96vw);max-width:none;padding:0}
+.eso-modal .eso-card{margin:0;border:0;border-radius:14px}
+.eso-modal .panel-title{position:sticky;top:0;z-index:2;background:#fff}
+.eso-loading{padding:40px;text-align:center}

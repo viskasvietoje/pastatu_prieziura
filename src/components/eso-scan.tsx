@@ -1,16 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   applyEsoAction,
-  parseEsoAction,
+  openEsoScanAction,
   saveEsoBillAction,
+  type EsoScanInfo,
   type EsoBill,
   type EsoCheck,
   type EsoPreview,
   type EsoRow,
 } from "@/lib/actions/eso-actions";
 import { MONTHS_LT } from "@/lib/readings";
+import { CloseIcon } from "@/components/icons";
 
 type Statement = Required<Pick<EsoPreview, "fileName">> & EsoPreview & { id: number };
 
@@ -32,95 +34,52 @@ const period = (r: { year: number; month: number }) => `${MONTHS_LT[r.month - 1]
 const eurFmt = new Intl.NumberFormat("lt-LT", { style: "currency", currency: "EUR" });
 const eur = (milli: number | null | undefined) => (milli === null || milli === undefined ? "—" : eurFmt.format(milli / 1000));
 
-let nextId = 1;
-
-export function EsoImport({
-  buildings,
-  defaultBuildingId,
-}: {
-  buildings: { id: string; name: string }[];
-  defaultBuildingId: string;
-}) {
-  const [buildingId, setBuildingId] = useState(defaultBuildingId);
-  const [statements, setStatements] = useState<Statement[]>([]);
-  const [reading, setReading] = useState<string | null>(null);
-
-  async function onFiles(files: FileList | null) {
-    if (!files || files.length === 0) return;
-    // One request per file keeps each upload well under the request size limit.
-    for (const file of Array.from(files)) {
-      setReading(file.name);
-      const fd = new FormData();
-      fd.append("pdf", file);
-      let result: EsoPreview;
-      try {
-        result = await parseEsoAction(buildingId, fd);
-      } catch {
-        result = { error: "Nepavyko įkelti failo." };
-      }
-      setStatements((prev) => [{ ...result, fileName: result.fileName ?? file.name, id: nextId++ }, ...prev]);
-    }
-    setReading(null);
-  }
+/** The scan of an ESO statement in a dialog: which units' meters were read, and approving them. */
+export function EsoScanDialog({ id, onClose }: { id: string; onClose: () => void }) {
+  const [data, setData] = useState<(EsoPreview & { scan?: EsoScanInfo }) | null>(null);
+  useEffect(() => {
+    let live = true;
+    openEsoScanAction(id).then(
+      (r) => live && setData(r),
+      () => live && setData({ error: "Nepavyko atidaryti nuskaitymo." })
+    );
+    return () => {
+      live = false;
+    };
+  }, [id]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   return (
-    <>
-      <div className="panel">
-        <div className="filters">
-          <div className="field">
-            <label htmlFor="eso-building">Objektas</label>
-            <select
-              id="eso-building"
-              value={buildingId}
-              onChange={(e) => {
-                setBuildingId(e.target.value);
-                setStatements([]);
-              }}
-            >
-              {buildings.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="eso-files">ESO skaičiuotės (PDF)</label>
-            <input
-              id="eso-files"
-              type="file"
-              accept="application/pdf,.pdf"
-              multiple
-              disabled={!buildingId || reading !== null}
-              onChange={(e) => {
-                void onFiles(e.target.files);
-                e.target.value = "";
-              }}
-            />
-          </div>
-          {reading && <span className="muted">Skaitoma: {reading}…</span>}
-        </div>
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal eso-modal" role="dialog" aria-modal="true" aria-label="ESO nuskaitymas" onClick={(e) => e.stopPropagation()}>
+        {!data ? (
+          <div className="eso-loading muted">Skaitoma…</div>
+        ) : (
+          <StatementCard
+            buildingId={data.scan?.buildingId ?? ""}
+            statement={{ ...data, fileName: data.fileName ?? data.scan?.fileName ?? "ESO išklotinė", id: 0 }}
+            scan={data.scan}
+            onClose={onClose}
+          />
+        )}
       </div>
-
-      {statements.map((s) => (
-        <StatementCard
-          key={s.id}
-          buildingId={buildingId}
-          statement={s}
-          onClose={() => setStatements((prev) => prev.filter((x) => x.id !== s.id))}
-        />
-      ))}
-    </>
+    </div>
   );
 }
 
 function StatementCard({
   buildingId,
   statement,
+  scan,
   onClose,
 }: {
   buildingId: string;
   statement: Statement;
+  scan?: EsoScanInfo;
   onClose: () => void;
 }) {
   const [rows, setRows] = useState<EsoRow[]>(statement.rows ?? []);
@@ -195,6 +154,7 @@ function StatementCard({
           <div className="muted">
             {statement.series ? `Serija ${statement.series} · ` : ""}
             {periods}
+            {scan && ` · įkėlė ${scan.uploadedByName} ${new Date(scan.createdAt).toLocaleString("lt-LT")}`}
           </div>
         </div>
         <div className="eso-summary">
@@ -205,8 +165,13 @@ function StatementCard({
                 {CHECK_LABEL[c]}: {counts[c]}
               </span>
             ))}
-          <button type="button" className="btn small" onClick={onClose}>
-            Uždaryti
+          {scan?.hasPdf && (
+            <a className="btn small" href={`/app/eso-statements/${scan.id}/pdf`} target="_blank" rel="noreferrer">
+              Atidaryti PDF
+            </a>
+          )}
+          <button type="button" className="link-btn" onClick={onClose} aria-label="Uždaryti">
+            <CloseIcon />
           </button>
         </div>
       </div>

@@ -119,15 +119,15 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
           </Link>
         )}
 
-        {(p.canAssignUsers || p.canManageRoles || p.canViewAuditLog || p.canImportEso) && <div className="tiny">Administravimas</div>}
+        {(p.canAssignUsers || p.canManageRoles || p.canViewAuditLog) && <div className="tiny">Administravimas</div>}
         {(p.canAssignUsers || p.canManageRoles) && (
           <Link href="/app/users" className={`nav ${active === "users" ? "active" : ""}`}>
             <UsersIcon />
             <span>Vartotojai</span>
           </Link>
         )}
-        {(p.canViewAuditLog || p.canImportEso) && (
-          <Link href={p.canViewAuditLog ? "/app/admin" : "/app/admin/eso"} className={`nav ${active === "admin" ? "active" : ""}`}>
+        {p.canViewAuditLog && (
+          <Link href="/app/admin" className={`nav ${active === "admin" ? "active" : ""}`}>
             <AdminIcon />
             <span>Administratoriaus panelė</span>
           </Link>

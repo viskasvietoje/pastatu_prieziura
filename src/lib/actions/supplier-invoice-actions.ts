@@ -8,10 +8,18 @@ import { logAction } from "@/lib/audit";
 import { b2Config, putObject } from "@/lib/storage/b2";
 import { NO_PDFTOTEXT, pdfToText } from "@/lib/pdf-text";
 import { parseSupplierPdfText, type ParsedSupplierPdf } from "@/lib/supplier-pdf";
+import { parseEsoText } from "@/lib/eso-parser";
+import { storeEsoStatement } from "@/lib/eso-statements";
 import { ESO_TOLERANCE_MILLI, QUANTITY_UNIT, SUPPLIERS, supplierName, supplierPdfKey } from "@/lib/suppliers";
 import { priceSentence, recomputeElectricityPrice, storeCommonPowerFee } from "@/lib/tariffs/electricity-price";
 
-export type SupplierActionResult = { error?: string; success?: string; warning?: string };
+export type SupplierActionResult = {
+  error?: string;
+  success?: string;
+  warning?: string;
+  /** An ESO statement was kept: its scan (meters read) can be shown. */
+  esoScanId?: string;
+};
 
 const ym = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
 const eur = (milli: number | null | undefined) =>
@@ -80,8 +88,10 @@ export async function uploadSupplierPdfAction(buildingId: string, fd: FormData):
   const bytes = new Uint8Array(await file.arrayBuffer());
 
   let parsed: ParsedSupplierPdf | null;
+  let text = "";
   try {
-    parsed = parseSupplierPdfText(await pdfToText(bytes));
+    text = await pdfToText(bytes);
+    parsed = parseSupplierPdfText(text);
   } catch (err) {
     return { error: (err as NodeJS.ErrnoException).code === "ENOENT" ? NO_PDFTOTEXT : `${file.name}: nepavyko perskaityti PDF.` };
   }
@@ -91,6 +101,24 @@ export async function uploadSupplierPdfAction(buildingId: string, fd: FormData):
     };
   }
   const { supplier, year, month } = parsed;
+  // An ESO statement (išklotinė) lists every unit's meter: keep it for its scan.
+  let esoScanId: string | undefined;
+  if (parsed.kind === "statement") {
+    try {
+      esoScanId = await storeEsoStatement({
+        buildingId,
+        userName: user.name,
+        fileName: file.name,
+        bytes,
+        text,
+        year,
+        month,
+        series: parseEsoText(text).series ?? null,
+      });
+    } catch (err) {
+      console.error("ESO statement not kept", err);
+    }
+  }
   const where = { buildingId_supplier_year_month: { buildingId, supplier, year, month } };
   const existing = await prisma.supplierInvoice.findUnique({ where });
   // The stairwells' and parking's power charge, for the common electricity.
@@ -99,8 +127,8 @@ export async function uploadSupplierPdfAction(buildingId: string, fd: FormData):
   if (parsed.kind === "statement" && existing && !existing.note?.includes("lapo")) {
     const diffs = esoDifferences(existing, parsed);
     return diffs.length
-      ? { warning: `${file.name}: ESO išklotinė ${ym(year, month)} NESUTAMPA su sąskaita — ${diffs.join("; ")}.` }
-      : { success: `${file.name}: ESO išklotinė ${ym(year, month)} sutampa su sąskaita ${existing.number ?? ""} (${eur(existing.totalMilli)}).` };
+      ? { esoScanId, warning: `${file.name}: ESO išklotinė ${ym(year, month)} NESUTAMPA su sąskaita — ${diffs.join("; ")}.` }
+      : { esoScanId, success: `${file.name}: ESO išklotinė ${ym(year, month)} sutampa su sąskaita ${existing.number ?? ""} (${eur(existing.totalMilli)}).` };
   }
 
   // An invoice arriving after its statement: say whether they agree.
@@ -134,6 +162,7 @@ export async function uploadSupplierPdfAction(buildingId: string, fd: FormData):
   const note = await priceNote(buildingId, supplier, year, month);
   revalidate(buildingId);
   return {
+    esoScanId,
     success: `${existing ? "Pakeista" : "Įrašyta"} ${what}.${note}`,
     warning:
       [check.length ? `Išklotinė nesutampa su sąskaita — ${check.join("; ")}.` : "", "warning" in stored ? stored.warning : ""]

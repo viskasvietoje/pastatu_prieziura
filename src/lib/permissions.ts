@@ -39,8 +39,7 @@ export const PERMISSION_GROUPS = [
     title: "Tiekėjai",
     items: [
       { key: "canViewSuppliers", label: "Matyti tiekėjų sąskaitas", hint: "Meniu „Tiekėjai“: sąskaitos, grafikai, PDF" },
-      { key: "canManageSuppliers", label: "Įkelti ir taisyti tiekėjų sąskaitas", hint: "PDF įkėlimas, sumų taisymas, trynimas" },
-      { key: "canImportEso", label: "Importuoti ESO sąskaitas", hint: "Administratoriaus panelė → ESO sąskaitos: elektros padalijimas butams" },
+      { key: "canManageSuppliers", label: "Įkelti ir taisyti tiekėjų sąskaitas", hint: "PDF įkėlimas, sumų taisymas, trynimas; ESO skaičiuotės ir nuskaityti skaitliukai" },
     ],
   },
   {

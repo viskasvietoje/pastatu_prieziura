@@ -30,6 +30,17 @@ export default async function SuppliersPage({ params }: { params: Promise<{ buil
     hasPdf: Boolean(i.pdfKey?.startsWith("b2:")),
   }));
   const last = lastFinalMonth();
+  // The latest kept ESO statement of each month: its scan opens from the ESO invoice.
+  const esoScans: Record<string, string> = {};
+  if (user.permissions.canManageSuppliers) {
+    for (const st of await prisma.esoStatement.findMany({
+      where: { buildingId },
+      select: { id: true, year: true, month: true },
+      orderBy: { createdAt: "asc" },
+    })) {
+      esoScans[`${st.year}-${st.month}`] = st.id;
+    }
+  }
 
   return (
     <>
@@ -39,6 +50,7 @@ export default async function SuppliersPage({ params }: { params: Promise<{ buil
         invoices={rows}
         lastMonth={last}
         canEdit={user.permissions.canManageSuppliers}
+        esoScans={esoScans}
       />
     </>
   );

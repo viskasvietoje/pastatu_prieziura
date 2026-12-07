@@ -172,6 +172,7 @@ model Building {
   ledgerAdjustments LedgerAdjustment[]
   bankStatements    BankStatement[]
   extraCharges      ExtraCharge[]
+  esoStatements     EsoStatement[]
 }
 
 /// Which users can see/act on which buildings. Users whose Role has
@@ -727,4 +728,27 @@ model ExtraCharge {
   createdByName String
 
   @@index([buildingId, companyId])
+}
+
+/// Įkelta ESO išplėstinė skaičiuotė: originalas ir jo tekstas (nuskaitymas perskaičiuojamas atidarant).
+model EsoStatement {
+  id             String   @id @default(cuid())
+  buildingId     String
+  building       Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  fileHash       String
+  fileName       String
+  size           Int
+  /// "b2:…" / "file:…"; tuščia — nepavyko išsaugoti.
+  pdfKey         String
+  /// pdftotext -layout išvestis.
+  text           String
+  /// Skaičiuotės mėnuo (sąskaitos laikotarpis).
+  year           Int
+  month          Int
+  series         String?
+  createdAt      DateTime @default(now())
+  uploadedByName String
+
+  @@unique([buildingId, fileHash])
+  @@index([buildingId, year, month])
 }

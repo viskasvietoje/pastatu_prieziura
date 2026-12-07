@@ -1,20 +1,13 @@
 "use server";
 
-import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { promisify } from "node:util";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { requireUser } from "@/lib/current-user";
+import { canAccessBuilding, requireUser } from "@/lib/current-user";
 import { logAction } from "@/lib/audit";
 import { MONTHS_LT, readingState } from "@/lib/readings";
 import { meterKey, parseEsoText, type EsoPowerFee } from "@/lib/eso-parser";
 import { priceSentence, recomputeElectricityPrice, storeCommonPowerFee } from "@/lib/tariffs/electricity-price";
 import { ESO_TOLERANCE_MILLI } from "@/lib/suppliers";
-
-const run = promisify(execFile);
 
 /** How a statement line compares with what the system holds for that month. */
 export type EsoCheck =
@@ -91,23 +84,11 @@ export type EsoPreview = {
   unmatched?: EsoUnmatched[];
 };
 
-async function pdfToText(file: File): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "eso-"));
-  try {
-    const path = join(dir, "statement.pdf");
-    await writeFile(path, Buffer.from(await file.arrayBuffer()));
-    const { stdout } = await run("pdftotext", ["-layout", "-enc", "UTF-8", path, "-"], {
-      maxBuffer: 20 * 1024 * 1024,
-    });
-    return stdout;
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-}
-
 async function requireAdminBuilding(buildingId: string) {
   const user = await requireUser();
-  if (!user.permissions.canImportEso) return { error: "Neturite teisės importuoti ESO sąskaitų." } as const;
+  if (!user.permissions.canManageSuppliers || !canAccessBuilding(user, buildingId)) {
+    return { error: "Neturite teisės įkelti tiekėjų sąskaitų." } as const;
+  }
   const building = await prisma.building.findFirst({
     where: { id: buildingId, organizationId: user.organizationId },
     select: { id: true, name: true },
@@ -116,27 +97,40 @@ async function requireAdminBuilding(buildingId: string) {
   return { user, building } as const;
 }
 
-/** Reads one statement and compares it with the system. Writes nothing. */
-export async function parseEsoAction(buildingId: string, formData: FormData): Promise<EsoPreview> {
-  const ctx = await requireAdminBuilding(buildingId);
+/** A kept ESO statement's scan, worked out afresh (what is stored may have changed since). */
+export async function openEsoScanAction(statementId: string): Promise<EsoPreview & { scan?: EsoScanInfo }> {
+  const user = await requireUser();
+  const st = await prisma.esoStatement.findFirst({
+    where: { id: statementId, building: { organizationId: user.organizationId } },
+  });
+  if (!st) return { error: "Nuskaitymas nerastas." };
+  const ctx = await requireAdminBuilding(st.buildingId);
   if ("error" in ctx) return { error: ctx.error };
+  const preview = await previewFromText(st.buildingId, st.text, st.fileName);
+  return {
+    ...preview,
+    scan: {
+      id: st.id,
+      buildingId: st.buildingId,
+      fileName: st.fileName,
+      hasPdf: !!st.pdfKey,
+      createdAt: st.createdAt.toISOString(),
+      uploadedByName: st.uploadedByName,
+    },
+  };
+}
 
-  const file = formData.get("pdf");
-  if (!(file instanceof File) || file.size === 0) return { error: "Pasirinkite PDF failą." };
+export type EsoScanInfo = {
+  id: string;
+  buildingId: string;
+  fileName: string;
+  hasPdf: boolean;
+  createdAt: string;
+  uploadedByName: string;
+};
 
-  let text: string;
-  try {
-    text = await pdfToText(file);
-  } catch (err) {
-    const missing = (err as NodeJS.ErrnoException).code === "ENOENT";
-    return {
-      fileName: file.name,
-      error: missing
-        ? "Serveryje nėra PDF skaitymo įrankio (poppler-utils). Paleiskite update.sh, kad būtų perstatytas konteineris."
-        : "Nepavyko perskaityti PDF failo.",
-    };
-  }
-
+async function previewFromText(buildingId: string, text: string, fileName: string): Promise<EsoPreview> {
+  const file = { name: fileName };
   const statement = parseEsoText(text);
   if (statement.entries.length === 0) {
     return { fileName: file.name, error: "Faile neradau ESO išplėstinės skaičiuotės rodmenų." };

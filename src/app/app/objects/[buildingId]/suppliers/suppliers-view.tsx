@@ -1,5 +1,7 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+import { EsoScanDialog } from "@/components/eso-scan";
 import { useActionState, useEffect, useMemo, useState } from "react";
 import type { Supplier } from "@prisma/client";
 import { CloseIcon } from "@/components/icons";
@@ -54,12 +56,17 @@ export function SuppliersView({
   invoices,
   lastMonth,
   canEdit,
+  esoScans,
 }: {
   buildingId: string;
   invoices: SupplierInvoiceRow[];
   lastMonth: { year: number; month: number };
   canEdit: boolean;
+  /** "YYYY-M" → the month's kept ESO statement (only for those who may upload). */
+  esoScans: Record<string, string>;
 }) {
+  const router = useRouter();
+  const [scanIds, setScanIds] = useState<string[]>([]);
   const current = keyOf(lastMonth.year, lastMonth.month) + 1;
   const first = invoices.length ? Math.min(...invoices.map((i) => keyOf(i.year, i.month))) : current - 12;
   const options = useMemo(() => presets(current, first), [current, first]);
@@ -109,13 +116,17 @@ export function SuppliersView({
       const fd = new FormData();
       fd.append("pdf", file);
       try {
-        results.push(await uploadSupplierPdfAction(buildingId, fd));
+        const res = await uploadSupplierPdfAction(buildingId, fd);
+        results.push(res);
+        // An ESO statement: show what its meters read.
+        if (res.esoScanId) setScanIds((ids) => [...ids, res.esoScanId!]);
       } catch {
         results.push({ error: `${file.name}: nepavyko įkelti.` });
       }
     }
     setUploading(null);
     setMessages(results);
+    router.refresh();
   }
 
   return (
@@ -261,6 +272,8 @@ export function SuppliersView({
           supplier={editing.supplier}
           period={editing.period}
           canEdit={canEdit}
+          scanId={editing.invoice?.supplier === "ESO" ? esoScans[`${editing.invoice.year}-${editing.invoice.month}`] : undefined}
+          onOpenScan={(id) => setScanIds((ids) => [...ids, id])}
           onClose={() => setEditing(null)}
           onDone={(r) => {
             setMessages([r]);
@@ -268,6 +281,7 @@ export function SuppliersView({
           }}
         />
       )}
+      {scanIds.length > 0 && <EsoScanDialog key={scanIds[0]} id={scanIds[0]} onClose={() => setScanIds((ids) => ids.slice(1))} />}
     </>
   );
 }
@@ -280,6 +294,8 @@ function InvoiceDialog({
   supplier: initialSupplier,
   period,
   canEdit,
+  scanId,
+  onOpenScan,
   onClose,
   onDone,
 }: {
@@ -288,6 +304,8 @@ function InvoiceDialog({
   supplier: Supplier;
   period: string;
   canEdit: boolean;
+  scanId?: string;
+  onOpenScan: (id: string) => void;
   onClose: () => void;
   onDone: (r: SupplierActionResult) => void;
 }) {
@@ -399,6 +417,11 @@ function InvoiceDialog({
               <a className="btn" href={`/app/supplier-invoices/${invoice.id}/pdf`} target="_blank" rel="noreferrer">
                 Atidaryti PDF
               </a>
+            )}
+            {scanId && (
+              <button type="button" className="btn" onClick={() => onOpenScan(scanId)} title="Kurių butų skaitliukai nuskaityti iš ESO išklotinės">
+                Atidaryti nuskaitymą
+              </button>
             )}
             {canEdit && invoice && (
               <button type="button" className="btn danger" onClick={remove} disabled={deleting}>
