@@ -26,6 +26,7 @@ export default async function RoomsPage({
       occupants: {
         select: { id: true, fromYear: true, fromMonth: true, occupancyStatus: true, name: true, invoiceEmail: true },
       },
+      serviceLines: { where: { active: true }, select: { service: true } },
     },
     orderBy: [{ floor: "asc" }, { number: "asc" }],
   });
@@ -39,7 +40,18 @@ export default async function RoomsPage({
     ? await prisma.rentAgreement.findMany({ where: { buildingId, companyId: rentCompany.id }, select: { unitId: true, amountMilli: true } })
     : [];
   const rentOf = new Map(rents.map((r) => [r.unitId, r.amountMilli]));
-  const rows = units.map((u) => ({ ...u, rentAmountMilli: rentOf.get(u.id) ?? null }));
+  // Services a unit can be ticked for (e.g. „Parkavimo vietos priežiūra“): the companies' lines billed to units that have them.
+  const optional = await prisma.companyService.findMany({
+    where: { active: true, scope: "UNIT_LINE", basis: { not: "CONSUMPTION" }, company: buildingCompanies(user.organizationId, buildingId) },
+    select: { service: true, name: true },
+    orderBy: { sortOrder: "asc" },
+  });
+  const optionalServices = [...new Map(optional.map((o) => [o.service, o])).values()];
+  const rows = units.map(({ serviceLines, ...u }) => ({
+    ...u,
+    rentAmountMilli: rentOf.get(u.id) ?? null,
+    services: serviceLines.map((l) => l.service as string),
+  }));
 
   return (
     <>
@@ -50,7 +62,7 @@ export default async function RoomsPage({
         actions={
           <>
             <span className="muted">{units.length} patalpos</span>
-            {user.permissions.canManageUnits && <NewUnitForm buildingId={buildingId} rentEnabled={!!rentCompany} />}
+            {user.permissions.canManageUnits && <NewUnitForm buildingId={buildingId} rentEnabled={!!rentCompany} optionalServices={optionalServices} />}
           </>
         }
       />
@@ -61,7 +73,7 @@ export default async function RoomsPage({
             Šiame objekte dar nėra pridėtų patalpų.
           </div>
         ) : (
-          <UnitsTable units={rows} buildingId={buildingId} canManageUnits={user.permissions.canManageUnits} rentEnabled={!!rentCompany} />
+          <UnitsTable units={rows} buildingId={buildingId} canManageUnits={user.permissions.canManageUnits} rentEnabled={!!rentCompany} optionalServices={optionalServices} />
         )}
 
         <div className="foot" style={{ borderTop: 0, paddingInline: 0 }}>

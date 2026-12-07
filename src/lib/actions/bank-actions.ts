@@ -12,6 +12,7 @@ import { createHash } from "crypto";
 import { storeFile } from "@/lib/storage/invoice-pdf";
 import { b2Config } from "@/lib/storage/b2";
 import { statementPdfKey } from "@/lib/bank/statements";
+import { companyGroup, groupBuildings, type CompanyGroup } from "@/lib/bank/company-group";
 import type { Prisma } from "@prisma/client";
 
 const actorOf = (u: CurrentUser) => ({ id: u.id, name: u.name, organizationId: u.organizationId });
@@ -75,6 +76,11 @@ const buildingScope = (user: CurrentUser) => ({
   organizationId: user.organizationId,
   ...(user.accessibleBuildingIds === "all" ? {} : { id: { in: user.accessibleBuildingIds } }),
 });
+/** The user's buildings in which the statement's company (or the same legal entity) bills. */
+const groupScope = (user: CurrentUser, group: CompanyGroup) => {
+  const ids = groupBuildings(group, user.accessibleBuildingIds);
+  return { organizationId: user.organizationId, ...(ids === "all" ? {} : { id: { in: ids } }) };
+};
 
 const monthStart = (iso: string) => new Date(Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, 1));
 const nextMonthStart = (iso: string) => new Date(Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)), 1));
@@ -113,6 +119,7 @@ export async function previewBankStatementAction(formData: FormData): Promise<Ba
     }
   }
 
+  const group = await companyGroup(user.organizationId, company);
   let skipped = 0;
   const seen = new Map<string, number>();
   const lines: Array<Omit<BankRow, "unitId" | "occupantId" | "how" | "status" | "reason">> = [];
@@ -124,7 +131,7 @@ export async function previewBankStatementAction(formData: FormData): Promise<Ba
       continue;
     }
     const payer = p.moketojas.replace(/\s+/g, " ").trim();
-    const base = `bank:${company.id}:${date}:${amountMilli}:${normalizePayer(payer)}`;
+    const base = `bank:${group.canonicalId}:${date}:${amountMilli}:${normalizePayer(payer)}`;
     const n = seen.get(base) ?? 0;
     seen.set(base, n + 1);
     lines.push({ key: `${base}:${n}`, date, payer, amountMilli });
@@ -134,14 +141,14 @@ export async function previewBankStatementAction(formData: FormData): Promise<Ba
   }
 
   const dates = lines.map((l) => l.date).sort();
-  const scope = buildingScope(user);
+  const scope = groupScope(user, group);
   const [matcher, known, earlier, buildings] = await Promise.all([
-    loadPayerMatcher(user.organizationId, user.accessibleBuildingIds),
+    loadPayerMatcher(user.organizationId, groupBuildings(group, user.accessibleBuildingIds)),
     prisma.payment.findMany({ where: { dedupeKey: { in: lines.map((l) => l.key) } }, select: { dedupeKey: true, ignored: true } }),
     // Payments of the same period that came another way (old app, sheet, by hand).
     prisma.payment.findMany({
       where: {
-        companyId: company.id,
+        companyId: { in: group.members.map((m) => m.id) },
         building: scope,
         dedupeKey: null,
         date: { gte: monthStart(dates[0]), lt: nextMonthStart(dates[dates.length - 1]) },
@@ -286,10 +293,11 @@ export async function importBankPaymentsAction(input: BankImportInput): Promise<
   if ("error" in g) return g;
   const { user, company } = g;
   if (input.rows.length === 0 && !input.statement) return { error: "Nepažymėtas nė vienas mokėjimas." };
+  const group = await companyGroup(user.organizationId, company);
 
   for (const r of input.rows) {
     const ok =
-      r.key.startsWith(`bank:${company.id}:${r.date}:${r.amountMilli}:`) &&
+      r.key.startsWith(`bank:${group.canonicalId}:${r.date}:${r.amountMilli}:`) &&
       /^\d{4}-\d{2}-\d{2}$/.test(r.date) &&
       Number.isInteger(r.amountMilli) &&
       r.amountMilli > 0;
@@ -297,7 +305,7 @@ export async function importBankPaymentsAction(input: BankImportInput): Promise<
   }
   const unitIds = [...new Set(input.rows.map((r) => r.unitId).filter((x): x is string => !!x))];
   const units = await prisma.unit.findMany({
-    where: { id: { in: unitIds }, building: buildingScope(user) },
+    where: { id: { in: unitIds }, building: groupScope(user, group) },
     select: { id: true, buildingId: true, occupants: { select: { id: true } } },
   });
   const unitById = new Map(units.map((u) => [u.id, u]));
@@ -307,7 +315,7 @@ export async function importBankPaymentsAction(input: BankImportInput): Promise<
   let statementId: string | null = null;
   const st = input.statement;
   if (st && /^[0-9a-f]{64}$/.test(st.hash)) {
-    const all = st.rows.filter((r) => r.key.startsWith(`bank:${company.id}:`) && /^\d{4}-\d{2}-\d{2}$/.test(r.date));
+    const all = st.rows.filter((r) => r.key.startsWith(`bank:${group.canonicalId}:`) && /^\d{4}-\d{2}-\d{2}$/.test(r.date));
     const chosenKeys = new Set(input.rows.map((r) => r.key));
     const unitOfKey = new Map(input.rows.map((r) => [r.key, r.unitId]));
     const snapshot: StatementRow[] = all.map((r) => ({
@@ -358,16 +366,18 @@ export async function importBankPaymentsAction(input: BankImportInput): Promise<
 
   const data = input.rows.map((r) => {
     const unit = r.unitId ? unitById.get(r.unitId)! : null;
+    // The unit's building's company of the same legal entity (Romvista: Monopolio or Fontanų Namai).
+    const owner = unit ? (group.companyFor(unit.buildingId) ?? company.id) : company.id;
     return {
       buildingId: unit?.buildingId ?? input.buildingId,
-      companyId: company.id,
+      companyId: owner,
       unitId: unit?.id ?? null,
       occupantId: unit && r.occupantId && unit.occupants.some((o) => o.id === r.occupantId) ? r.occupantId : null,
       date: new Date(`${r.date}T00:00:00Z`),
       amountMilli: r.amountMilli,
       payer: r.payer || null,
       source: "BANK" as const,
-      kind: r.kind === "RENT" && company.rentEnabled ? ("RENT" as const) : ("UTILITIES" as const),
+      kind: r.kind === "RENT" && company.rentEnabled && owner === company.id ? ("RENT" as const) : ("UTILITIES" as const),
       dedupeKey: r.key,
       bankStatementId: statementId,
     };
@@ -413,17 +423,22 @@ export async function importBankPaymentsAction(input: BankImportInput): Promise<
 async function rematchUnassigned(user: CurrentUser): Promise<number> {
   const open = await prisma.payment.findMany({
     where: { unitId: null, ignored: false, payer: { not: null }, building: buildingScope(user) },
-    select: { id: true, payer: true, date: true },
+    select: { id: true, payer: true, date: true, company: { select: { id: true, legalCode: true, buildingId: true } } },
   });
   if (open.length === 0) return 0;
   const matcher = await loadPayerMatcher(user.organizationId, user.accessibleBuildingIds);
+  const groups = new Map<string, CompanyGroup>();
   let n = 0;
   for (const p of open) {
     const m = matcher.match(p.payer, isoOf(p.date));
     if (!m) continue;
+    // Only into a building where the payment's company (or the same legal entity) bills.
+    if (!groups.has(p.company.id)) groups.set(p.company.id, await companyGroup(user.organizationId, p.company));
+    const owner = groups.get(p.company.id)!.companyFor(m.buildingId);
+    if (!owner) continue;
     await prisma.payment.update({
       where: { id: p.id },
-      data: { unitId: m.unitId, buildingId: m.buildingId, occupantId: m.occupantId },
+      data: { unitId: m.unitId, buildingId: m.buildingId, occupantId: m.occupantId, companyId: owner },
     });
     n++;
   }
@@ -434,7 +449,7 @@ async function paymentForUser(paymentId: string) {
   const user = await requireUser();
   const payment = await prisma.payment.findFirst({
     where: { id: paymentId, building: { organizationId: user.organizationId } },
-    include: { company: { select: { name: true } } },
+    include: { company: { select: { id: true, name: true, legalCode: true, buildingId: true } } },
   });
   if (!payment) return { error: "Mokėjimas nerastas." } as const;
   const may = user.permissions.canManageFinance || user.permissions.canImportBank;
@@ -454,10 +469,13 @@ export async function assignPaymentUnitAction(paymentId: string, unitId: string)
     select: { id: true, buildingId: true, projectNumber: true, number: true },
   });
   if (!unit) return { error: "Pasirinkite butą." };
+  const group = await companyGroup(user.organizationId, payment.company);
+  const owner = group.companyFor(unit.buildingId);
+  if (!owner) return { error: `${payment.company.name} šiame objekte sąskaitų nerašo.` };
 
   await prisma.payment.update({
     where: { id: paymentId },
-    data: { unitId: unit.id, buildingId: unit.buildingId, occupantId: null, ignored: false },
+    data: { unitId: unit.id, buildingId: unit.buildingId, occupantId: null, ignored: false, companyId: owner },
   });
   let also = 0;
   if (payment.payer) {
@@ -468,8 +486,8 @@ export async function assignPaymentUnitAction(paymentId: string, unitId: string)
     });
     also = (
       await prisma.payment.updateMany({
-        where: { unitId: null, ignored: false, payer: payment.payer, building: buildingScope(user) },
-        data: { unitId: unit.id, buildingId: unit.buildingId },
+        where: { unitId: null, ignored: false, payer: payment.payer, building: buildingScope(user), companyId: { in: group.members.map((m) => m.id) } },
+        data: { unitId: unit.id, buildingId: unit.buildingId, companyId: owner },
       })
     ).count;
   }
@@ -512,13 +530,14 @@ export async function recordStatementRowAction(statementId: string, key: string,
   const user = await requireUser();
   const st = await prisma.bankStatement.findFirst({
     where: { id: statementId, company: { organizationId: user.organizationId } },
-    include: { company: { select: { id: true, name: true } } },
+    include: { company: { select: { id: true, name: true, legalCode: true, buildingId: true } } },
   });
   if (!st) return { error: "Išrašas nerastas." };
+  const group = await companyGroup(user.organizationId, st.company);
   if (!user.permissions.canImportBank || !canAccessBuilding(user, st.buildingId)) return { error: "Neturite teisės kelti banko išrašų." };
   const rows = (st.rows as unknown as StatementRow[]) ?? [];
   const row = rows.find((r) => r.key === key);
-  if (!row || !row.key.startsWith(`bank:${st.companyId}:`) || !/^\d{4}-\d{2}-\d{2}$/.test(row.date) || !(row.amountMilli > 0)) {
+  if (!row || !(row.key.startsWith(`bank:${st.companyId}:`) || row.key.startsWith(`bank:${group.canonicalId}:`)) || !/^\d{4}-\d{2}-\d{2}$/.test(row.date) || !(row.amountMilli > 0)) {
     return { error: "Išrašo eilutė nerasta." };
   }
   if (await prisma.payment.findFirst({ where: { dedupeKey: key }, select: { id: true } })) {
@@ -526,16 +545,17 @@ export async function recordStatementRowAction(statementId: string, key: string,
   }
   const unit = unitId
     ? await prisma.unit.findFirst({
-        where: { id: unitId, building: buildingScope(user) },
+        where: { id: unitId, building: groupScope(user, group) },
         select: { id: true, buildingId: true, projectNumber: true, number: true },
       })
     : null;
   if (unitId && !unit) return { error: "Pasirinktas butas nerastas." };
+  const owner = unit ? (group.companyFor(unit.buildingId) ?? st.companyId) : st.companyId;
 
   const payment = await prisma.payment.create({
     data: {
       buildingId: unit?.buildingId ?? st.buildingId,
-      companyId: st.companyId,
+      companyId: owner,
       unitId: unit?.id ?? null,
       date: new Date(`${row.date}T00:00:00Z`),
       amountMilli: row.amountMilli,

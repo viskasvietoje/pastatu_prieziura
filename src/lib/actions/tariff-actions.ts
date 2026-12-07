@@ -5,7 +5,7 @@ import { buildingCompanies } from "@/lib/companies";
 import { prisma } from "@/lib/prisma";
 import { requireUser, canAccessBuilding } from "@/lib/current-user";
 import { logAction } from "@/lib/audit";
-import { externalPrices, type ExternalPrices } from "@/lib/tariffs/sync";
+import { externalPrices, lastFinalMonth, saveExternalPrices } from "@/lib/tariffs/sync";
 
 export type TariffActionResult = { error?: string; success?: string };
 
@@ -75,22 +75,34 @@ export async function saveTariffMonthAction(
 }
 
 /**
- * Fetches a month's prices from Miesto gijos (heating, hot water) and the
- * Vilniaus vandenys list, for the tariff dialog to fill in — nothing is saved
- * until the dialog is saved.
+ * Does now what the daily 12:00 update does, for this building: the month just
+ * gone (final prices) and the current one (preliminary) from Miesto gijos and
+ * Vilniaus vandenys, saved right away. For when the automatic update failed.
  */
-export async function fetchExternalPricesAction(
-  buildingId: string,
-  year: number,
-  month: number
-): Promise<{ error?: string; prices?: ExternalPrices }> {
-  const { building } = await guard(buildingId);
+export async function refreshExternalPricesAction(buildingId: string): Promise<TariffActionResult> {
+  const { user, building } = await guard(buildingId);
   if (!building) return { error: "Neturite teisės keisti tarifų." };
-  try {
-    return { prices: await externalPrices(year, month) };
-  } catch (err) {
-    return { error: (err as Error).message || "Nepavyko gauti kainų iš Miesto gijos." };
+  const last = lastFinalMonth();
+  const current = last.month === 12 ? { year: last.year + 1, month: 1 } : { year: last.year, month: last.month + 1 };
+  const done: string[] = [];
+  const failed: string[] = [];
+  for (const m of [last, current]) {
+    try {
+      await saveExternalPrices(buildingId, m.year, m.month, await externalPrices(m.year, m.month));
+      done.push(ym(m.year, m.month));
+    } catch (err) {
+      failed.push(`${ym(m.year, m.month)}: ${(err as Error).message}`);
+    }
   }
+  if (done.length) {
+    await logAction(actor(user), "tariff.update", `${building.name} ${done.join(", ")}: kainos iš Miesto gijos ir Vilniaus vandenų (atnaujinta ranka)`, {
+      entityType: "building",
+      entityId: buildingId,
+    });
+  }
+  revalidatePath(`/app/objects/${buildingId}/tariffs`);
+  if (!done.length) return { error: `Nepavyko: ${failed.join("; ")}` };
+  return { success: `Atnaujinta: ${done.join(", ")}${failed.length ? `. Nepavyko — ${failed.join("; ")}` : ""}.` };
 }
 
 /** A company's fixed price of an invoice line (e.g. „Administravimo paslaugos“ €/m²); empty — from the month's tariffs. */

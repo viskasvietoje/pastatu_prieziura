@@ -392,6 +392,7 @@ enum BillingService {
   LIFT_MAINTENANCE // Lifto priežiūra ir ekspl.
   COMMON_ELECTRICITY // Elektra bendroms reikmėms
   COMMON_HEATING // Šildymas bendroms reikmėms
+  PARKING // Parkavimo vietos priežiūra
   OTHER
 }
 

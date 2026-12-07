@@ -6,7 +6,7 @@
  * Romvista — its own details, FON series, units and debts.
  *
  *   npm run import:units -- --legacy-db /app/import/app.db --legacy-project romvista \
- *     --building "Fontanų Namai" [--tariffs-from "Monopolio Namai"] [--apply]
+ *     --building "Fontanų Namai" [--tariffs-from "Monopolio Namai"] [--finance] [--apply]
  *
  * Without --apply nothing is written: it shows what would be done.
  *
@@ -18,12 +18,20 @@
  *   Romvista E47 logo, contact e-mail ramune@fontanunamai.lt.
  * - Units are matched by the old apartment (or Projektinis nr.); new ones are
  *   created, existing ones updated. Their invoice lines are replaced by the old
- *   ones; water, heating and the meter fee take the building's monthly tariffs.
+ *   ones (which services the unit has; prices come from the company's lines).
+ * - A company without invoice lines gets Romvista E47's: administration
+ *   0,22 €/m², meter fee 1,75 €, parking 4,13 € (units with a parking space),
+ *   hot water 2,05 €/m³, cold water at the monthly tariff (Vilniaus vandenys).
+ * - --finance also brings the old invoices (with lines), payments and the
+ *   debt before the first invoice (its „Pradinė skola“) as an opening balance;
+ *   a re-run replaces what an earlier one imported.
  * - --tariffs-from copies cold water, hot water, heating and meter fee prices
  *   of every month from that building; a price already set is never changed.
  */
 import { PrismaClient, type Prisma, type UnitOccupancyStatus } from "@prisma/client";
-import { readLegacyDb } from "../src/lib/billing-import/legacy-db";
+import { randomUUID } from "node:crypto";
+import { readLegacyDb, yearMonthOf } from "../src/lib/billing-import/legacy-db";
+import { driveFileId } from "../src/lib/storage/drive";
 
 const arg = (name: string) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -41,10 +49,30 @@ function serviceOf(name: string) {
   if (n.includes("skaitikl") || n.includes("skaitlik")) return "METER_FEE" as const;
   if (n.includes("šild") || n.includes("sild")) return "HEATING" as const;
   if (n.includes("administr")) return "ADMINISTRATION" as const;
+  if (n.includes("parkavim")) return "PARKING" as const;
   return "OTHER" as const;
 }
-/** Priced by the building's monthly tariffs (copied from Monopolio Namai). */
-const FROM_TARIFFS = new Set(["HOT_WATER", "COLD_WATER", "HEATING", "METER_FEE"]);
+const METERED = new Set(["HOT_WATER", "COLD_WATER", "HEATING", "ELECTRICITY"]);
+
+/**
+ * The company's invoice lines, in this order (Romvista E47 prices): every unit
+ * pays administration by area and the meter fee; water by the readings — hot
+ * at a fixed 2,05 €/m³, cold at Vilniaus vandenys' monthly tariff; parking only
+ * where the unit has a parking space ticked.
+ */
+const CATALOGUE = [
+  { service: "ADMINISTRATION", name: "Administravimo paslaugos", unitLabel: "m²", basis: "AREA", scope: "ALL", priceMicro: 220_000 },
+  { service: "METER_FEE", name: "Skaitiklio mokestis", unitLabel: "vnt", basis: "MONTHLY", scope: "ALL", priceMicro: 1_750_000 },
+  { service: "PARKING", name: "Parkavimo vietos priežiūra", unitLabel: "vnt", basis: "MONTHLY", scope: "UNIT_LINE", priceMicro: 4_130_000 },
+  { service: "HOT_WATER", name: "Vandens kiekis karštam vandeniui ruošti", unitLabel: "m³", basis: "CONSUMPTION", scope: "UNIT_LINE", priceMicro: 2_050_000 },
+  { service: "COLD_WATER", name: "Šaltas vanduo", unitLabel: "m³", basis: "CONSUMPTION", scope: "UNIT_LINE", priceMicro: null },
+] as const;
+
+/** A legacy date as the day it was in Vilnius. */
+function dayOf(d: Date) {
+  const s = new Date(d.getTime() + 12 * 3600 * 1000);
+  return new Date(Date.UTC(s.getUTCFullYear(), s.getUTCMonth(), s.getUTCDate()));
+}
 
 /** „D1-51“ → 5 (the floor is the first digit after the dash), else 0. */
 const floorOf = (code: string) => {
@@ -60,6 +88,7 @@ async function main() {
   const companyName = arg("company") ?? "UAB Romvista";
   const tariffsFrom = arg("tariffs-from");
   const apply = process.argv.includes("--apply");
+  const withFinance = process.argv.includes("--finance");
   if (!legacyPath || !buildingName) {
     console.error(
       'Naudojimas: --legacy-db <app.db> [--legacy-project romvista] --building "<objektas>" [--company "UAB Romvista"] [--tariffs-from "<objektas>"] [--address …] [--city Vilnius] [--apply]'
@@ -107,8 +136,9 @@ async function main() {
     const own = building
       ? await prisma.company.findFirst({ where: { organizationId, buildingId: building.id, name: companyName } })
       : null;
+    let companyId = own?.id ?? null;
     if (own) {
-      console.log(`Įmonė: ${own.name} (jau yra šiam objektui, nekeičiama).`);
+      console.log(`Įmonė: ${own.name} (jau yra šiam objektui, rekvizitai nekeičiami).`);
     } else {
       const template = await prisma.company.findFirst({ where: { organizationId, name: companyName }, orderBy: { createdAt: "asc" } });
       const data = {
@@ -133,7 +163,21 @@ async function main() {
         `Įmonė ${companyName} bus sukurta šiam objektui: įm. k. ${data.legalCode}, PVM ${data.vatCode}, serija FON, 21 % PVM, ` +
           `kontaktai ${data.email}, siunčiama iš ${data.senderEmail}${template ? ` (rekvizitai iš ${template.name})` : ""}.`
       );
-      if (apply && building) await prisma.company.create({ data: { ...data, buildingId: building.id } });
+      if (apply && building) companyId = (await prisma.company.create({ data: { ...data, buildingId: building.id } })).id;
+    }
+    const hasLines = companyId ? (await prisma.companyService.count({ where: { companyId } })) > 0 : false;
+    if (hasLines) {
+      console.log("Sąskaitos eilutės: jau nustatytos, nekeičiamos.");
+    } else {
+      console.log(
+        "Sąskaitos eilutės: " +
+          CATALOGUE.map((c) => `${c.name} ${c.priceMicro === null ? "(mėnesio tarifas)" : `${(c.priceMicro / 1e6).toFixed(2)} €`}`).join("; ")
+      );
+      if (apply && companyId) {
+        await prisma.companyService.createMany({
+          data: CATALOGUE.map((c, i) => ({ ...c, companyId: companyId!, sortOrder: i + 1, priceDecimals: 2 })),
+        });
+      }
     }
 
     // ---------- Units ----------
@@ -146,6 +190,9 @@ async function main() {
 
     let created = 0;
     let updated = 0;
+    /** Old apartment → unit id (a placeholder in a dry run for units not created yet). */
+    const unitIdOf = new Map<number, string>();
+    const codeOf = new Map<number, string>(legacy.apartments.map((a) => [a.id, a.code]));
     const apartments = [...legacy.apartments].sort((a, b) => a.code.localeCompare(b.code, "lt", { numeric: true }));
     for (const a of apartments) {
       const unit = byLegacy.get(a.id) ?? byCode.get(a.code);
@@ -167,18 +214,19 @@ async function main() {
         ownerVatCode: a.client?.vatCode ?? null,
         ownerAddress: a.client?.address ?? null,
       } satisfies Prisma.UnitUncheckedUpdateInput;
+      // Which services the unit has; their prices are the company's (an unknown line keeps its own).
       const serviceLines = (lines.get(a.id) ?? []).map((l) => {
         const service = serviceOf(l.name);
-        const tariff = FROM_TARIFFS.has(service);
+        const metered = METERED.has(service);
         return {
           sortOrder: l.sortOrder,
           active: l.active,
           name: l.name,
           unitLabel: l.unit,
           service,
-          kind: tariff ? ("COMMON" as const) : l.kind.toUpperCase() === "BENDRAS" ? ("COMMON" as const) : ("INDIVIDUAL" as const),
-          quantity: service === "METER_FEE" ? (l.quantity ?? 1) : tariff ? null : l.quantity,
-          priceMicro: tariff || l.priceMilli === null ? null : l.priceMilli * 1000,
+          kind: metered ? ("COMMON" as const) : ("INDIVIDUAL" as const),
+          quantity: metered ? null : service === "ADMINISTRATION" ? l.quantity : (l.quantity ?? 1),
+          priceMicro: service !== "OTHER" || l.priceMilli === null ? null : l.priceMilli * 1000,
         };
       });
       const label = `${a.code}${a.addressNumber ? ` (nr. ${a.addressNumber})` : ""}`;
@@ -186,6 +234,7 @@ async function main() {
         `  ${unit ? "atnaujinamas" : "naujas"} ${label.padEnd(18)} ${String(fields.area).padStart(6)} m²  ${fields.occupancyStatus.padEnd(6)} ` +
           `${fields.issueInvoice ? "rašoma" : "nerašoma"}  ${fields.ownerName ?? "—"}  [${serviceLines.map((l) => l.name).join("; ") || "be eilučių"}]`
       );
+      unitIdOf.set(a.id, unit?.id ?? `new:${a.id}`);
       if (!apply || !building) {
         if (unit) updated++;
         else created++;
@@ -207,10 +256,145 @@ async function main() {
         ).id;
         created++;
       }
+      unitIdOf.set(a.id, id);
       await prisma.unitServiceLine.deleteMany({ where: { unitId: id } });
       await prisma.unitServiceLine.createMany({ data: serviceLines.map((l) => ({ ...l, unitId: id })) });
     }
     console.log(`Butai: nauji ${created}, atnaujinti ${updated}.`);
+
+    // ---------- Invoices, payments and debts (--finance) ----------
+    if (withFinance) {
+      const companyRow = building ? await prisma.company.findFirst({ where: { organizationId, buildingId: building.id, name: companyName } }) : null;
+      const invoices: Prisma.InvoiceCreateManyInput[] = [];
+      const invoiceLines: Prisma.InvoiceLineCreateManyInput[] = [];
+      const payments: Prisma.PaymentCreateManyInput[] = [];
+      const adjustments: Prisma.LedgerAdjustmentCreateManyInput[] = [];
+      const invoiceIdOf = new Map<number, string>();
+      const cid = companyRow?.id ?? "(nauja)";
+      const bid = building?.id ?? "(naujas)";
+      const issued = legacy.invoices.filter((i) => i.status !== "JUODRASTIS").sort((a, b) => +a.issueDate - +b.issueDate);
+      for (const inv of issued) {
+        const unitId = unitIdOf.get(inv.apartmentId);
+        if (!unitId) {
+          console.log(`  Sąskaita ${inv.number}: butas nerastas — praleidžiama.`);
+          continue;
+        }
+        const id = randomUUID();
+        invoiceIdOf.set(inv.id, id);
+        const { year, month } = yearMonthOf(inv.period);
+        const n = /^\s*([A-ZĄČĘĖĮŠŲŪŽ0-9]*?[A-ZĄČĘĖĮŠŲŪŽ])[\s-]*(\d+)\s*$/i.exec(inv.number);
+        invoices.push({
+          id,
+          buildingId: bid,
+          companyId: cid,
+          unitId,
+          year,
+          month,
+          series: n ? n[1].toUpperCase() : null,
+          number: n ? Number(n[2]) : null,
+          issueDate: inv.issueDate,
+          dueDate: inv.dueDate,
+          vatRate: inv.totalMilli ? Math.round((inv.vatMilli / inv.totalMilli) * 100) : 21,
+          totalMilli: inv.totalMilli,
+          vatMilli: inv.vatMilli,
+          grandTotalMilli: inv.grandTotalMilli,
+          openingBalanceMilli: inv.openingBalanceMilli,
+          payableMilli: inv.payableMilli,
+          status: inv.sentAt ? "SENT" : "ISSUED",
+          source: "LEGACY_APP",
+          pdfKey: driveFileId(inv.pdfUrl) ? inv.pdfUrl : null,
+          sentAt: inv.sentAt,
+          sentTo: inv.sentTo,
+          legacyId: inv.id,
+        });
+        for (const l of inv.lines) {
+          invoiceLines.push({
+            invoiceId: id,
+            sortOrder: l.sortOrder,
+            name: l.name,
+            unitLabel: l.unit,
+            service: serviceOf(l.name),
+            quantity: l.quantity,
+            priceMicro: l.priceMilli === null ? null : l.priceMilli * 1000,
+            sumMilli: l.sumMilli,
+            note: l.note,
+          });
+        }
+      }
+      for (const p of legacy.payments) {
+        const unitId = p.apartmentId !== null ? (unitIdOf.get(p.apartmentId) ?? null) : null;
+        payments.push({
+          buildingId: bid,
+          companyId: cid,
+          unitId,
+          invoiceId: p.invoiceId !== null ? (invoiceIdOf.get(p.invoiceId) ?? null) : null,
+          date: dayOf(p.date),
+          amountMilli: p.amountMilli,
+          payer: p.payer,
+          purpose: p.purpose,
+          source: "LEGACY_APP",
+          verified: p.verified,
+          dedupeKey: `legacy:${legacy.project.id}:${p.id}`,
+          legacyId: p.id,
+        });
+      }
+      // The debt before the first invoice: what the old app showed on it as „Pradinė skola“
+      // (read from the C/D Korpusas sheet), less payments already counted in it.
+      const cents = (m: number) => Math.round(m / 10) * 10;
+      const firstOf = new Map<string, (typeof invoices)[number]>();
+      for (const i of invoices) if (!firstOf.has(i.unitId!)) firstOf.set(i.unitId!, i);
+      const mismatches: string[] = [];
+      for (const [unitId, first] of firstOf) {
+        const issuedAt = first.issueDate as Date;
+        const before = payments.filter((p) => p.unitId === unitId && (p.date as Date) < dayOf(issuedAt)).reduce((s, p) => s + p.amountMilli, 0);
+        const opening = (first.openingBalanceMilli ?? 0) + before;
+        if (opening !== 0) {
+          adjustments.push({
+            buildingId: bid,
+            companyId: cid,
+            unitId,
+            date: new Date(Date.UTC(first.year, first.month - 1, 1)),
+            amountMilli: opening,
+            reason: "Pradinis likutis (senos sistemos skola prieš pirmą sąskaitą)",
+            imported: true,
+          });
+        }
+        // Each later invoice's „Pradinė skola“ against what the imported history gives.
+        const mine = invoices.filter((i) => i.unitId === unitId);
+        for (const inv of mine.slice(1)) {
+          const at = dayOf(inv.issueDate as Date);
+          const billed = mine.filter((i) => (i.issueDate as Date) < (inv.issueDate as Date)).reduce((s, i) => s + cents(i.grandTotalMilli ?? 0), 0);
+          const paid = payments.filter((p) => p.unitId === unitId && (p.date as Date) < at).reduce((s, p) => s + p.amountMilli, 0);
+          const computed = opening + billed - paid;
+          if (Math.abs(computed - (inv.openingBalanceMilli ?? 0)) > 10) {
+            const code = [...unitIdOf].find(([, u]) => u === unitId)?.[0];
+            mismatches.push(`${codeOf.get(code ?? -1) ?? unitId} ${inv.series} ${inv.number}: sąskaitoje ${(inv.openingBalanceMilli! / 1000).toFixed(2)}, pagal istoriją ${(computed / 1000).toFixed(2)}`);
+          }
+        }
+      }
+      const unassigned = payments.filter((p) => !p.unitId).length;
+      console.log(
+        `Finansai iš senos sistemos: sąskaitos ${invoices.length} (eilučių ${invoiceLines.length}), mokėjimai ${payments.length}` +
+          `${unassigned ? ` (be buto ${unassigned} — liks „Nepriskirti“)` : ""}, pradiniai likučiai ${adjustments.length} butams ` +
+          `(suma ${(adjustments.reduce((s, a) => s + a.amountMilli, 0) / 1000).toFixed(2)} €).`
+      );
+      if (mismatches.length) {
+        console.log(`  „Pradinė skola“ vėlesnėse sąskaitose nesutampa su istorija (${mismatches.length}) — mokėjimai, kurių sena sistema neturėjo?`);
+        for (const m of mismatches.slice(0, 40)) console.log(`    ${m}`);
+      }
+      if (apply && building && companyRow) {
+        // A re-run replaces what an earlier run imported.
+        await prisma.$transaction([
+          prisma.payment.deleteMany({ where: { buildingId: building.id, companyId: companyRow.id, source: "LEGACY_APP" } }),
+          prisma.invoice.deleteMany({ where: { buildingId: building.id, companyId: companyRow.id, source: "LEGACY_APP" } }),
+          prisma.ledgerAdjustment.deleteMany({ where: { buildingId: building.id, companyId: companyRow.id, imported: true } }),
+          prisma.invoice.createMany({ data: invoices }),
+          prisma.invoiceLine.createMany({ data: invoiceLines }),
+          prisma.payment.createMany({ data: payments }),
+          prisma.ledgerAdjustment.createMany({ data: adjustments }),
+        ]);
+      }
+    }
 
     // ---------- Tariffs ----------
     if (source[0]) {

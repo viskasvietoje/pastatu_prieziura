@@ -32,7 +32,12 @@ export type UnitRow = {
   occupants: OccupantRow[];
   /** Monthly rent without VAT (rent terms of the rent-invoicing company), if set. */
   rentAmountMilli?: number | null;
+  /** Services the unit has in its settings (BillingService). */
+  services?: string[];
 };
+
+/** A company line a unit can be ticked for (scope UNIT_LINE, not metered). */
+export type OptionalService = { service: string; name: string };
 
 const TYPE_LABEL: Record<UnitRow["type"], string> = {
   RESIDENTIAL: "Gyvenamoji",
@@ -94,11 +99,13 @@ export function UnitsTable({
   buildingId,
   canManageUnits,
   rentEnabled = false,
+  optionalServices = [],
 }: {
   units: UnitRow[];
   buildingId: string;
   canManageUnits: boolean;
   rentEnabled?: boolean;
+  optionalServices?: OptionalService[];
 }) {
   const [sortKey, setSortKey] = useState<SortKey>("projectNumber");
   const [sortDir, setSortDir] = useState<1 | -1>(1);
@@ -189,7 +196,7 @@ export function UnitsTable({
       </div>
 
       {editingUnit && (
-        <EditUnitForm unit={editingUnit} buildingId={buildingId} rentEnabled={rentEnabled} onClose={() => setEditingId(null)} />
+        <EditUnitForm unit={editingUnit} buildingId={buildingId} rentEnabled={rentEnabled} optionalServices={optionalServices} onClose={() => setEditingId(null)} />
       )}
     </>
   );

@@ -7,7 +7,7 @@ import { describeChanges, logAction } from "@/lib/audit";
 import { currentCalendarMonth, occupantFor, sortOccupants } from "@/lib/occupants";
 import type { ActionResult } from "@/lib/actions/building-actions";
 import { monthInputValue, parseMonthInput } from "@/lib/unit-invoicing";
-import { UnitOccupancyStatus, UnitOwnerType, UnitType } from "@prisma/client";
+import { UnitOccupancyStatus, UnitOwnerType, UnitType, type BillingService } from "@prisma/client";
 
 const OCCUPANCY_STATUSES = new Set<string>(Object.values(UnitOccupancyStatus));
 const OWNER_TYPES = new Set<string>(Object.values(UnitOwnerType));
@@ -119,6 +119,38 @@ async function saveUnitRent(
   return `nuomos kaina: ${eur(amountMilli)}`;
 }
 
+/**
+ * The ticked company lines (e.g. „Parkavimo vieta“): a unit line is added for a
+ * ticked one and removed for an unticked one. Only services the form showed.
+ */
+async function saveOptionalServices(unitId: string, buildingId: string, organizationId: string, formData: FormData): Promise<string | null> {
+  const shown = formData.getAll("optionalService").map(String);
+  if (shown.length === 0) return null;
+  const ticked = new Set(formData.getAll("service").map(String));
+  const catalogue = await prisma.companyService.findMany({
+    where: {
+      service: { in: shown as BillingService[] },
+      scope: "UNIT_LINE",
+      company: { organizationId, OR: [{ buildingId: null }, { buildingId }] },
+    },
+    orderBy: { sortOrder: "asc" },
+  });
+  const have = new Set((await prisma.unitServiceLine.findMany({ where: { unitId }, select: { service: true } })).map((l) => l.service));
+  const log: string[] = [];
+  for (const cs of [...new Map(catalogue.map((c) => [c.service, c])).values()]) {
+    if (ticked.has(cs.service) && !have.has(cs.service)) {
+      await prisma.unitServiceLine.create({
+        data: { unitId, service: cs.service, name: cs.name, unitLabel: cs.unitLabel, kind: "INDIVIDUAL", quantity: 1, sortOrder: cs.sortOrder },
+      });
+      log.push(`${cs.name}: taip`);
+    } else if (!ticked.has(cs.service) && have.has(cs.service)) {
+      await prisma.unitServiceLine.deleteMany({ where: { unitId, service: cs.service } });
+      log.push(`${cs.name}: ne`);
+    }
+  }
+  return log.length ? log.join("; ") : null;
+}
+
 const STATUS_LT: Record<string, string> = { VACANT: "Laisvas", RENTED: "Nuoma", SOLD: "Parduotas" };
 const OWNER_TYPE_LT: Record<string, string> = { INDIVIDUAL: "Fizinis asmuo", COMPANY: "Juridinis asmuo" };
 const TYPE_LT: Record<string, string> = { RESIDENTIAL: "Gyvenamoji", COMMERCIAL: "Komercinė" };
@@ -199,10 +231,11 @@ export async function createUnitAction(
     data: { buildingId, ...fields },
   });
   const rentLog = await saveUnitRent(user.organizationId, createdUnit, fields, rentPrice);
+  const servicesLog = await saveOptionalServices(createdUnit.id, buildingId, user.organizationId, formData);
   await logAction(
     actorOf(user),
     "unit.create",
-    `Sukurta patalpa ${fields.projectNumber ?? fields.number} objekte „${building.name}": ${[unitDiff({}, fields), rentLog].filter(Boolean).join("; ")}`,
+    `Sukurta patalpa ${fields.projectNumber ?? fields.number} objekte „${building.name}": ${[unitDiff({}, fields), rentLog, servicesLog].filter(Boolean).join("; ")}`,
     { entityType: "unit", entityId: createdUnit.id }
   );
 
@@ -267,7 +300,8 @@ export async function updateUnitAction(
     });
   }
   const rentLog = await saveUnitRent(user.organizationId, { ...unit, type: fields.type }, fields, rentPrice);
-  const changes = [unitDiff(unit, fields), rentLog].filter(Boolean).join("; ");
+  const servicesLog = await saveOptionalServices(unitId, unit.buildingId, user.organizationId, formData);
+  const changes = [unitDiff(unit, fields), rentLog, servicesLog].filter(Boolean).join("; ");
   if (changes) {
     await logAction(
       actorOf(user),

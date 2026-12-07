@@ -1,12 +1,22 @@
 import { prisma } from "@/lib/prisma";
 import type { StatementRow } from "@/lib/actions/bank-actions";
+import { companyGroup } from "@/lib/bank/company-group";
 
 export const statementPdfKey = (companyId: string, hash: string) => `bank-statements/${companyId}/${hash}.pdf`;
 
-/** Statements of a company that touch a building: uploaded there, or with payments that went to it. */
+/**
+ * Statements of a company that touch a building: uploaded there, or with
+ * payments that went to it. A legal entity billing in several buildings
+ * (UAB Romvista) has one collection account: all its statements, wherever uploaded.
+ */
 export async function statementsForBuilding(buildingId: string, companyId: string) {
+  const company = await prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { id: true, organizationId: true, legalCode: true, buildingId: true } });
+  const group = await companyGroup(company.organizationId, company);
+  const shared = group.members.length > 1;
   const list = await prisma.bankStatement.findMany({
-    where: { companyId, OR: [{ buildingId }, { payments: { some: { buildingId } } }] },
+    where: shared
+      ? { companyId: { in: group.members.map((m) => m.id) } }
+      : { companyId, OR: [{ buildingId }, { payments: { some: { buildingId } } }] },
     orderBy: [{ dateTo: "desc" }, { createdAt: "desc" }],
   });
   const counts = await prisma.payment.groupBy({

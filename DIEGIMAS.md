@@ -535,22 +535,34 @@ Tą patį skaičių galima įrašyti ir ranka „Numeracija“ lange.
 priklauso objektui: UAB Ka29 ir UAB Romvista, kaip sutvarkytos iki šiol, yra
 Monopolio Namų (migracija jas priskiria objektui, kurio pavadinimas prasideda
 „Monopolio“). Fontanų Namai turi **savo** UAB Romvista — kiti rekvizitai,
-gavėjai, FON serija, butai ir skolos. Objektą (jei jo dar nėra), įmonę ir butus
-su sąskaitų eilutėmis sukuria, o šaltą, karštą vandenį, šildymą ir skaitiklio
-mokestį iš Monopolio Namų tarifų nukopijuoja (jau įrašytų kainų nekeičia):
+gavėjai, FON serija, butai ir skolos. Sąskaitos eilutės: administravimas
+0,22 €/m² ir skaitiklio mokestis 1,75 € visiems, karštam vandeniui ruošti
+2,05 €/m³, šaltas vanduo — mėnesio tarifas (Vilniaus vandenys), parkavimo vietos
+priežiūra 4,13 € — butams su pažymėta „Parkavimo vieta“ (buto nustatymuose).
+
+Objektą (jei jo dar nėra), įmonę, butus, senos sistemos sąskaitas, mokėjimus ir
+skolas (`--finance`: skola prieš pirmą sąskaitą — jos „Pradinė skola“ — tampa
+pradiniu likučiu) perkelia, tarifus iš Monopolio Namų nukopijuoja (jau įrašytų
+kainų nekeičia). Pakartojus — perkeltos sąskaitos ir mokėjimai pakeičiami:
 
 ```
 docker compose exec app npm run import:units -- --legacy-db /app/import/app.db \
-  --legacy-project romvista --building "Fontanų Namai" --tariffs-from "Monopolio Namai"
+  --legacy-project romvista --building "Fontanų Namai" --tariffs-from "Monopolio Namai" --finance
 docker compose exec app npm run import:units -- --legacy-db /app/import/app.db \
-  --legacy-project romvista --building "Fontanų Namai" --tariffs-from "Monopolio Namai" --apply
+  --legacy-project romvista --building "Fontanų Namai" --tariffs-from "Monopolio Namai" --finance --apply
 ```
 
 Paskui `import:numbering` (žr. aukščiau) — FON tęs nuo paskutinės išsiųstos.
 
+**Bendras banko išrašas.** Tos pačios įmonės (to paties įm. kodo) įmonės
+skirtinguose objektuose turi vieną surenkamąją sąskaitą: UAB Romvista išrašą
+užtenka įkelti viename objekte — mokėtojai atpažįstami abiejuose, mokėjimas
+atitenka to buto objekto Romvistai, o išrašas matomas abiejų objektų „Banko
+išrašai“ lape.
+
 **Miesto gijos.** Kasdien 12:00 įrašoma einamojo mėnesio preliminari šildymo ir
-karšto vandens kaina, o nuo 2 d. — praėjusio mėnesio galutinė. Tarifų
-lange mygtukas „Gauti iš Miesto gijos“ įrašo pasirinkto mėnesio kainas ranka.
+karšto vandens kaina, o nuo 2 d. — praėjusio mėnesio galutinė. Jei automatika
+nesuveikė, Tarifų lape „Atnaujinti iš Miesto gijos“ padaro tą patį iš karto.
 
 **Nuomos sąskaitos (UAB Ka29).** Sąskaitos lape jungiklis „Komunalinės ↔
 Nuoma“. Kiekvienam nuomojamam butui nustatomos nuomos sąlygos (nuomininkas,

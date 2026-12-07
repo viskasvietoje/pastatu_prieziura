@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { monthInputValue } from "@/lib/unit-invoicing";
 import { StatusPicker } from "@/components/status-picker";
 import { OwnerFields } from "@/components/owner-fields";
-import type { UnitRow } from "./units-table";
+import type { OptionalService, UnitRow } from "./units-table";
 
 /**
  * The full set of unit fields, shared by the create and edit forms so the
@@ -15,8 +15,11 @@ const eur = (milli: number | null | undefined) => (milli == null ? "" : (milli /
 export function UnitFields({
   defaults,
   rentEnabled = false,
+  optionalServices = [],
 }: {
   defaults?: Partial<UnitRow>;
+  /** Company lines the unit can be ticked for (e.g. a parking space). */
+  optionalServices?: OptionalService[];
   /** The organisation writes rent invoices: a rented unit gets a „Nuomos kaina“ field. */
   rentEnabled?: boolean;
 }) {
@@ -135,6 +138,22 @@ export function UnitFields({
             <input id={`${id}-meterNumber`} name="meterNumber" type="text" defaultValue={defaults?.meterNumber ?? ""} />
           </div>
         </div>
+        {optionalServices.map((o) => (
+          <div className="uf-switch-row" key={o.service}>
+            <input type="hidden" name="optionalService" value={o.service} />
+            <label className="vat-toggle">
+              <input
+                name="service"
+                value={o.service}
+                type="checkbox"
+                role="switch"
+                defaultChecked={defaults?.services?.includes(o.service) ?? false}
+              />
+              <span className="switch" aria-hidden />
+              {o.service === "PARKING" ? "Parkavimo vieta" : o.name}
+            </label>
+          </div>
+        ))}
       </section>
 
       <section>

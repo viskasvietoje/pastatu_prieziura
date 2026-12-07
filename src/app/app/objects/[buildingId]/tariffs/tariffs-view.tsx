@@ -2,14 +2,14 @@
 
 import { tabFill } from "@/lib/tab-fill";
 import { CompanyTabs } from "@/components/company-tabs";
-import { useActionState, useEffect, useRef, useState, useTransition } from "react";
+import { useActionState, useEffect, useState, useTransition } from "react";
 import { MonthPicker, monthLabel } from "@/components/month-picker";
 import { CloseIcon, EditIcon, PlusIcon, TrashIcon } from "@/components/icons";
 import { MONTHS_LT } from "@/lib/readings";
 import { electricityExplain, electricityPriceMicro, type ElectricityInputs } from "@/lib/tariffs/electricity";
 import { commonElectricityExplain, commonElectricityMicro, type CommonElectricityInputs } from "@/lib/tariffs/common-electricity";
 import { commonHeatingExplain, commonHeatingMicro, type CommonHeatingInputs } from "@/lib/tariffs/common-heating";
-import { addExtraChargeAction, deleteExtraChargeAction, fetchExternalPricesAction, saveServicePriceAction, saveTariffMonthAction } from "@/lib/actions/tariff-actions";
+import { addExtraChargeAction, deleteExtraChargeAction, refreshExternalPricesAction, saveServicePriceAction, saveTariffMonthAction } from "@/lib/actions/tariff-actions";
 
 /** One line of the company's invoices, in order: a fixed price or the month's tariff column. */
 export type ServicePrice = {
@@ -144,6 +144,12 @@ export function TariffsView({
   const [editingPrice, setEditingPrice] = useState<ServicePrice | null>(null);
   const [adding, setAdding] = useState(false);
   const [showPast, setShowPast] = useState(false);
+  const [refreshing, startRefresh] = useTransition();
+  const [refreshed, setRefreshed] = useState<{ error?: string; success?: string } | null>(null);
+  const refresh = () =>
+    startRefresh(async () => {
+      setRefreshed(await refreshExternalPricesAction(buildingId));
+    });
   const [removing, startRemove] = useTransition();
   const activeExtras = extras.filter((x) => x.toMonth >= defaultMonth);
   const pastExtras = extras.filter((x) => x.toMonth < defaultMonth);
@@ -235,7 +241,19 @@ export function TariffsView({
         <div>
           <h3>Tarifai pagal mėnesius</h3>
         </div>
+        {canEdit && (
+          <button
+            type="button"
+            className="btn small"
+            disabled={refreshing}
+            onClick={refresh}
+            title="Šildymas ir karštas vanduo — Miesto gijos, šaltas vanduo ir skaitiklio mokestis — Vilniaus vandenys. Atnaujinama ir automatiškai kasdien 12:00."
+          >
+            {refreshing ? "Atnaujinama…" : "Atnaujinti iš Miesto gijos"}
+          </button>
+        )}
       </div>
+      {refreshed && <div className="tariff-messages"><div className={refreshed.error ? "notice error" : "notice"}>{refreshed.error ?? refreshed.success}</div></div>}
       {missingElectricity > 0 && (
         <div className="tariff-messages">
           {missingElectricity > 0 && <div className="notice">Elektros kaina nenustatyta {missingElectricity} mėn.</div>}
@@ -515,8 +533,6 @@ function PriceDialog({ buildingId, service, onClose }: { buildingId: string; ser
   );
 }
 
-const EXTERNAL_KEYS = new Set<string>(["heatingMicro", "hotWaterMicro", "coldWaterMicro", "meterFeeMicro"]);
-
 function EditDialog({
   buildingId,
   row,
@@ -529,26 +545,6 @@ function EditDialog({
   onClose: () => void;
 }) {
   const [state, action, pending] = useActionState(saveTariffMonthAction.bind(null, buildingId, row.year, row.month), {});
-  const formRef = useRef<HTMLFormElement>(null);
-  const [fetching, startFetch] = useTransition();
-  const [fetched, setFetched] = useState<{ error?: string; ok?: string } | null>(null);
-  const external = columns.filter((c) => EXTERNAL_KEYS.has(c.key));
-  function fetchExternal() {
-    setFetched(null);
-    startFetch(async () => {
-      const r = await fetchExternalPricesAction(buildingId, row.year, row.month);
-      if (!r.prices) return setFetched({ error: r.error ?? "Nepavyko gauti kainų." });
-      const filled: string[] = [];
-      for (const c of external) {
-        const v = r.prices[c.key as keyof typeof r.prices];
-        const input = formRef.current?.elements.namedItem(c.key);
-        if (v == null || !(input instanceof HTMLInputElement)) continue;
-        input.value = String(v / 1_000_000).replace(".", ",");
-        filled.push(c.label.toLowerCase());
-      }
-      setFetched({ ok: filled.length ? `Įrašyta: ${filled.join(", ")}. Patikrinkite ir išsaugokite.` : "Šiam mėnesiui naujų kainų nėra." });
-    });
-  }
   const common = computedOf(row, "commonElectricityMicro");
   const heating = computedOf(row, "commonHeatingMicro");
   const suggestedOf = (key: string) =>
@@ -575,7 +571,7 @@ function EditDialog({
             <CloseIcon />
           </button>
         </div>
-        <form action={action} ref={formRef}>
+        <form action={action}>
           <div className="field-grid-2">
             {columns.map((c) => (
                 <div className="field" key={c.key}>
@@ -595,21 +591,7 @@ function EditDialog({
             ))}
           </div>
           {state.error && <div className="notice error" style={{ marginTop: 12 }}>{state.error}</div>}
-          {fetched?.error && <div className="notice error" style={{ marginTop: 12 }}>{fetched.error}</div>}
-          {fetched?.ok && <div className="notice" style={{ marginTop: 12 }}>{fetched.ok}</div>}
           <div className="tariff-modal-actions">
-            {external.length > 0 && (
-              <button
-                type="button"
-                className="btn"
-                onClick={fetchExternal}
-                disabled={fetching}
-                style={{ marginRight: "auto" }}
-                title="Šildymas, karštas vanduo — Miesto gijos; šaltas vanduo, skaitiklio mokestis — Vilniaus vandenys"
-              >
-                {fetching ? "Gaunama…" : "Gauti iš Miesto gijos"}
-              </button>
-            )}
             <button type="button" className="btn" onClick={onClose}>
               Atšaukti
             </button>
