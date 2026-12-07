@@ -434,10 +434,10 @@ function InvoiceDialog({
   }, [onClose]);
 
   const pdfUrl = ex?.pdfKey ? `/app/invoices/${ex.id}/pdf` : null;
-  const previewUrl =
-    !ex && r.grandTotalMilli !== null
-      ? `/app/objects/${buildingId}/billing/preview?company=${encodeURIComponent(companyId)}&y=${target.year}&m=${target.month}&unit=${r.unitId}`
-      : null;
+  // Always a full invoice: the stored one (old system, no PDF) or what would be written now („—“ where data is missing).
+  const previewUrl = `/app/objects/${buildingId}/billing/preview?company=${encodeURIComponent(companyId)}&y=${target.year}&m=${target.month}&unit=${r.unitId}${
+    ex && !ex.pdfKey ? `&invoice=${ex.id}` : ""
+  }`;
   const frame = pdfUrl ? `${pdfUrl}?v=${ex!.version}` : previewUrl;
   const changed = ex && own && !ex.sentAt && r.grandTotalMilli !== null && ex.grandTotalMilli !== r.grandTotalMilli;
 
@@ -522,16 +522,8 @@ function InvoiceDialog({
         </div>
 
         <div className="pdf-preview-frame">
-          {frame ? (
-            <>
-              {(!loaded || pending) && <div className="muted pdf-preview-loading">{pending ? "Vykdoma…" : "Kraunama sąskaita…"}</div>}
-              {!pending && <iframe key={frame} src={frame} title={`${r.code} sąskaita`} onLoad={() => setLoaded(true)} />}
-            </>
-          ) : (
-            <div className="muted pdf-preview-loading" style={{ padding: 24, textAlign: "center" }}>
-              {ex ? "Ši sąskaita išrašyta senoje sistemoje, jos PDF čia nėra." : `Sąskaitos paskaičiuoti negalima: ${r.blocked ?? "trūksta duomenų"}`}
-            </div>
-          )}
+          {(!loaded || pending) && <div className="muted pdf-preview-loading">{pending ? "Vykdoma…" : "Kraunama sąskaita…"}</div>}
+          {!pending && <iframe key={frame} src={frame} title={`${r.code} sąskaita`} onLoad={() => setLoaded(true)} />}
         </div>
       </div>
     </div>

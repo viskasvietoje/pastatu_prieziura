@@ -20,12 +20,13 @@ export type InvoiceDocument = {
   payerName: string;
   payerCompany: { code: string | null; vatCode: string | null; address: string | null } | null;
   lines: DraftLine[];
-  vatRate: number;
-  totalMilli: number;
-  vatMilli: number;
-  grandTotalMilli: number;
-  openingBalanceMilli: number;
-  payableMilli: number;
+  /** Null figures (missing data on a preview) print as „—“. */
+  vatRate: number | null;
+  totalMilli: number | null;
+  vatMilli: number | null;
+  grandTotalMilli: number | null;
+  openingBalanceMilli: number | null;
+  payableMilli: number | null;
   /** A banner over the page ("PERŽIŪRA") — not on the real PDF. */
   watermark?: string;
 };
@@ -178,7 +179,7 @@ ${doc.watermark ? `<div class="wm">${esc(doc.watermark)}</div>` : ""}
 <div class="strip">
   <div class="s-name" style="font-size:${gavejasPt.toFixed(2)}pt">Gavėjas &nbsp; ${esc(doc.payerName || "—")}</div>
   <div class="s-unit">Butas &nbsp; ${esc(doc.code)}</div>
-  <div class="s-area">Kvadratūra &nbsp; ${doc.area} m²</div>
+  <div class="s-area">Kvadratūra &nbsp; ${doc.area > 0 ? `${doc.area} m²` : "—"}</div>
 </div>
 <div class="table">
   <div class="row head"><div class="c-name">Paslaugos pavadinimas</div><div class="c-n ctr">Mato vnt</div><div class="c-n ctr">Kiekis</div><div class="c-n ctr">Kaina Eur</div><div class="c-n ctr">Suma Eur</div></div>
@@ -187,9 +188,9 @@ ${doc.watermark ? `<div class="wm">${esc(doc.watermark)}</div>` : ""}
 </div>
 <div class="totals">
   ${totalRow("Viso", money(doc.totalMilli))}
-  ${totalRow(`PVM ${doc.vatRate}%`, money(doc.vatMilli))}
+  ${totalRow(doc.vatRate === null ? "PVM" : `PVM ${doc.vatRate}%`, money(doc.vatMilli))}
   ${totalRow("Bendra suma", money(doc.grandTotalMilli))}
-  ${totalRow(doc.openingBalanceMilli < 0 ? "Permoka" : "Pradinė skola", money(doc.openingBalanceMilli))}
+  ${totalRow(doc.openingBalanceMilli !== null && doc.openingBalanceMilli < 0 ? "Permoka" : "Pradinė skola", money(doc.openingBalanceMilli))}
   ${totalRow("Viso mokėti", money(doc.payableMilli), true)}
 </div>
 <div class="due">Sąskaitos apmokėjimo terminas &nbsp; ${esc(doc.dueDate)}</div>

@@ -68,17 +68,7 @@ export function documentFor(
   year: number,
   month: number,
   opts: { numberLabel: string | null; issueDate: string; watermark?: string },
-): InvoiceDocument | null {
-  if (
-    d.totalMilli === null ||
-    d.vatMilli === null ||
-    d.grandTotalMilli === null ||
-    d.openingBalanceMilli === null ||
-    d.payableMilli === null ||
-    d.vatRate === null
-  ) {
-    return null;
-  }
+): InvoiceDocument {
   return {
     company,
     numberLabel: opts.numberLabel,
@@ -168,7 +158,7 @@ export async function issueInvoice(p: {
     const doc = documentFor(p.company, draft, p.year, p.month, {
       numberLabel: label,
       issueDate,
-    })!;
+    });
     const pdf = await renderPdf(await invoiceHtml(doc));
     const key = invoicePdfKey({
       buildingId: p.buildingId,
@@ -188,11 +178,11 @@ export async function issueInvoice(p: {
       issueDate: new Date(`${issueDate}T00:00:00Z`),
       dueDate: new Date(`${doc.dueDate}T00:00:00Z`),
       vatRate: draft.vatRate,
-      totalMilli: doc.totalMilli,
-      vatMilli: doc.vatMilli,
-      grandTotalMilli: doc.grandTotalMilli,
-      openingBalanceMilli: doc.openingBalanceMilli,
-      payableMilli: doc.payableMilli,
+      totalMilli: doc.totalMilli!,
+      vatMilli: doc.vatMilli!,
+      grandTotalMilli: doc.grandTotalMilli!,
+      openingBalanceMilli: doc.openingBalanceMilli!,
+      payableMilli: doc.payableMilli!,
       pdfKey,
       source: "APP" as const,
     };
@@ -234,7 +224,7 @@ export async function issueInvoice(p: {
     await logAction(
       p.actor,
       "invoice.issue",
-      `${p.company.name}: ${draft.code} ${ym(p.year, p.month)} — ${label}${existing ? " (perrašyta)" : ""}, ${(doc.grandTotalMilli / 1000).toFixed(2)} €, mokėti ${(doc.payableMilli / 1000).toFixed(2)} €`,
+      `${p.company.name}: ${draft.code} ${ym(p.year, p.month)} — ${label}${existing ? " (perrašyta)" : ""}, ${(doc.grandTotalMilli! / 1000).toFixed(2)} €, mokėti ${(doc.payableMilli! / 1000).toFixed(2)} €`,
       { entityType: "invoice", entityId: invoice.id },
     );
     return { invoiceId: invoice.id, label, created: !existing };

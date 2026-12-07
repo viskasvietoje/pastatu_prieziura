@@ -354,8 +354,9 @@ export async function computeInvoiceDrafts(
           text: sp.individual ? `Trūksta kainos: „${sp.name}“` : `Nėra ${ym} kainos: „${sp.name}“ (Tarifai)`,
         });
       }
-      const sum = qty !== null && qty >= 0 && price ? cents((qty * price) / 1000) : null;
-      if (sum === null) total = null;
+      // A negative consumption is still shown on the line (as the old invoices did), but no total is given.
+      const sum = qty !== null && price ? cents((qty * price) / 1000) : null;
+      if (sum === null || (qty !== null && qty < 0)) total = null;
       else if (total !== null) total += sum;
       lines.push({ name: sp.name, unitLabel: sp.unitLabel, service: sp.service, quantity: qty, priceMicro: price, sumMilli: sum, priceDecimals: sp.decimals, note });
     }
