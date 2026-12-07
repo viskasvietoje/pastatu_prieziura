@@ -4,9 +4,8 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { assignPaymentOccupantAction } from "@/lib/actions/occupant-actions";
 import { deletePaymentAction, updateInvoiceNumberAction } from "@/lib/actions/finance-actions";
-import { CloseIcon, EditIcon, PlusIcon, SortDownIcon, SortIcon, SortUpIcon, TrashIcon, UploadIcon } from "@/components/icons";
+import { CloseIcon, EditIcon, PlusIcon, SortDownIcon, SortIcon, SortUpIcon, TrashIcon } from "@/components/icons";
 import { PaymentDialog } from "./payment-dialog";
-import { BankImportDialog } from "./bank-import-dialog";
 import { UnassignedPayments, type OpenPayment } from "./unassigned-payments";
 import { MONTHS_LT } from "@/lib/readings";
 import type { FinanceState, LedgerEntry, MonthTotals, OccupantAccount, UnitFinance } from "@/lib/finance";
@@ -44,6 +43,7 @@ export function FinanceView({
   unassigned,
   unassignedPayments,
   canManageFinance,
+  canAddPayments,
 }: {
   buildingId: string;
   companies: Array<{ id: string; name: string }>;
@@ -53,6 +53,7 @@ export function FinanceView({
   unassigned: { count: number; milli: number };
   unassignedPayments: OpenPayment[];
   canManageFinance: boolean;
+  canAddPayments: boolean;
 }) {
   const router = useRouter();
   const [section, setSection] = useState("all");
@@ -62,7 +63,6 @@ export function FinanceView({
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "projectNumber", dir: 1 });
   const [openId, setOpenId] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
-  const [importing, setImporting] = useState(false);
   const companyName = companies.find((c) => c.id === companyId)?.name ?? "";
 
   const withHistory = units.filter((u) => u.accounts.some((a) => a.entries.length > 0) || u.issueInvoice);
@@ -115,7 +115,7 @@ export function FinanceView({
       <div className="finance-toolbar">
         {companies.length > 1 ? (
           <div className="company-switch">
-            <label htmlFor="fin-company">Sąskaitas išrašo</label>
+            <label htmlFor="fin-company">Išrašytos sąskaitos</label>
             <select
               id="fin-company"
               value={companyId ?? ""}
@@ -134,11 +134,8 @@ export function FinanceView({
         ) : (
           <span />
         )}
-        {canManageFinance && companyId && (
+        {canAddPayments && companyId && (
           <div className="finance-actions">
-            <button type="button" className="btn" onClick={() => setImporting(true)} title="Įkelti banko išrašą (PDF)">
-              <UploadIcon /> Banko išrašas
-            </button>
             <button type="button" className="btn primary" onClick={() => setPaying(true)} title="Grynais ar į kitą sąskaitą sumokėtas mokėjimas">
               <PlusIcon /> Mokėjimas
             </button>
@@ -351,15 +348,8 @@ export function FinanceView({
           companyId={companyId}
           companyName={companyName}
           canManageFinance={canManageFinance}
+          canAddPayments={canAddPayments}
           onClose={() => setOpenId(null)}
-        />
-      )}
-      {importing && companyId && (
-        <BankImportDialog
-          buildingId={buildingId}
-          companyId={companyId}
-          companyName={companyName}
-          onClose={() => setImporting(false)}
         />
       )}
       {paying && companyId && (
@@ -393,6 +383,7 @@ function LedgerDialog({
   companyId,
   companyName,
   canManageFinance,
+  canAddPayments,
   onClose,
 }: {
   unit: UnitFinance;
@@ -400,6 +391,7 @@ function LedgerDialog({
   companyId: string;
   companyName: string;
   canManageFinance: boolean;
+  canAddPayments: boolean;
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -459,7 +451,7 @@ function LedgerDialog({
             </div>
           </div>
           <div className="ledger-actions">
-            {canManageFinance && (
+            {canAddPayments && (
               <button type="button" className="btn small primary" onClick={() => setPaying(true)} title="Įvesti mokėjimą ranka">
                 <PlusIcon /> Mokėjimas
               </button>
@@ -565,7 +557,7 @@ function LedgerDialog({
                           </button>
                         </span>
                       )}
-                      {canManageFinance && e.kind === "payment" && e.manual && (
+                      {canAddPayments && e.kind === "payment" && e.manual && (
                         <span className="row-tools">
                           <button
                             type="button"

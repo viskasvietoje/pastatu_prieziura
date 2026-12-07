@@ -8,7 +8,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ stateme
   const { statementId } = await ctx.params;
   const user = await getCurrentUser();
   if (!user) return new Response("Neprisijungta", { status: 401 });
-  if (!user.permissions.canViewFinance) return new Response("Nėra teisės", { status: 403 });
+  if (!user.permissions.canImportBank) return new Response("Nėra teisės", { status: 403 });
   const st = await prisma.bankStatement.findUnique({
     where: { id: statementId },
     select: { pdfKey: true, fileName: true, buildingId: true, company: { select: { organizationId: true } } },

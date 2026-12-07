@@ -4,7 +4,7 @@ import { resolvePreferredBuildingId } from "@/lib/scope";
 
 export default async function BankEntryPage() {
   const user = await requireUser();
-  if (!user.permissions.canViewFinance) notFound();
+  if (!user.permissions.canImportBank) notFound();
   const buildingId = await resolvePreferredBuildingId(user);
 
   redirect(buildingId ? `/app/objects/${buildingId}/bank` : "/app/objects");

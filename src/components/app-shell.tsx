@@ -100,7 +100,7 @@ export function AppShell({ user, children }: { user: ShellUser; children: React.
             <span>Sąskaitos</span>
           </Link>
         )}
-        {p.canViewFinance && (
+        {p.canImportBank && (
           <Link href="/app/bank" className={`nav ${active === "bank" ? "active" : ""}`}>
             <BankIcon />
             <span>Banko išrašai</span>

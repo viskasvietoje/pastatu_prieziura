@@ -11,10 +11,12 @@ const actorOf = (u: CurrentUser) => ({ id: u.id, name: u.name, organizationId: u
 const eur = (milli: number) => (milli / 1000).toFixed(2).replace(".", ",");
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-async function financeUser(buildingId: string) {
+async function financeUser(buildingId: string, need: "canManageFinance" | "canAddPayments" = "canManageFinance") {
   const user = await requireUser();
-  if (!user.permissions.canManageFinance || !canAccessBuilding(user, buildingId)) {
-    return { error: "Neturite teisės tvarkyti šio objekto finansų." } as const;
+  if (!user.permissions[need] || !canAccessBuilding(user, buildingId)) {
+    return {
+      error: need === "canAddPayments" ? "Neturite teisės įvesti mokėjimų ranka." : "Neturite teisės tvarkyti šio objekto finansų.",
+    } as const;
   }
   return { user } as const;
 }
@@ -40,7 +42,7 @@ export type ManualPaymentInput = {
 
 /** A payment entered by hand: cash, or paid into another account. */
 export async function addPaymentAction(input: ManualPaymentInput): Promise<ActionResult> {
-  const g = await financeUser(input.buildingId);
+  const g = await financeUser(input.buildingId, "canAddPayments");
   if ("error" in g) return g;
   const { user } = g;
 
@@ -102,7 +104,7 @@ export async function deletePaymentAction(paymentId: string): Promise<ActionResu
     include: { unit: { select: { projectNumber: true, number: true } }, company: { select: { name: true } } },
   });
   if (!payment) return { error: "Mokėjimas nerastas." };
-  const g = await financeUser(payment.buildingId);
+  const g = await financeUser(payment.buildingId, "canAddPayments");
   if ("error" in g) return g;
   if (payment.source !== "MANUAL") return { error: "Ištrinti galima tik ranka įvestą mokėjimą." };
 

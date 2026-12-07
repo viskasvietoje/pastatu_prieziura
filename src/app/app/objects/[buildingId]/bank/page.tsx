@@ -16,7 +16,7 @@ export default async function BankStatementsPage({
   const { buildingId } = await params;
   const { company: companyParam } = await searchParams;
   const user = await requireUser();
-  if (!user.permissions.canViewFinance) notFound();
+  if (!user.permissions.canImportBank) notFound();
   const building = await requireBuilding(user, buildingId);
 
   const companies = await prisma.company.findMany({
@@ -36,7 +36,7 @@ export default async function BankStatementsPage({
         companies={companies}
         companyId={company?.id ?? null}
         statements={statements}
-        canManage={user.permissions.canManageFinance}
+        canManage={user.permissions.canImportBank}
       />
     </>
   );

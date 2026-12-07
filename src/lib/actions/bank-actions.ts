@@ -60,8 +60,8 @@ export type StatementRow = {
 
 async function financeGuard(buildingId: string, companyId: string) {
   const user = await requireUser();
-  if (!user.permissions.canManageFinance || !canAccessBuilding(user, buildingId)) {
-    return { error: "Neturite teisės tvarkyti šio objekto finansų." } as const;
+  if (!user.permissions.canImportBank || !canAccessBuilding(user, buildingId)) {
+    return { error: "Neturite teisės kelti banko išrašų." } as const;
   }
   const company = await prisma.company.findFirst({ where: { id: companyId, organizationId: user.organizationId } });
   if (!company) return { error: "Įmonė nerasta." } as const;
@@ -422,7 +422,8 @@ async function paymentForUser(paymentId: string) {
     include: { company: { select: { name: true } } },
   });
   if (!payment) return { error: "Mokėjimas nerastas." } as const;
-  if (!user.permissions.canManageFinance || !canAccessBuilding(user, payment.buildingId)) {
+  const may = user.permissions.canManageFinance || user.permissions.canImportBank;
+  if (!may || !canAccessBuilding(user, payment.buildingId)) {
     return { error: "Neturite teisės tvarkyti šio objekto finansų." } as const;
   }
   return { user, payment } as const;

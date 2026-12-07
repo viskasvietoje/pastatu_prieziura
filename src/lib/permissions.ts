@@ -23,7 +23,9 @@ export const PERMISSION_GROUPS = [
     title: "Finansai",
     items: [
       { key: "canViewFinance", label: "Matyti finansus", hint: "Sąskaitos, mokėjimai, skolos, sąskaitų PDF" },
-      { key: "canManageFinance", label: "Tvarkyti mokėjimus ir sąskaitas", hint: "Mokėjimų priskyrimas savininkams / nuomininkams" },
+      { key: "canManageFinance", label: "Tvarkyti mokėjimus ir sąskaitas", hint: "Mokėjimų priskyrimas butams, sąskaitų išrašymas ir siuntimas" },
+      { key: "canImportBank", label: "Kelti banko išrašus", hint: "Meniu „Banko išrašai“: išrašų įkėlimas, archyvas, mokėjimų priskyrimas" },
+      { key: "canAddPayments", label: "Įvesti mokėjimus ranka", hint: "Grynais ar į kitą sąskaitą sumokėti mokėjimai; jų trynimas" },
     ],
   },
   {
@@ -68,6 +70,8 @@ export const PERMISSION_REQUIRES: Partial<Record<PermissionKey, PermissionKey[]>
   canFillReadings: ["canViewReadings"],
   canApproveReadings: ["canFillReadings", "canViewReadings"],
   canManageFinance: ["canViewFinance"],
+  canImportBank: ["canViewFinance"],
+  canAddPayments: ["canViewFinance"],
   canManageTariffs: ["canViewTariffs"],
   canManageSuppliers: ["canViewSuppliers"],
 };

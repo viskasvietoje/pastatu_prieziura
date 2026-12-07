@@ -66,6 +66,7 @@ export default async function FinancePage({
           monthOnly: p.source === "SHEETS",
         }))}
         canManageFinance={user.permissions.canManageFinance}
+        canAddPayments={user.permissions.canAddPayments}
       />
     </>
   );

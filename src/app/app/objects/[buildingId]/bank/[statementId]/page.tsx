@@ -12,7 +12,7 @@ const unitLabel = (u: { projectNumber: string | null; number: string }) => u.pro
 export default async function BankStatementPage({ params }: { params: Promise<{ buildingId: string; statementId: string }> }) {
   const { buildingId, statementId } = await params;
   const user = await requireUser();
-  if (!user.permissions.canViewFinance) notFound();
+  if (!user.permissions.canImportBank) notFound();
   const building = await requireBuilding(user, buildingId);
 
   const st = await prisma.bankStatement.findFirst({
@@ -89,7 +89,7 @@ export default async function BankStatementPage({ params }: { params: Promise<{ 
         units={units
           .map((u) => ({ id: u.id, label: `${unitLabel(u)}${u.ownerName ? ` — ${u.ownerName}` : ""}` }))
           .sort((a, b) => natural(a.label, b.label))}
-        canManage={user.permissions.canManageFinance}
+        canManage={user.permissions.canImportBank}
       />
     </>
   );

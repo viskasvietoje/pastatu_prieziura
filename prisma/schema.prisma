@@ -104,6 +104,8 @@ model Role {
   canApproveReadings Boolean @default(false) // užrakinti mėnesiai, mažesni už praėjusį rodmenys
   canViewFinance     Boolean @default(false)
   canManageFinance   Boolean @default(false)
+  canImportBank      Boolean @default(false) // banko išrašų įkėlimas ir archyvas
+  canAddPayments     Boolean @default(false) // ranka įvesti mokėjimai
   canViewTariffs     Boolean @default(false)
   canManageTariffs   Boolean @default(false)
   canViewSuppliers   Boolean @default(false)
