@@ -4,7 +4,7 @@ import { statementPeriod } from "@/lib/bank/period";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { assignPaymentUnitAction, ignorePaymentAction } from "@/lib/actions/bank-actions";
+import { assignPaymentUnitAction, ignorePaymentAction, recordStatementRowAction } from "@/lib/actions/bank-actions";
 
 const moneyFmt = new Intl.NumberFormat("lt-LT", { style: "currency", currency: "EUR" });
 const money = (milli: number) => moneyFmt.format(milli / 1000);
@@ -19,6 +19,8 @@ export type StatementLine = {
   /** What became of the line, now. */
   state: "assigned" | "open" | "ignored" | "earlier" | "skipped" | "removed";
   reason: string | null;
+  /** Not recorded: the unit it would go to (chosen at upload / recognised payer). */
+  suggestedUnitId: string | null;
   paymentId: string | null;
   /** Recorded from this statement into this building: can be (re)assigned here. */
   own: boolean;
@@ -82,6 +84,18 @@ export function StatementView({
       if (r.error) setNotice({ text: r.error, error: true });
       else {
         setNotice({ text: `✓ ${l.payer || "Mokėjimas"} priskirtas${r.also ? ` (dar ${r.also} to paties mokėtojo)` : ""}` });
+        router.refresh();
+      }
+    });
+  }
+  function record(l: StatementLine) {
+    const unitId = unitOf[l.key] ?? l.suggestedUnitId ?? "";
+    startTransition(async () => {
+      const r = await recordStatementRowAction(s.id, l.key, unitId || null);
+      if (r.error) setNotice({ text: r.error, error: true });
+      else {
+        const u = units.find((x) => x.id === unitId);
+        setNotice({ text: `✓ ${l.payer || "Mokėjimas"} įrašytas${u ? ` → ${u.label}` : " (nepriskirtas)"}` });
         router.refresh();
       }
     });
@@ -217,6 +231,28 @@ export function StatementView({
                       )}
                       {(l.state === "skipped" || l.state === "removed") && (
                         <div className="muted small-note">{l.state === "removed" ? "Mokėjimas vėliau ištrintas" : (l.reason ?? "Įkeliant nepažymėta")}</div>
+                      )}
+                      {canManage && (l.state === "skipped" || l.state === "removed") && (
+                        <div className="unassigned-actions">
+                          <select
+                            aria-label="Butas"
+                            value={unitOf[l.key] ?? l.suggestedUnitId ?? ""}
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              setUnitOf((m) => ({ ...m, [l.key]: v }));
+                            }}
+                          >
+                            <option value="">Be buto (nepriskirtas)</option>
+                            {units.map((u) => (
+                              <option key={u.id} value={u.id}>
+                                {u.label}
+                              </option>
+                            ))}
+                          </select>
+                          <button type="button" className="btn small primary" disabled={pending} onClick={() => record(l)}>
+                            Įrašyti
+                          </button>
+                        </div>
                       )}
                       {canManage && l.own && l.state === "open" && (
                         <div className="unassigned-actions">

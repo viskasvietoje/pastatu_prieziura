@@ -487,3 +487,71 @@ export async function ignorePaymentAction(paymentId: string, ignored: boolean): 
   revalidatePath(`/app/objects/${payment.buildingId}/bank`, "layout");
   return { success: true };
 }
+
+/**
+ * Records one line of a saved statement that was not recorded at upload
+ * („Neįrašyta“, or its payment deleted later), into the chosen unit — or
+ * unassigned, to wait in „Nepriskirti“.
+ */
+export async function recordStatementRowAction(statementId: string, key: string, unitId: string | null): Promise<ActionResult> {
+  const user = await requireUser();
+  const st = await prisma.bankStatement.findFirst({
+    where: { id: statementId, company: { organizationId: user.organizationId } },
+    include: { company: { select: { id: true, name: true } } },
+  });
+  if (!st) return { error: "Išrašas nerastas." };
+  if (!user.permissions.canImportBank || !canAccessBuilding(user, st.buildingId)) return { error: "Neturite teisės kelti banko išrašų." };
+  const rows = (st.rows as unknown as StatementRow[]) ?? [];
+  const row = rows.find((r) => r.key === key);
+  if (!row || !row.key.startsWith(`bank:${st.companyId}:`) || !/^\d{4}-\d{2}-\d{2}$/.test(row.date) || !(row.amountMilli > 0)) {
+    return { error: "Išrašo eilutė nerasta." };
+  }
+  if (await prisma.payment.findFirst({ where: { dedupeKey: key }, select: { id: true } })) {
+    return { error: "Šis mokėjimas jau įrašytas." };
+  }
+  const unit = unitId
+    ? await prisma.unit.findFirst({
+        where: { id: unitId, building: buildingScope(user) },
+        select: { id: true, buildingId: true, projectNumber: true, number: true },
+      })
+    : null;
+  if (unitId && !unit) return { error: "Pasirinktas butas nerastas." };
+
+  const payment = await prisma.payment.create({
+    data: {
+      buildingId: unit?.buildingId ?? st.buildingId,
+      companyId: st.companyId,
+      unitId: unit?.id ?? null,
+      date: new Date(`${row.date}T00:00:00Z`),
+      amountMilli: row.amountMilli,
+      payer: row.payer || null,
+      source: "BANK",
+      dedupeKey: key,
+      bankStatementId: st.id,
+    },
+    select: { id: true },
+  });
+  if (unit && row.payer) {
+    await prisma.payerAlias.upsert({
+      where: { buildingId_name: { buildingId: unit.buildingId, name: row.payer } },
+      update: { unitId: unit.id },
+      create: { buildingId: unit.buildingId, name: row.payer, unitId: unit.id },
+    });
+  }
+  const snapshot = rows.map((r) => (r.key === key ? { ...r, chosen: true, unitId: unit?.id ?? null } : r));
+  await prisma.bankStatement.update({
+    where: { id: st.id },
+    data: { rows: snapshot as unknown as Prisma.InputJsonValue, inserted: { increment: 1 } },
+  });
+  await logAction(
+    actorOf(user),
+    "payment.bank_record_row",
+    `${st.company.name}: iš išrašo „${st.fileName}“ įrašytas mokėjimas ${row.date} ${eur(row.amountMilli)} €${row.payer ? ` (${row.payer})` : ""}${unit ? ` → ${unit.projectNumber ?? unit.number}` : " (nepriskirtas)"}`,
+    { entityType: "payment", entityId: payment.id }
+  );
+  for (const b of new Set([st.buildingId, unit?.buildingId ?? st.buildingId])) {
+    revalidatePath(`/app/objects/${b}/finance`);
+    revalidatePath(`/app/objects/${b}/bank`, "layout");
+  }
+  return { success: true };
+}

@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/current-user";
 import { requireBuilding } from "@/lib/building-guard";
 import { prisma } from "@/lib/prisma";
 import { BuildingHeader } from "@/components/building-header";
+import { loadPayerMatcher } from "@/lib/bank/matcher";
 import type { StatementRow } from "@/lib/actions/bank-actions";
 import { StatementView, type StatementLine } from "./statement-view";
 
@@ -44,6 +45,16 @@ export default async function BankStatementPage({ params }: { params: Promise<{ 
   const otherIds = [...new Set(payments.map((p) => p.bankStatementId).filter((x): x is string => !!x && x !== st.id))];
   const others = await prisma.bankStatement.findMany({ where: { id: { in: otherIds } }, select: { id: true, fileName: true } });
 
+  // Lines not recorded: the unit chosen at upload, else the one the payer is recognised as.
+  const notRecorded = rows.filter((r) => !byKey.has(r.key) && r.status !== "duplicate");
+  const matcher = notRecorded.length ? await loadPayerMatcher(user.organizationId, user.accessibleBuildingIds) : null;
+  const unitIds = new Set(units.map((u) => u.id));
+  const suggest = (r: StatementRow) => {
+    if (r.unitId && unitIds.has(r.unitId)) return r.unitId;
+    const m = matcher?.match(r.payer, r.date);
+    return m && unitIds.has(m.unitId) ? m.unitId : null;
+  };
+
   const lines: StatementLine[] = rows.map((r) => {
     const p = byKey.get(r.key);
     let state: StatementLine["state"];
@@ -58,6 +69,7 @@ export default async function BankStatementPage({ params }: { params: Promise<{ 
       amountMilli: r.amountMilli,
       state,
       reason: r.reason,
+      suggestedUnitId: !p && r.status !== "duplicate" ? suggest(r) : null,
       paymentId: p?.id ?? null,
       own: !!p && p.bankStatementId === st.id && p.buildingId === buildingId,
       unit: p?.unit ? `${unitLabel(p.unit)}${p.buildingId !== buildingId ? ` (${p.building.name})` : ""}` : null,
