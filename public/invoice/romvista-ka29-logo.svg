@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 480" role="img" aria-label="Romvista logotipas">
+  <path d="M140 0 L300 176 V384 H140 Z" fill="#232B3A"/>
+  <path d="M300 176 L460 0 V384 H300 Z" fill="#5B6B82"/>
+  <rect x="196" y="240" width="48" height="48" fill="#FFFFFF"/>
+  <rect x="196" y="312" width="48" height="48" fill="#FFFFFF"/>
+  <rect x="356" y="240" width="48" height="48" fill="#FFFFFF"/>
+  <rect x="356" y="312" width="48" height="48" fill="#F2B632"/>
+  <text x="126" y="462" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="64" fill="#232B3A">R</text>
+  <text x="142" y="462" textLength="316" lengthAdjust="spacing" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="64" fill="#232B3A">OMVIST</text>
+  <text x="474" y="462" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="64" fill="#232B3A">A</text>
+</svg>

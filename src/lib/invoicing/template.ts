@@ -92,8 +92,13 @@ export async function invoiceHtml(doc: InvoiceDocument): Promise<string> {
     const pt = fitPt(value, 34, 11, 6, 0.47);
     return `<div class="tr${bold ? " b" : ""}"><div class="tl">${esc(label)}</div><div class="tv" style="font-size:${pt.toFixed(2)}pt">${esc(value)}</div></div>`;
   };
+  // Two layouts, as in the old system: with a banner (Monopolio namai) — 610px, IBAN in bold on one
+  // line; without (Romvista) — 630px, the account as plain text.
+  const plain = !banner;
   const bank = c.bankAccount
-    ? (() => {
+    ? plain
+      ? esc(c.bankAccount)
+      : (() => {
         const m = /^(.*?)(LT\d{2}[\d ]+)$/.exec(c.bankAccount);
         return m ? `${esc(m[1])}<b>${esc(m[2])}</b>` : esc(c.bankAccount);
       })()
@@ -118,7 +123,7 @@ export async function invoiceHtml(doc: InvoiceDocument): Promise<string> {
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;background:#fff}
 body{font-family:'Times New Roman','Liberation Serif',Times,serif;color:#000;font-size:11pt;line-height:1.35}
-.sheet{width:610px;margin:0 auto;padding:40px 44px 36px;position:relative}
+.sheet{width:${plain ? 630 : 610}px;margin:0 auto;padding:40px 44px 36px;position:relative}
 .top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
 .code{font-size:20pt;font-weight:700}
 .parties{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;font-size:9pt;line-height:1.6}
@@ -141,7 +146,7 @@ body{font-family:'Times New Roman','Liberation Serif',Times,serif;color:#000;fon
 .tl{flex:1;min-width:0;padding:1px 8px;text-align:right}
 .tv{flex:0 0 47px;min-width:0;padding:1px 6px;text-align:right;border-left:1px solid #000;border-bottom:1px solid #000;overflow:hidden;white-space:nowrap}
 .due{text-align:center;font-weight:700;font-size:12pt;margin:50px 0 15px}
-.bank{text-align:center;font-size:12pt;white-space:nowrap;margin-bottom:4px}
+.bank{text-align:center;font-size:12pt;white-space:${plain ? "normal" : "nowrap"};margin-bottom:4px}
 .banner{width:100%;height:auto;display:block}
 .wm{position:absolute;top:8px;right:8px;font:700 10px system-ui,sans-serif;letter-spacing:1px;color:#b45309;background:#fff7e6;border:1px solid #f3c27a;border-radius:4px;padding:2px 6px}
 </style></head>

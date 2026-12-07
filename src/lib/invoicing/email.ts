@@ -1,10 +1,40 @@
+import nodemailer from "nodemailer";
+
 /**
- * Sends an invoice through the SMTP2GO REST API (SMTP2GO_API_KEY), as the old
- * system did for Monopolio namai. The sender must be verified in SMTP2GO.
+ * Sends an invoice e-mail. Two ways, as in the old system:
+ *  - a sender with its own SMTP login (SMTP_HOST/SMTP_PORT + SMTP_ROMVISTA_USER/
+ *    SMTP_ROMVISTA_PASSWORD for SMTP_ROMVISTA_FROM, default saskaitos@romvista.lt):
+ *    straight SMTP — its domain is verified on that SMTP2GO account, not the API one;
+ *  - everyone else: the SMTP2GO REST API (SMTP2GO_API_KEY). The sender must be verified there.
  */
 export type MailAttachment = { filename: string; mimetype: string; content: Buffer; cid?: string };
 
-export const emailConfigured = () => Boolean(process.env.SMTP2GO_API_KEY);
+type SmtpLogin = { host: string; port: number; user: string; password: string };
+
+/** Senders that go out by their own SMTP login (never through the API). */
+const smtpAccounts = () => [
+  { from: process.env.SMTP_ROMVISTA_FROM || "saskaitos@romvista.lt", user: process.env.SMTP_ROMVISTA_USER, password: process.env.SMTP_ROMVISTA_PASSWORD },
+];
+const accountOf = (sender: string | null | undefined) =>
+  sender ? smtpAccounts().find((a) => a.from.toLowerCase() === sender.toLowerCase()) : undefined;
+
+/** The SMTP login of a sender, if it has one. */
+function smtpLoginFor(sender: string | null | undefined): SmtpLogin | null {
+  const host = process.env.SMTP_HOST;
+  const port = Number(process.env.SMTP_PORT);
+  const a = accountOf(sender);
+  return a?.user && a.password && host && port ? { host, port, user: a.user, password: a.password } : null;
+}
+
+/** Whether mail from this sender (or, without one, through the API) can go out. */
+export const emailConfigured = (sender?: string | null) =>
+  accountOf(sender) ? smtpLoginFor(sender) !== null : Boolean(process.env.SMTP2GO_API_KEY);
+
+/** What is missing to send from this sender — for the error message. */
+export const emailSetupHint = (sender?: string | null) =>
+  accountOf(sender)
+    ? "serverio .env trūksta SMTP_HOST / SMTP_PORT / SMTP_ROMVISTA_USER / SMTP_ROMVISTA_PASSWORD"
+    : "serverio .env trūksta SMTP2GO_API_KEY";
 
 export async function sendMail(p: {
   sender: string;
@@ -15,9 +45,35 @@ export async function sendMail(p: {
   text: string;
   attachments: MailAttachment[];
 }): Promise<void> {
+  if (p.to.length === 0) throw new Error("Nenurodytas gavėjo el. paštas.");
+  const smtp = smtpLoginFor(p.sender);
+  if (smtp) {
+    const transport = nodemailer.createTransport({
+      host: smtp.host,
+      port: smtp.port,
+      secure: smtp.port === 465,
+      auth: { user: smtp.user, pass: smtp.password },
+    });
+    try {
+      await transport.sendMail({
+        from: p.sender,
+        to: p.to,
+        bcc: p.bcc.length ? p.bcc : undefined,
+        subject: p.subject,
+        html: p.html,
+        text: p.text,
+        attachments: p.attachments.map((a) => ({ filename: a.filename, content: a.content, contentType: a.mimetype, cid: a.cid })),
+      });
+    } catch (err) {
+      throw new Error(`SMTP: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      transport.close();
+    }
+    return;
+  }
+  if (accountOf(p.sender)) throw new Error(`${p.sender}: ${emailSetupHint(p.sender)}.`);
   const apiKey = process.env.SMTP2GO_API_KEY;
   if (!apiKey) throw new Error("SMTP2GO_API_KEY nenustatytas serverio .env faile.");
-  if (p.to.length === 0) throw new Error("Nenurodytas gavėjo el. paštas.");
   // Inline images go in "inlines", where the file name is the cid.
   const inline = p.attachments.filter((a) => a.cid);
   const files = p.attachments.filter((a) => !a.cid);

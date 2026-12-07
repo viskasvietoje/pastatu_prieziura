@@ -98,7 +98,7 @@ export default async function BillingPage({
         latest={latest}
         sentMonths={sent.map((g) => `${g.year}-${String(g.month).padStart(2, "0")}`)}
         rows={rows}
-        emailReady={emailConfigured()}
+        emailReady={emailConfigured(company?.senderEmail)}
         canManage={user.permissions.canManageFinance}
       />
     </>

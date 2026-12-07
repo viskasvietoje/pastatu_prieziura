@@ -6,7 +6,7 @@ import {
   canAccessBuilding,
   type CurrentUser,
 } from "@/lib/current-user";
-import { emailConfigured } from "@/lib/invoicing/email";
+import { emailConfigured, emailSetupHint } from "@/lib/invoicing/email";
 import {
   InvoiceError,
   issueInvoice,
@@ -135,10 +135,9 @@ export async function startBulkAction(
 ): Promise<{ error?: string; progress?: BulkProgress }> {
   const g = await guard(t, true);
   if ("error" in g) return g;
-  if (t.send && !emailConfigured())
+  if (t.send && !emailConfigured(g.company.senderEmail))
     return {
-      error:
-        "El. pašto siuntimas nesukonfigūruotas: serverio .env trūksta SMTP2GO_API_KEY.",
+      error: `El. pašto siuntimas nesukonfigūruotas: ${emailSetupHint(g.company.senderEmail)}.`,
     };
   const progress = await startBulk({
     actor: actorOf(g.user),

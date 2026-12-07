@@ -20,6 +20,7 @@ import {
 import { renderPdf } from "@/lib/invoicing/pdf";
 import {
   emailConfigured,
+  emailSetupHint,
   sendMail,
   type MailAttachment,
 } from "@/lib/invoicing/email";
@@ -236,10 +237,6 @@ export async function sendInvoice(p: {
   actor: Actor;
   invoiceId: string;
 }): Promise<{ to: string }> {
-  if (!emailConfigured())
-    throw new InvoiceError(
-      "El. pašto siuntimas nesukonfigūruotas: serverio .env trūksta SMTP2GO_API_KEY.",
-    );
   const inv = await prisma.invoice.findFirst({
     where: {
       id: p.invoiceId,
@@ -264,6 +261,10 @@ export async function sendInvoice(p: {
   const company = inv.company;
   if (!company.senderEmail)
     throw new InvoiceError(`${company.name}: nenurodytas siuntėjo el. paštas.`);
+  if (!emailConfigured(company.senderEmail))
+    throw new InvoiceError(
+      `El. pašto siuntimas nesukonfigūruotas: ${emailSetupHint(company.senderEmail)}.`,
+    );
   const code = inv.unit.projectNumber ?? inv.unit.number;
   const to = splitEmails(inv.occupant?.invoiceEmail ?? inv.unit.invoiceEmail);
   if (to.length === 0)
@@ -283,7 +284,10 @@ export async function sendInvoice(p: {
       content: pdf,
     },
   ];
-  const logo = await inlineImage(company.logoUrl);
+  // Mail clients don't show SVG: a logo "x.svg" goes as its "x-email.png".
+  const logo =
+    (company.logoUrl?.endsWith(".svg") ? await inlineImage(company.logoUrl.replace(/\.svg$/, "-email.png")) : null) ??
+    (await inlineImage(company.logoUrl));
   let signature = "";
   if (logo) {
     const m = /^data:([^;]+);base64,(.*)$/.exec(logo);
@@ -299,8 +303,15 @@ export async function sendInvoice(p: {
   }
   const when = `${inv.year} m. ${GENITIVE_MONTHS[inv.month - 1]} mėn.`;
   const subject = `Sąskaita ${code}`;
-  const html = `Sveiki,<br><br>Siunčiame sąskaitą už ${when} paslaugas.<br><br><br>Geros dienos.<br><br>${signature}`;
-  const text = `Sveiki,\n\nSiunčiame sąskaitą už ${when} paslaugas.\n\n\nGeros dienos.`;
+  // Sent from a no-reply address (Romvista): say where to write instead, as the old system did.
+  const contact = company.email && company.email !== company.senderEmail ? company.email : null;
+  const disclaimer = contact
+    ? `<br><small>Šis laiškas yra automatiškai sugeneruotas. Prašome į jį neatsakynėti. Esant klausimams kreiptis <em><a href="mailto:${contact}">${contact}</a></em></small>`
+    : "";
+  const html = `Sveiki,<br><br>Siunčiame sąskaitą už ${when} paslaugas.<br><br><br>Geros dienos.<br><br>${signature}${disclaimer}`;
+  const text = `Sveiki,\n\nSiunčiame sąskaitą už ${when} paslaugas.\n\n\nGeros dienos.${
+    contact ? `\n\nŠis laiškas yra automatiškai sugeneruotas. Prašome į jį neatsakynėti. Esant klausimams kreiptis ${contact}` : ""
+  }`;
 
   try {
     await sendMail({

@@ -500,8 +500,23 @@ sąskaitos. To paties mėnesio sąskaitų nesiųskite iš abiejų sistemų — s
 išrašytos čia rodomos kaip „Senoje sistemoje“ ir neperrašomos.
 
 Įmonės rekvizitai sąskaitoje (įm. kodas, PVM kodas, banko sąskaita, logotipas,
-serijos) laikomi lentelėje `Company`; UAB Ka29 užpildyta migracija.
-UAB Romvista serijos dar nenustatytos — jai sąskaitos neišrašomos.
+serijos) laikomi lentelėje `Company`; abi įmonės užpildytos migracijomis:
+
+- **UAB Ka29** (Monopolio namai) — MNK / KMN, logotipas ir apatinis baneris kaip
+  senoje sistemoje, siunčiama per SMTP2GO API (`SMTP2GO_API_KEY`);
+- **UAB Romvista** (Romvista Ka29) — serija ROM, visiems 21 % PVM, Romvista
+  logotipas, failas „SF ROM A1-01 26.11.pdf“. Siunčiama iš
+  `saskaitos@romvista.lt` **tiesiogiai per SMTP** (kaip senoje sistemoje — šis
+  domenas patvirtintas kitoje SMTP2GO paskyroje), tad `.env` reikia:
+  ```
+  SMTP_HOST="mail-eu.smtp2go.com"
+  SMTP_PORT="2525"
+  SMTP_ROMVISTA_USER="…"
+  SMTP_ROMVISTA_PASSWORD="…"
+  ```
+  (tos pačios reikšmės, kaip senos sistemos `.env`). Elektros ir šildymo
+  bendroms reikmėms kainos imamos iš „Tarifai“ (apskaičiuotos — Tab įrašo
+  siūlomą). Numeriai tęsia didžiausią perkeltą ROM numerį.
 
 ## Backblaze B2 – sąskaitų PDF saugykla
 
