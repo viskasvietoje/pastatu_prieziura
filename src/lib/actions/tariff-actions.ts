@@ -103,3 +103,87 @@ export async function saveServicePriceAction(
   revalidatePath(`/app/objects/${buildingId}/tariffs`);
   return { success: "Išsaugota." };
 }
+
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** Adds an extra invoice line for some months: for every invoiced unit, one section, or one unit. */
+export async function addExtraChargeAction(
+  buildingId: string,
+  companyId: string,
+  _prev: TariffActionResult,
+  fd: FormData
+): Promise<TariffActionResult> {
+  const { user, building } = await guard(buildingId);
+  if (!building) return { error: "Neturite teisės keisti tarifų." };
+  const company = await prisma.company.findFirst({ where: { id: companyId, organizationId: user.organizationId }, select: { name: true } });
+  if (!company) return { error: "Įmonė nerasta." };
+
+  const name = String(fd.get("name") ?? "").trim();
+  if (!name) return { error: "Įveskite eilutės pavadinimą." };
+  if (name.length > 120) return { error: "Per ilgas pavadinimas." };
+  const price = parseEur(fd.get("price"));
+  if (price === null || Number.isNaN(price) || price === 0) return { error: "Įveskite kainą." };
+  const basis = fd.get("basis") === "AREA" ? "AREA" : "MONTHLY";
+  const target = String(fd.get("target") ?? "ALL");
+  if (target !== "ALL" && target !== "SECTION" && target !== "UNIT") return { error: "Pasirinkite, kam taikoma." };
+  const fromMonth = String(fd.get("from") ?? "");
+  const toMonth = String(fd.get("to") ?? "") || fromMonth;
+  if (!MONTH.test(fromMonth) || !MONTH.test(toMonth)) return { error: "Pasirinkite laikotarpį." };
+  if (toMonth < fromMonth) return { error: "Laikotarpio pabaiga ankstesnė už pradžią." };
+
+  let section: string | null = null;
+  let unitId: string | null = null;
+  let whom = "visiems butams";
+  if (target === "SECTION") {
+    section = String(fd.get("section") ?? "").trim().toUpperCase();
+    if (!/^\p{L}$/u.test(section)) return { error: "Pasirinkite korpusą." };
+    whom = `${section} korpusui`;
+  } else if (target === "UNIT") {
+    const unit = await prisma.unit.findFirst({ where: { id: String(fd.get("unitId") ?? ""), buildingId }, select: { id: true, projectNumber: true, number: true } });
+    if (!unit) return { error: "Pasirinkite butą." };
+    unitId = unit.id;
+    whom = `butui ${unit.projectNumber ?? unit.number}`;
+  }
+
+  await prisma.extraCharge.create({
+    data: {
+      buildingId,
+      companyId,
+      name,
+      basis,
+      unitLabel: basis === "AREA" ? "m²" : "mėn.",
+      priceMicro: price,
+      target,
+      section,
+      unitId,
+      fromMonth,
+      toMonth,
+      createdByName: user.name,
+    },
+  });
+  await logAction(
+    actor(user),
+    "tariff.extra.add",
+    `${company.name}: papildoma eilutė „${name}“ ${price / 1e6} €/${basis === "AREA" ? "m²" : "mėn."}, ${whom}, ${fromMonth === toMonth ? fromMonth : `${fromMonth} – ${toMonth}`}`,
+    { entityType: "building", entityId: buildingId }
+  );
+  revalidatePath(`/app/objects/${buildingId}/tariffs`);
+  revalidatePath(`/app/objects/${buildingId}/billing`);
+  return { success: "Eilutė pridėta." };
+}
+
+/** Removes an extra line; invoices already written keep it. */
+export async function deleteExtraChargeAction(buildingId: string, id: string): Promise<TariffActionResult> {
+  const { user, building } = await guard(buildingId);
+  if (!building) return { error: "Neturite teisės keisti tarifų." };
+  const x = await prisma.extraCharge.findFirst({ where: { id, buildingId }, include: { company: { select: { name: true } } } });
+  if (!x) return { error: "Eilutė nerasta." };
+  await prisma.extraCharge.delete({ where: { id } });
+  await logAction(actor(user), "tariff.extra.delete", `${x.company.name}: pašalinta papildoma eilutė „${x.name}“ (${x.fromMonth} – ${x.toMonth})`, {
+    entityType: "building",
+    entityId: buildingId,
+  });
+  revalidatePath(`/app/objects/${buildingId}/tariffs`);
+  revalidatePath(`/app/objects/${buildingId}/billing`);
+  return { success: "Pašalinta." };
+}

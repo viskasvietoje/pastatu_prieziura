@@ -1,13 +1,14 @@
 "use client";
 
 import { CompanyTabs } from "@/components/company-tabs";
-import { useActionState, useEffect, useState } from "react";
-import { CloseIcon, EditIcon } from "@/components/icons";
+import { useActionState, useEffect, useState, useTransition } from "react";
+import { MonthPicker, monthLabel } from "@/components/month-picker";
+import { CloseIcon, EditIcon, PlusIcon, TrashIcon } from "@/components/icons";
 import { MONTHS_LT } from "@/lib/readings";
 import { electricityExplain, electricityPriceMicro, type ElectricityInputs } from "@/lib/tariffs/electricity";
 import { commonElectricityExplain, commonElectricityMicro, type CommonElectricityInputs } from "@/lib/tariffs/common-electricity";
 import { commonHeatingExplain, commonHeatingMicro, type CommonHeatingInputs } from "@/lib/tariffs/common-heating";
-import { saveServicePriceAction, saveTariffMonthAction } from "@/lib/actions/tariff-actions";
+import { addExtraChargeAction, deleteExtraChargeAction, saveServicePriceAction, saveTariffMonthAction } from "@/lib/actions/tariff-actions";
 
 /** One line of the company's invoices, in order: a fixed price or the month's tariff column. */
 export type ServicePrice = {
@@ -19,15 +20,26 @@ export type ServicePrice = {
   priceMicro: number | null;
   tariffColumn: string | null;
 };
-const SCOPE: Record<ServicePrice["scope"], string> = {
-  UNIT_LINE: "butams, kuriems ši paslauga nustatyta",
-  ELECTRICITY: "butams, kuriems rašoma elektra",
-  ALL: "visiems",
+/** Who gets the line, shortly; the usual case (unit has the service) says nothing. */
+const SCOPE: Record<ServicePrice["scope"], string | null> = {
+  UNIT_LINE: null,
+  ELECTRICITY: "butams su elektra",
+  ALL: "visiems butams",
 };
-const BASIS: Record<ServicePrice["basis"], string> = {
-  CONSUMPTION: "pagal suvartojimą",
-  AREA: "pagal plotą",
-  MONTHLY: "kas mėnesį",
+const priceUnit = (sv: { basis: ServicePrice["basis"]; unitLabel: string }) =>
+  sv.basis === "AREA" ? "€/m²" : sv.basis === "MONTHLY" ? "€/mėn." : `€/${sv.unitLabel}`;
+
+/** An extra line for some months (Tarifai → „+“). */
+export type ExtraLine = {
+  id: string;
+  name: string;
+  basis: "AREA" | "MONTHLY";
+  priceMicro: number;
+  target: "ALL" | "SECTION" | "UNIT";
+  whom: string;
+  fromMonth: string;
+  toMonth: string;
+  createdByName: string;
 };
 
 export type TariffRow = {
@@ -106,6 +118,10 @@ export function TariffsView({
   companyId,
   columns,
   services,
+  extras,
+  unitOptions,
+  sections,
+  defaultMonth,
   rows,
   canEdit,
 }: {
@@ -115,11 +131,28 @@ export function TariffsView({
   /** The company's monthly tariff columns; null — all. */
   columns: string[] | null;
   services: ServicePrice[];
+  extras: ExtraLine[];
+  unitOptions: Array<{ id: string; label: string }>;
+  sections: string[];
+  /** The month invoices are written for now ("YYYY-MM"). */
+  defaultMonth: string;
   rows: TariffRow[];
   canEdit: boolean;
 }) {
   const [editing, setEditing] = useState<TariffRow | null>(null);
   const [editingPrice, setEditingPrice] = useState<ServicePrice | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [showPast, setShowPast] = useState(false);
+  const [removing, startRemove] = useTransition();
+  const activeExtras = extras.filter((x) => x.toMonth >= defaultMonth);
+  const pastExtras = extras.filter((x) => x.toMonth < defaultMonth);
+  const removeExtra = (x: ExtraLine) => {
+    if (!confirm(`Pašalinti eilutę „${x.name}“?\n\nJau išrašytose sąskaitose ji liks.`)) return;
+    startRemove(async () => {
+      const res = await deleteExtraChargeAction(buildingId, x.id);
+      if (res.error) alert(res.error);
+    });
+  };
   const shown = columns ? COLUMNS.filter((c) => columns.includes(c.key)) : COLUMNS;
   const missingElectricity = shown.some((c) => c.key === "electricityMicro")
     ? rows.filter((r) => !r.preliminary && r.electricityMicro === null).length
@@ -131,63 +164,68 @@ export function TariffsView({
   return (
     <>
     <CompanyTabs companies={companies} activeId={companyId} label="Išrašytos sąskaitos" />
-    {services.length > 0 && (
+    {companyId && (services.length > 0 || extras.length > 0 || canEdit) && (
       <div className="panel">
         <div className="panel-title">
-          <h3>Sąskaitos eilutės</h3>
-          <span className="muted">Tokia tvarka eilutės rašomos sąskaitoje</span>
+          <div>
+            <h3>Sąskaitos eilutės</h3>
+            <span className="muted small-note">Tokia tvarka eilutės rašomos sąskaitoje</span>
+          </div>
+          {canEdit && (
+            <button type="button" className="btn small" onClick={() => setAdding(true)}>
+              <PlusIcon /> Papildoma eilutė
+            </button>
+          )}
         </div>
-        <div className="scroll">
-          <table className="tariffs-table service-prices">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>Eilutė</th>
-                <th>Kam taikoma</th>
-                <th className="num">Kaina</th>
-                {canEdit && <th aria-label="Veiksmai" />}
-              </tr>
-            </thead>
-            <tbody>
-              {services.map((sv, i) => {
-                const col = columnLabel(sv.tariffColumn);
-                return (
-                  <tr key={sv.id}>
-                    <td className="muted">{i + 1}</td>
-                    <td>
-                      <strong>{sv.name}</strong>
-                      <div className="muted small-note">
-                        {BASIS[sv.basis]}, {sv.unitLabel}
-                      </div>
-                    </td>
-                    <td className="muted">{SCOPE[sv.scope]}</td>
-                    <td className="num">
-                      {sv.priceMicro !== null ? (
-                        <>
-                          <strong>{fmt(sv.priceMicro, 2)} €</strong>
-                          <div className="muted small-note">fiksuota, {sv.basis === "AREA" ? "€/m²" : sv.basis === "MONTHLY" ? "€/mėn." : `€/${sv.unitLabel}`}</div>
-                        </>
-                      ) : (
-                        <span className="muted">{col ? `mėnesio tarifas „${col.label}“` : "pagal buto nustatymus"}</span>
-                      )}
-                    </td>
-                    {canEdit && (
-                      <td>
-                        {sv.priceMicro !== null && (
-                          <div className="tariff-actions">
-                            <button type="button" className="btn small" onClick={() => setEditingPrice(sv)} aria-label={`Keisti kainą: ${sv.name}`}>
-                              <EditIcon />
-                            </button>
-                          </div>
-                        )}
-                      </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <ol className="invoice-lines">
+          {services.map((sv) => {
+            const col = columnLabel(sv.tariffColumn);
+            const scope = SCOPE[sv.scope];
+            return (
+              <li key={sv.id}>
+                <span className="il-name">
+                  {sv.name}
+                  {scope && <span className="il-tag">{scope}</span>}
+                </span>
+                <span className="il-price">
+                  {sv.priceMicro !== null ? (
+                    <>
+                      <strong>{fmt(sv.priceMicro, 2)}</strong> {priceUnit(sv)}
+                    </>
+                  ) : (
+                    <span className="muted" title={col ? `Kaina imama iš lentelės „Tarifai pagal mėnesius“: ${col.label}` : undefined}>
+                      {col ? `mėnesio tarifas, ${col.unit}` : "pagal buto nustatymus"}
+                    </span>
+                  )}
+                </span>
+                <span className="il-tools">
+                  {canEdit && sv.priceMicro !== null && (
+                    <button type="button" className="icon-btn" onClick={() => setEditingPrice(sv)} aria-label={`Keisti kainą: ${sv.name}`} title="Keisti kainą">
+                      <EditIcon />
+                    </button>
+                  )}
+                </span>
+              </li>
+            );
+          })}
+          {activeExtras.map((x) => (
+            <ExtraItem key={x.id} x={x} canEdit={canEdit} busy={removing} onRemove={() => removeExtra(x)} />
+          ))}
+        </ol>
+        {pastExtras.length > 0 && (
+          <div className="il-past">
+            <button type="button" className="link-btn" onClick={() => setShowPast((v) => !v)}>
+              {showPast ? "Slėpti" : "Rodyti"} pasibaigusias papildomas eilutes ({pastExtras.length})
+            </button>
+            {showPast && (
+              <ul className="invoice-lines past">
+                {pastExtras.map((x) => (
+                  <ExtraItem key={x.id} x={x} canEdit={canEdit} busy={removing} onRemove={() => removeExtra(x)} />
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </div>
     )}
     {shown.length > 0 && (
@@ -263,7 +301,168 @@ export function TariffsView({
     </div>
     )}
     {editingPrice && <PriceDialog buildingId={buildingId} service={editingPrice} onClose={() => setEditingPrice(null)} />}
+    {adding && companyId && (
+      <ExtraDialog
+        buildingId={buildingId}
+        companyId={companyId}
+        unitOptions={unitOptions}
+        sections={sections}
+        defaultMonth={defaultMonth}
+        onClose={() => setAdding(false)}
+      />
+    )}
     </>
+  );
+}
+
+function ExtraItem({ x, canEdit, busy, onRemove }: { x: ExtraLine; canEdit: boolean; busy: boolean; onRemove: () => void }) {
+  return (
+    <li className="il-extra">
+      <span className="il-name">
+        {x.name}
+        <span className="il-tag extra">{x.whom}</span>
+        <span className="il-tag">{x.fromMonth === x.toMonth ? monthLabel(x.fromMonth) : `${monthLabel(x.fromMonth)} – ${monthLabel(x.toMonth)}`}</span>
+      </span>
+      <span className="il-price">
+        <strong>{fmt(x.priceMicro, 2)}</strong> {priceUnit({ basis: x.basis, unitLabel: "" })}
+      </span>
+      <span className="il-tools">
+        {canEdit && (
+          <button type="button" className="icon-btn" disabled={busy} onClick={onRemove} aria-label={`Pašalinti: ${x.name}`} title={`Pašalinti (pridėjo ${x.createdByName})`}>
+            <TrashIcon />
+          </button>
+        )}
+      </span>
+    </li>
+  );
+}
+
+function ExtraDialog({
+  buildingId,
+  companyId,
+  unitOptions,
+  sections,
+  defaultMonth,
+  onClose,
+}: {
+  buildingId: string;
+  companyId: string;
+  unitOptions: Array<{ id: string; label: string }>;
+  sections: string[];
+  defaultMonth: string;
+  onClose: () => void;
+}) {
+  const [state, action, pending] = useActionState(addExtraChargeAction.bind(null, buildingId, companyId), {});
+  const [target, setTarget] = useState<ExtraLine["target"]>("ALL");
+  const [basis, setBasis] = useState<ExtraLine["basis"]>("MONTHLY");
+  const [from, setFrom] = useState(defaultMonth);
+  const [to, setTo] = useState(defaultMonth);
+  useEffect(() => {
+    if (state.success) onClose();
+  }, [state, onClose]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector(".month-pop") && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal tariff-modal extra-modal" role="dialog" aria-modal="true" aria-labelledby="extra-title" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <h3 id="extra-title">Papildoma sąskaitos eilutė</h3>
+          <button type="button" className="link-btn" onClick={onClose} aria-label="Uždaryti">
+            <CloseIcon />
+          </button>
+        </div>
+        <form action={action}>
+          <input type="hidden" name="target" value={target} />
+          <input type="hidden" name="basis" value={basis} />
+          <input type="hidden" name="from" value={from} />
+          <input type="hidden" name="to" value={to} />
+          <div className="field">
+            <label htmlFor="ex-name">Pavadinimas sąskaitoje</label>
+            <input id="ex-name" type="text" name="name" required placeholder="pvz. Stogo remontas" autoFocus />
+          </div>
+          <div className="field-grid-2">
+            <div className="field">
+              <label htmlFor="ex-price">Kaina</label>
+              <div className="input-suffix">
+                <input id="ex-price" type="text" name="price" inputMode="decimal" required placeholder="0,00" />
+                <span>{basis === "AREA" ? "€/m²" : "€/mėn."}</span>
+              </div>
+            </div>
+            <div className="field">
+              <span className="field-label">Skaičiuojama</span>
+              <div className="seg-tabs">
+                <button type="button" className={basis === "MONTHLY" ? "active" : ""} onClick={() => setBasis("MONTHLY")}>
+                  Suma butui
+                </button>
+                <button type="button" className={basis === "AREA" ? "active" : ""} onClick={() => setBasis("AREA")}>
+                  Pagal plotą
+                </button>
+              </div>
+            </div>
+          </div>
+          <div className="field">
+            <span className="field-label">Kam taikoma</span>
+            <div className="extra-target">
+              <div className="seg-tabs">
+                <button type="button" className={target === "ALL" ? "active" : ""} onClick={() => setTarget("ALL")}>
+                  Visiems butams
+                </button>
+                <button type="button" className={target === "SECTION" ? "active" : ""} onClick={() => setTarget("SECTION")} disabled={sections.length === 0}>
+                  Korpusui
+                </button>
+                <button type="button" className={target === "UNIT" ? "active" : ""} onClick={() => setTarget("UNIT")}>
+                  Butui
+                </button>
+              </div>
+              {target === "SECTION" && (
+                <select name="section" aria-label="Korpusas" required defaultValue="">
+                  <option value="" disabled>
+                    Korpusas…
+                  </option>
+                  {sections.map((k) => (
+                    <option key={k} value={k}>
+                      {k} korpusas
+                    </option>
+                  ))}
+                </select>
+              )}
+              {target === "UNIT" && (
+                <select name="unitId" aria-label="Butas" required defaultValue="">
+                  <option value="" disabled>
+                    Butas…
+                  </option>
+                  {unitOptions.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            {target === "ALL" && <div className="muted small-note">Visiems butams, kuriems tą mėnesį rašoma sąskaita.</div>}
+          </div>
+          <div className="field">
+            <span className="field-label">Laikotarpis (paslaugų mėnesiai)</span>
+            <div className="extra-period">
+              <MonthPicker label="Nuo" value={from} onChange={(v) => { setFrom(v); if (to < v) setTo(v); }} />
+              <MonthPicker label="Iki" value={to} min={from} onChange={setTo} />
+            </div>
+          </div>
+          {state.error && <div className="notice error" style={{ marginTop: 12 }}>{state.error}</div>}
+          <div className="tariff-modal-actions">
+            <button type="button" className="btn" onClick={onClose}>
+              Atšaukti
+            </button>
+            <button type="submit" className="btn primary" disabled={pending}>
+              {pending ? "Saugoma…" : "Pridėti"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   );
 }
 
@@ -290,11 +489,11 @@ function PriceDialog({ buildingId, service, onClose }: { buildingId: string; ser
           <div className="field-grid-2">
             <div className="field">
               <label htmlFor="sp-name">Pavadinimas sąskaitoje</label>
-              <input id="sp-name" name="name" defaultValue={service.name} />
+              <input id="sp-name" type="text" name="name" defaultValue={service.name} />
             </div>
             <div className="field">
               <label htmlFor="sp-price">Kaina, {service.basis === "AREA" ? "€/m²" : service.basis === "MONTHLY" ? "€/mėn." : `€/${service.unitLabel}`}</label>
-              <input id="sp-price" name="price" inputMode="decimal" defaultValue={service.priceMicro === null ? "" : String(service.priceMicro / 1_000_000).replace(".", ",")} />
+              <input id="sp-price" type="text" name="price" inputMode="decimal" defaultValue={service.priceMicro === null ? "" : String(service.priceMicro / 1_000_000).replace(".", ",")} />
             </div>
           </div>
           <p className="muted small-note" style={{ marginTop: 10 }}>

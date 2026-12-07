@@ -59,6 +59,7 @@ model Company {
   payments    Payment[]
   adjustments LedgerAdjustment[]
   bankStatements BankStatement[]
+  extraCharges   ExtraCharge[]
   services       CompanyService[]
 
   @@unique([organizationId, name])
@@ -170,6 +171,7 @@ model Building {
   payerAliases      PayerAlias[]
   ledgerAdjustments LedgerAdjustment[]
   bankStatements    BankStatement[]
+  extraCharges      ExtraCharge[]
 }
 
 /// Which users can see/act on which buildings. Users whose Role has
@@ -237,6 +239,7 @@ model Unit {
   payerAliases      PayerAlias[]
   ledgerAdjustments LedgerAdjustment[]
   occupants         UnitOccupant[]
+  extraCharges      ExtraCharge[]
 
   @@unique([buildingId, number])
 }
@@ -691,4 +694,37 @@ model CompanyService {
   updatedAt  DateTime       @updatedAt
 
   @@unique([companyId, service])
+}
+
+/// Kam rašoma papildoma eilutė.
+enum ExtraChargeTarget {
+  ALL // visiems butams, kuriems rašoma sąskaita
+  SECTION // vieno korpuso butams
+  UNIT // vienam butui
+}
+
+/// Papildoma sąskaitos eilutė (Tarifai → „+“): rašoma nurodytais mėnesiais, po įmonės eilučių.
+model ExtraCharge {
+  id         String            @id @default(cuid())
+  buildingId String
+  building   Building          @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  companyId  String
+  company    Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name       String
+  /// MONTHLY — suma už mėnesį; AREA — kaina už m².
+  basis      ServiceBasis
+  unitLabel  String
+  priceMicro Int
+  target     ExtraChargeTarget
+  /// Korpuso raidė (SECTION).
+  section    String?
+  unitId     String?
+  unit       Unit?             @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  /// Pirmas ir paskutinis paslaugų mėnuo, "YYYY-MM".
+  fromMonth  String
+  toMonth    String
+  createdAt  DateTime          @default(now())
+  createdByName String
+
+  @@index([buildingId, companyId])
 }

@@ -1,4 +1,5 @@
 import type { BillingService, CompanyService, ServiceBasis, UnitOccupancyStatus, UnitServiceLine } from "@prisma/client";
+import { sectionOf } from "@/lib/sections";
 import { prisma } from "@/lib/prisma";
 import { lastKnownValues, type CumulativeField } from "@/lib/last-known";
 import { occupantFor, sortOccupants } from "@/lib/occupants";
@@ -241,10 +242,18 @@ export async function computeInvoiceDrafts(
     }),
     buildingFinance(buildingId, company.id),
   ]);
-  const catalogue = await prisma.companyService.findMany({
-    where: { companyId: company.id, active: true },
-    orderBy: { sortOrder: "asc" },
-  });
+  const ym = `${year}-${String(month).padStart(2, "0")}`;
+  const [catalogue, extras] = await Promise.all([
+    prisma.companyService.findMany({
+      where: { companyId: company.id, active: true },
+      orderBy: { sortOrder: "asc" },
+    }),
+    // Extra lines for this month (Tarifai → „+“), after the company's own.
+    prisma.extraCharge.findMany({
+      where: { buildingId, companyId: company.id, fromMonth: { lte: ym }, toMonth: { gte: ym } },
+      orderBy: { createdAt: "asc" },
+    }),
+  ]);
 
   const invoiced = units.filter((u) => invoicedFor(u, year, month)).sort((a, b) => natural(a.projectNumber ?? a.number, b.projectNumber ?? b.number));
   const known = await lastKnownValues(
@@ -298,9 +307,23 @@ export async function computeInvoiceDrafts(
     };
 
     const specs = catalogue.length ? catalogueSpecs(catalogue, u) : unitLineSpecs(u.serviceLines);
+    const section = sectionOf(u.projectNumber);
+    for (const x of extras) {
+      if (x.target === "UNIT" && x.unitId !== u.id) continue;
+      if (x.target === "SECTION" && x.section !== section) continue;
+      specs.push({
+        service: "OTHER",
+        name: x.name,
+        unitLabel: x.unitLabel,
+        basis: x.basis,
+        quantity: x.basis === "MONTHLY" ? 1 : null,
+        priceMicro: x.priceMicro,
+        decimals: 2,
+        individual: true,
+      });
+    }
     const lines: DraftLine[] = [];
     let total: number | null = 0;
-    const ym = `${year}-${String(month).padStart(2, "0")}`;
     for (const sp of specs) {
       let qty: number | null = null;
       let note: string | null = null;

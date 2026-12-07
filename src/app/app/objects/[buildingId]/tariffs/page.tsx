@@ -9,7 +9,9 @@ import { invoicedFor } from "@/lib/unit-invoicing";
 import type { CommonHeatingInputs } from "@/lib/tariffs/common-heating";
 import { commonElectricityMethod, type CommonElectricityInputs } from "@/lib/tariffs/common-electricity";
 import { TARIFF_COLUMN } from "@/lib/invoicing/compute";
-import { TariffsView, type TariffRow, type ServicePrice } from "./tariffs-view";
+import { sectionOf } from "@/lib/sections";
+import { todayVilnius } from "@/lib/invoicing/issue";
+import { TariffsView, type TariffRow, type ServicePrice, type ExtraLine } from "./tariffs-view";
 
 const INVOICING = { issueInvoice: true, invoiceFromYear: true, invoiceFromMonth: true, invoiceToYear: true, invoiceToMonth: true } as const;
 
@@ -136,6 +138,37 @@ export default async function TariffsPage({
     tariffColumn: s.priceMicro === null ? (TARIFF_COLUMN[s.service] ?? null) : null,
   }));
 
+  // Extra lines (Tarifai → „+“) and what they can be given to.
+  const [extraRows, unitRows] = await Promise.all([
+    company
+      ? prisma.extraCharge.findMany({
+          where: { buildingId, companyId: company.id },
+          include: { unit: { select: { projectNumber: true, number: true } } },
+          orderBy: [{ toMonth: "desc" }, { createdAt: "desc" }],
+        })
+      : Promise.resolve([]),
+    prisma.unit.findMany({ where: { buildingId }, select: { id: true, projectNumber: true, number: true } }),
+  ]);
+  const extras: ExtraLine[] = extraRows.map((x) => ({
+    id: x.id,
+    name: x.name,
+    basis: x.basis === "AREA" ? "AREA" : "MONTHLY",
+    priceMicro: x.priceMicro,
+    target: x.target,
+    whom: x.target === "ALL" ? "Visiems butams" : x.target === "SECTION" ? `${x.section} korpusas` : `Butas ${x.unit?.projectNumber ?? x.unit?.number ?? "—"}`,
+    fromMonth: x.fromMonth,
+    toMonth: x.toMonth,
+    createdByName: x.createdByName,
+  }));
+  const natural = (a: string, b: string) => a.localeCompare(b, "lt", { numeric: true, sensitivity: "base" });
+  const unitOptions = unitRows
+    .map((u) => ({ id: u.id, label: u.projectNumber ?? u.number }))
+    .sort((a, b) => natural(a.label, b.label));
+  const sections = [...new Set(unitRows.map((u) => sectionOf(u.projectNumber)).filter((x): x is string => !!x))].sort(natural);
+  // Invoices are written for the month just gone.
+  const today = todayVilnius();
+  const prevKey = Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7)) - 2;
+
   const rows: TariffRow[] = [];
   for (let k = current; k >= first; k--) {
     const t = byKey.get(k);
@@ -167,6 +200,10 @@ export default async function TariffsPage({
         companyId={company?.id ?? null}
         columns={columns}
         services={services}
+        extras={extras}
+        unitOptions={unitOptions}
+        sections={sections}
+        defaultMonth={ymOf(prevKey)}
         rows={rows}
         canEdit={user.permissions.canManageTariffs}
       />
