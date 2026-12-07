@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { buildingCompanies } from "@/lib/companies";
 import { requireUser } from "@/lib/current-user";
 import { requireBuilding } from "@/lib/building-guard";
 import { prisma } from "@/lib/prisma";
@@ -20,7 +21,7 @@ export default async function BankStatementsPage({
   const building = await requireBuilding(user, buildingId);
 
   const companies = await prisma.company.findMany({
-    where: { organizationId: user.organizationId },
+    where: buildingCompanies(user.organizationId, buildingId),
     select: { id: true, name: true },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
   });

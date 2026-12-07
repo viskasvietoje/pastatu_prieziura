@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { buildingCompanies } from "@/lib/companies";
 import { prisma } from "@/lib/prisma";
 import { requireUser, canAccessBuilding, type CurrentUser } from "@/lib/current-user";
 import { logAction } from "@/lib/audit";
@@ -62,7 +63,7 @@ export async function addPaymentAction(input: ManualPaymentInput): Promise<Actio
       where: { id: input.unitId, buildingId: input.buildingId, building: { organizationId: user.organizationId } },
       include: { occupants: true },
     }),
-    prisma.company.findFirst({ where: { id: input.companyId, organizationId: user.organizationId } }),
+    prisma.company.findFirst({ where: { id: input.companyId, ...buildingCompanies(user.organizationId, input.buildingId) } }),
   ]);
   if (!unit) return { error: "Pasirinkite butą." };
   if (!company) return { error: "Įmonė nerasta." };

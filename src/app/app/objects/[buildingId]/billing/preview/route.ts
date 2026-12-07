@@ -23,7 +23,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ buildin
   const q = request.nextUrl.searchParams;
   const year = Number(q.get("y"));
   const month = Number(q.get("m"));
-  const company = await loadCompany(user.organizationId, q.get("company") ?? "");
+  const company = await loadCompany(user.organizationId, q.get("company") ?? "", buildingId);
   if (!company || !Number.isInteger(year) || !(month >= 1 && month <= 12)) return new Response("Nerasta", { status: 404 });
 
   const invoiceId = q.get("invoice");

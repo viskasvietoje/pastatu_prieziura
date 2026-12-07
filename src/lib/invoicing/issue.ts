@@ -56,9 +56,10 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
 export async function loadCompany(
   organizationId: string,
   companyId: string,
+  buildingId: string,
 ): Promise<CompanyForInvoices | null> {
   return prisma.company.findFirst({
-    where: { id: companyId, organizationId },
+    where: { id: companyId, organizationId, OR: [{ buildingId: null }, { buildingId }] },
     select: COMPANY_INVOICE_FIELDS,
   });
 }

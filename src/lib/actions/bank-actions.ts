@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { buildingCompanies } from "@/lib/companies";
 import { prisma } from "@/lib/prisma";
 import { requireUser, canAccessBuilding, type CurrentUser } from "@/lib/current-user";
 import { logAction } from "@/lib/audit";
@@ -65,7 +66,7 @@ async function financeGuard(buildingId: string, companyId: string) {
   if (!user.permissions.canImportBank || !canAccessBuilding(user, buildingId)) {
     return { error: "Neturite teisės kelti banko išrašų." } as const;
   }
-  const company = await prisma.company.findFirst({ where: { id: companyId, organizationId: user.organizationId } });
+  const company = await prisma.company.findFirst({ where: { id: companyId, ...buildingCompanies(user.organizationId, buildingId) } });
   if (!company) return { error: "Įmonė nerasta." } as const;
   return { user, company } as const;
 }
@@ -81,7 +82,8 @@ const isoOf = (d: Date) => d.toISOString().slice(0, 10);
 
 /** Reads a statement and shows what would be recorded; nothing is saved yet. */
 export async function previewBankStatementAction(formData: FormData): Promise<BankPreview> {
-  const g = await financeGuard(String(formData.get("buildingId") ?? ""), String(formData.get("companyId") ?? ""));
+  const buildingId = String(formData.get("buildingId") ?? "");
+  const g = await financeGuard(buildingId, String(formData.get("companyId") ?? ""));
   if ("error" in g) return g;
   const { user, company } = g;
 
@@ -103,7 +105,7 @@ export async function previewBankStatementAction(formData: FormData): Promise<Ba
   const account = parsed.accounts.length === 1 ? parsed.accounts[0] : null;
   if (account && !company.ibans.includes(account)) {
     const owner = await prisma.company.findFirst({
-      where: { organizationId: user.organizationId, ibans: { has: account } },
+      where: { ...buildingCompanies(user.organizationId, buildingId), ibans: { has: account } },
       select: { name: true },
     });
     if (owner) {

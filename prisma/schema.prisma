@@ -28,6 +28,10 @@ model Company {
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   name           String
+  /// Objektas, kuriame ši įmonė rašo sąskaitas (savi rekvizitai, serijos, butai, skolos);
+  /// tuščia — visuose organizacijos objektuose.
+  buildingId     String?
+  building       Building?    @relation(fields: [buildingId], references: [id], onDelete: Cascade)
   sortOrder      Int          @default(0)
   /// Banko sąskaitos (IBAN be tarpų), į kurias mokama šiai įmonei — atpažįstamos iš išrašų.
   ibans          String[]     @default([])
@@ -68,7 +72,7 @@ model Company {
   rentAgreements RentAgreement[]
   services       CompanyService[]
 
-  @@unique([organizationId, name])
+  @@unique([organizationId, buildingId, name])
 }
 
 /// Who did what and when. actorName is a snapshot so entries stay readable
@@ -174,6 +178,7 @@ model Building {
   buildingAccess    BuildingAccess[]
   tariffMonths      TariffMonth[]
   electricityMonths ElectricityMonth[]
+  companies         Company[]
   supplierInvoices  SupplierInvoice[]
   commonMeters      CommonMeter[]
   invoices          Invoice[]

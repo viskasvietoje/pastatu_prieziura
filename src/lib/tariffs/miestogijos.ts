@@ -46,10 +46,12 @@ async function tableRow(pageUrl: string, tableId: number, columns: readonly stri
     params.set(`columns[${i}][search][value]`, name === "menuo" ? LT_MONTHS[month - 1] : name === "metai" ? String(year) : "");
     params.set(`columns[${i}][search][regex]`, "false");
   });
+  // Newest first and several rows: the month is picked out of them below, so a
+  // filter the table ignores (or matching loosely) cannot hand over another month.
   params.set("order[0][column]", "0");
-  params.set("order[0][dir]", "asc");
+  params.set("order[0][dir]", "desc");
   params.set("start", "0");
-  params.set("length", "1");
+  params.set("length", "50");
   params.set("search[value]", "");
   params.set("search[regex]", "false");
   params.set("wdtNonce", nonce);
@@ -64,7 +66,11 @@ async function tableRow(pageUrl: string, tableId: number, columns: readonly stri
     body: params.toString(),
   });
   if (!res.ok) throw new Error(`miestogijos.lt (lentelė #${tableId}): HTTP ${res.status}.`);
-  const row = ((await res.json()) as { data?: string[][] }).data?.[0];
+  const rows = ((await res.json()) as { data?: string[][] }).data ?? [];
+  const iMonth = columns.indexOf("menuo");
+  const iYear = columns.indexOf("metai");
+  const fold = (v: string | undefined) => String(v ?? "").replace(/<[^>]*>/g, "").trim().toLocaleLowerCase("lt");
+  const row = rows.find((r) => fold(r[iMonth]) === fold(LT_MONTHS[month - 1]) && fold(r[iYear]) === String(year));
   if (!row) throw new Error(`${year}-${String(month).padStart(2, "0")} kaina miestogijos.lt dar nepaskelbta.`);
   return row;
 }

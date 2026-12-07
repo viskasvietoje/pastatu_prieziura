@@ -56,7 +56,7 @@ async function guard(t: Target, manage: boolean) {
   ) {
     return { error: "Neteisingas mėnuo." } as const;
   }
-  const company = await loadCompany(user.organizationId, t.companyId);
+  const company = await loadCompany(user.organizationId, t.companyId, t.buildingId);
   if (!company) return { error: "Įmonė nerasta." } as const;
   if (kindOf(t) === "RENT" && !company.rentEnabled) return { error: "Šiai įmonei nuomos sąskaitos nerašomos." } as const;
   return { user, company } as const;

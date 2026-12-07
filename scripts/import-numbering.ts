@@ -59,7 +59,7 @@ async function main() {
   const prisma = new PrismaClient();
   try {
     const companies = await prisma.company.findMany({
-      select: { id: true, name: true, seriesRented: true, seriesSold: true, rentSeriesNoVat: true, rentSeriesVat: true, seriesStarts: true },
+      select: { id: true, name: true, building: { select: { name: true } }, seriesRented: true, seriesSold: true, rentSeriesNoVat: true, rentSeriesVat: true, seriesStarts: true },
     });
     console.log("Senoje sistemoje:");
     for (const [series, s] of [...bySeries].sort()) {
@@ -79,7 +79,7 @@ async function main() {
         const next = Math.max(written ?? 0, now ?? 0, target ?? 0) + 1;
         const set = target !== null && (now === null || target > now);
         console.log(
-          `${c.name} ${series}: čia įrašyta ${written ?? "—"}, nustatyta ${now ?? "—"}, senoje išsiųsta ${target ?? "—"} → kita ${series} - ${next}${set ? (apply ? "  [nustatyta]" : "  [būtų nustatyta]") : ""}`
+          `${c.name}${c.building ? ` (${c.building.name})` : ""} ${series}: čia įrašyta ${written ?? "—"}, nustatyta ${now ?? "—"}, senoje išsiųsta ${target ?? "—"} → kita ${series} - ${next}${set ? (apply ? "  [nustatyta]" : "  [būtų nustatyta]") : ""}`
         );
         if (set && apply) {
           await prisma.invoiceSeriesStart.upsert({

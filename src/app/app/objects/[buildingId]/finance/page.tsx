@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { buildingCompanies } from "@/lib/companies";
 import { requireUser } from "@/lib/current-user";
 import { requireBuilding } from "@/lib/building-guard";
 import { prisma } from "@/lib/prisma";
@@ -22,7 +23,7 @@ export default async function FinancePage({
 
   // Each company that issues invoices keeps its own ledger; UAB Ka29 (the first) by default.
   const companies = await prisma.company.findMany({
-    where: { organizationId: user.organizationId },
+    where: buildingCompanies(user.organizationId, buildingId),
     select: { id: true, name: true, rentEnabled: true },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
   });

@@ -90,7 +90,7 @@ async function main() {
     const mg = await prisma.supplierInvoice.findUnique({
       where: { buildingId_supplier_year_month: { buildingId: b.id, supplier: "MIESTO_GIJOS", year, month } },
     });
-    const utilities = await prisma.company.findFirst({ where: { organizationId: b.organizationId }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] });
+    const utilities = await prisma.company.findFirst({ where: { organizationId: b.organizationId, OR: [{ buildingId: null }, { buildingId: b.id }] }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] });
     const invoices = await prisma.invoice.findMany({
       where: { buildingId: b.id, companyId: utilities?.id, year, month },
       select: { status: true, source: true, unitId: true, unit: { select: { number: true, projectNumber: true, issueInvoice: true, invoiceFromYear: true, invoiceFromMonth: true, invoiceToYear: true, invoiceToMonth: true } }, lines: { select: { service: true, name: true, sumMilli: true } } },

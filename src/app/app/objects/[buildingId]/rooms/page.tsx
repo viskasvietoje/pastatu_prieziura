@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { buildingCompanies } from "@/lib/companies";
 import Link from "next/link";
 import { requireUser } from "@/lib/current-user";
 import { requireBuilding } from "@/lib/building-guard";
@@ -30,7 +31,7 @@ export default async function RoomsPage({
   });
   // „Nuomos kaina“ in the unit form: the rent terms of the company that writes rent invoices.
   const rentCompany = await prisma.company.findFirst({
-    where: { organizationId: user.organizationId, rentEnabled: true },
+    where: { ...buildingCompanies(user.organizationId, buildingId), rentEnabled: true },
     orderBy: { sortOrder: "asc" },
     select: { id: true },
   });

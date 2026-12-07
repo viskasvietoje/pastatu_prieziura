@@ -133,9 +133,10 @@ async function main() {
       }
       const building = buildings[0];
       const companyName = arg("company") ?? "UAB Ka29";
-      const company = await prisma.company.findUnique({
-        where: { organizationId_name: { organizationId: building.organizationId, name: companyName } },
-      });
+      const company = await prisma.company.findFirst({
+      where: { organizationId: building.organizationId, name: companyName, OR: [{ buildingId: null }, { buildingId: building.id }] },
+      orderBy: { buildingId: { sort: "asc", nulls: "last" } },
+    });
       if (!company) {
         console.error(`Įmonės „${companyName}“ nėra.`);
         process.exit(1);

@@ -531,6 +531,27 @@ docker compose exec app npm run import:numbering -- --legacy-db /app/import/app.
 
 Tą patį skaičių galima įrašyti ir ranka „Numeracija“ lange.
 
+**Fontanų Namai (UAB Romvista, senas projektas „Romvista E47“).** Įmonės
+priklauso objektui: UAB Ka29 ir UAB Romvista, kaip sutvarkytos iki šiol, yra
+Monopolio Namų (migracija jas priskiria objektui, kurio pavadinimas prasideda
+„Monopolio“). Fontanų Namai turi **savo** UAB Romvista — kiti rekvizitai,
+gavėjai, FON serija, butai ir skolos. Objektą (jei jo dar nėra), įmonę ir butus
+su sąskaitų eilutėmis sukuria, o šaltą, karštą vandenį, šildymą ir skaitiklio
+mokestį iš Monopolio Namų tarifų nukopijuoja (jau įrašytų kainų nekeičia):
+
+```
+docker compose exec app npm run import:units -- --legacy-db /app/import/app.db \
+  --legacy-project romvista --building "Fontanų Namai" --tariffs-from "Monopolio Namai"
+docker compose exec app npm run import:units -- --legacy-db /app/import/app.db \
+  --legacy-project romvista --building "Fontanų Namai" --tariffs-from "Monopolio Namai" --apply
+```
+
+Paskui `import:numbering` (žr. aukščiau) — FON tęs nuo paskutinės išsiųstos.
+
+**Miesto gijos.** Kasdien 12:00 įrašoma einamojo mėnesio preliminari šildymo ir
+karšto vandens kaina, o nuo 2 d. — praėjusio mėnesio galutinė. Tarifų
+lange mygtukas „Gauti iš Miesto gijos“ įrašo pasirinkto mėnesio kainas ranka.
+
 **Nuomos sąskaitos (UAB Ka29).** Sąskaitos lape jungiklis „Komunalinės ↔
 Nuoma“. Kiekvienam nuomojamam butui nustatomos nuomos sąlygos (nuomininkas,
 juridiniam — įm. kodas, PVM kodas, adresas; el. paštas; kaina be PVM; PVM 0 %

@@ -23,7 +23,7 @@ async function main() {
   // Invoice lines of each company, in order (as the migration sets them up).
   const [ka29, romvista] = await Promise.all(
     ["UAB Ka29", "UAB Romvista"].map((name) =>
-      prisma.company.findUniqueOrThrow({ where: { organizationId_name: { organizationId: organization.id, name } } })
+      prisma.company.findFirstOrThrow({ where: { organizationId: organization.id, name } })
     )
   );
   await prisma.companyService.createMany({

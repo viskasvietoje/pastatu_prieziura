@@ -254,11 +254,12 @@ async function main() {
       process.exit(1);
     }
     const building = buildings[0];
-    const company = await prisma.company.findUnique({
-      where: { organizationId_name: { organizationId: building.organizationId, name: companyName } },
+    const company = await prisma.company.findFirst({
+      where: { organizationId: building.organizationId, name: companyName, OR: [{ buildingId: null }, { buildingId: building.id }] },
+      orderBy: { buildingId: { sort: "asc", nulls: "last" } },
     });
     if (!company) {
-      const names = (await prisma.company.findMany({ where: { organizationId: building.organizationId } })).map((c) => c.name);
+      const names = (await prisma.company.findMany({ where: { organizationId: building.organizationId, OR: [{ buildingId: null }, { buildingId: building.id }] } })).map((c) => c.name);
       console.error(`Įmonės „${companyName}“ nėra. Yra: ${names.join(", ") || "—"}.`);
       process.exit(1);
     }
@@ -360,7 +361,8 @@ async function main() {
 
       if (!financeOnly && legacy.tariffs.length > 0) {
         const tariffs = legacy.tariffs.map((t) => ({ ...t, key: ymKey(yearMonthOf(t.validFrom).year, yearMonthOf(t.validFrom).month) }));
-        for (let key = tariffs[0].key; key <= nowKey; key++) {
+        // Up to the month just gone: the current one gets Miesto gijos' preliminary price, not the last legacy one.
+        for (let key = tariffs[0].key; key < nowKey; key++) {
           const t = [...tariffs].reverse().find((x) => x.key <= key)!;
           tariffRows.push({
             year: Math.floor(key / 12),

@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { buildingCompanies } from "@/lib/companies";
 import { canAccessBuilding, getCurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/prisma";
 import { centasCsv } from "@/lib/invoicing/centas-csv";
@@ -14,7 +15,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ buildin
   const q = request.nextUrl.searchParams;
   const m = /^(\d{4})-(\d{2})$/.exec(q.get("period") ?? "");
   const company = await prisma.company.findFirst({
-    where: { id: q.get("company") ?? "", organizationId: user.organizationId },
+    where: { id: q.get("company") ?? "", ...buildingCompanies(user.organizationId, buildingId) },
     select: { id: true, seriesSold: true },
   });
   if (!m || !company) return new Response("Nerasta", { status: 404 });

@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { buildingCompanies } from "@/lib/companies";
 import { requireUser } from "@/lib/current-user";
 import { requireBuilding } from "@/lib/building-guard";
 import { prisma } from "@/lib/prisma";
@@ -95,7 +96,7 @@ export default async function TariffsPage({
     l.service === "HEATING" || (/šild|sild/i.test(l.name) && !/bendr/i.test(l.name));
   // The apartments' own heating is billed by the utilities company (the first one, UAB Ka29).
   const utilities = await prisma.company.findFirst({
-    where: { organizationId: user.organizationId },
+    where: buildingCompanies(user.organizationId, buildingId),
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     select: { id: true },
   });
@@ -120,7 +121,7 @@ export default async function TariffsPage({
 
   // Each company bills its own services: its monthly tariff columns and its fixed prices.
   const companies = await prisma.company.findMany({
-    where: { organizationId: user.organizationId },
+    where: buildingCompanies(user.organizationId, buildingId),
     select: { id: true, name: true, services: { where: { active: true }, orderBy: { sortOrder: "asc" } } },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
   });

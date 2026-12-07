@@ -1,9 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { buildingCompanies } from "@/lib/companies";
 import { prisma } from "@/lib/prisma";
 import { requireUser, canAccessBuilding } from "@/lib/current-user";
 import { logAction } from "@/lib/audit";
+import { externalPrices, type ExternalPrices } from "@/lib/tariffs/sync";
 
 export type TariffActionResult = { error?: string; success?: string };
 
@@ -72,6 +74,25 @@ export async function saveTariffMonthAction(
   return { success: "Išsaugota." };
 }
 
+/**
+ * Fetches a month's prices from Miesto gijos (heating, hot water) and the
+ * Vilniaus vandenys list, for the tariff dialog to fill in — nothing is saved
+ * until the dialog is saved.
+ */
+export async function fetchExternalPricesAction(
+  buildingId: string,
+  year: number,
+  month: number
+): Promise<{ error?: string; prices?: ExternalPrices }> {
+  const { building } = await guard(buildingId);
+  if (!building) return { error: "Neturite teisės keisti tarifų." };
+  try {
+    return { prices: await externalPrices(year, month) };
+  } catch (err) {
+    return { error: (err as Error).message || "Nepavyko gauti kainų iš Miesto gijos." };
+  }
+}
+
 /** A company's fixed price of an invoice line (e.g. „Administravimo paslaugos“ €/m²); empty — from the month's tariffs. */
 export async function saveServicePriceAction(
   buildingId: string,
@@ -115,7 +136,7 @@ export async function addExtraChargeAction(
 ): Promise<TariffActionResult> {
   const { user, building } = await guard(buildingId);
   if (!building) return { error: "Neturite teisės keisti tarifų." };
-  const company = await prisma.company.findFirst({ where: { id: companyId, organizationId: user.organizationId }, select: { name: true } });
+  const company = await prisma.company.findFirst({ where: { id: companyId, ...buildingCompanies(user.organizationId, buildingId) }, select: { name: true } });
   if (!company) return { error: "Įmonė nerasta." };
 
   const name = String(fd.get("name") ?? "").trim();

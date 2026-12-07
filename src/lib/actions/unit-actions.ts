@@ -86,7 +86,7 @@ async function saveUnitRent(
 ): Promise<string | null> {
   if (amountMilli === undefined) return null;
   const company = await prisma.company.findFirst({
-    where: { organizationId, rentEnabled: true },
+    where: { organizationId, OR: [{ buildingId: null }, { buildingId: unit.buildingId }], rentEnabled: true },
     orderBy: { sortOrder: "asc" },
     select: { id: true },
   });
