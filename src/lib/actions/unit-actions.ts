@@ -64,6 +64,61 @@ function parseUnitFields(formData: FormData) {
   } as const;
 }
 
+/** „Nuomos kaina“ from the unit form: undefined = no field / left empty, null = invalid. */
+function parseRentPrice(formData: FormData): number | null | undefined {
+  if (formData.get("occupancyStatus") !== "RENTED") return undefined;
+  const raw = String(formData.get("rentPrice") ?? "").replace(/\s/g, "").replace(",", ".");
+  if (!raw) return undefined;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 1000) : null;
+}
+
+/**
+ * Saves the rent price typed in the unit form to the unit's rent terms (the
+ * company that writes rent invoices). A new agreement takes the tenant from the
+ * unit; an existing one only gets the new price. Returns a log fragment.
+ */
+async function saveUnitRent(
+  organizationId: string,
+  unit: { id: string; buildingId: string; type: UnitType },
+  fields: ReturnType<typeof parseUnitFields>,
+  amountMilli: number | undefined
+): Promise<string | null> {
+  if (amountMilli === undefined) return null;
+  const company = await prisma.company.findFirst({
+    where: { organizationId, rentEnabled: true },
+    orderBy: { sortOrder: "asc" },
+    select: { id: true },
+  });
+  if (!company) return null;
+  const key = { unitId_companyId: { unitId: unit.id, companyId: company.id } };
+  const existing = await prisma.rentAgreement.findUnique({ where: key, select: { amountMilli: true } });
+  const eur = (m: number) => `${(m / 1000).toFixed(2).replace(".", ",")} €`;
+  if (existing) {
+    if (existing.amountMilli === amountMilli) return null;
+    await prisma.rentAgreement.update({ where: key, data: { amountMilli } });
+    return `nuomos kaina: ${eur(existing.amountMilli)} → ${eur(amountMilli)}`;
+  }
+  const company_ = fields.ownerType === "COMPANY";
+  const now = currentCalendarMonth();
+  await prisma.rentAgreement.create({
+    data: {
+      buildingId: unit.buildingId,
+      unitId: unit.id,
+      companyId: company.id,
+      name: unit.type === "COMMERCIAL" ? "Patalpų nuoma" : "Buto nuoma",
+      amountMilli,
+      vatRate: 21,
+      fromMonth: `${now.year}-${String(now.month).padStart(2, "0")}`,
+      payerType: fields.ownerType,
+      payerName: fields.ownerName ?? "",
+      payerCode: company_ ? fields.ownerCompanyCode : null,
+      payerVatCode: company_ ? fields.ownerVatCode : null,
+    },
+  });
+  return `nuomos kaina: ${eur(amountMilli)}`;
+}
+
 const STATUS_LT: Record<string, string> = { VACANT: "Laisvas", RENTED: "Nuoma", SOLD: "Parduotas" };
 const OWNER_TYPE_LT: Record<string, string> = { INDIVIDUAL: "Fizinis asmuo", COMPANY: "Juridinis asmuo" };
 const TYPE_LT: Record<string, string> = { RESIDENTIAL: "Gyvenamoji", COMMERCIAL: "Komercinė" };
@@ -124,12 +179,14 @@ export async function createUnitAction(
   if (!building) return { error: "Objektas nerastas." };
 
   const fields = parseUnitFields(formData);
+  const rentPrice = parseRentPrice(formData);
 
   if (!fields.number || !Number.isFinite(fields.floor) || !Number.isFinite(fields.area) || fields.area <= 0) {
     return { error: "Patikrinkite patalpos numerį, aukštą ir plotą." };
   }
   const periodError = invoicePeriodError(fields);
   if (periodError) return { error: periodError };
+  if (rentPrice === null) return { error: "Neteisinga nuomos kaina." };
 
   const existing = await prisma.unit.findUnique({
     where: { buildingId_number: { buildingId, number: fields.number } },
@@ -141,10 +198,11 @@ export async function createUnitAction(
   const createdUnit = await prisma.unit.create({
     data: { buildingId, ...fields },
   });
+  const rentLog = await saveUnitRent(user.organizationId, createdUnit, fields, rentPrice);
   await logAction(
     actorOf(user),
     "unit.create",
-    `Sukurta patalpa ${fields.projectNumber ?? fields.number} objekte „${building.name}": ${unitDiff({}, fields)}`,
+    `Sukurta patalpa ${fields.projectNumber ?? fields.number} objekte „${building.name}": ${[unitDiff({}, fields), rentLog].filter(Boolean).join("; ")}`,
     { entityType: "unit", entityId: createdUnit.id }
   );
 
@@ -172,12 +230,14 @@ export async function updateUnitAction(
   }
 
   const fields = parseUnitFields(formData);
+  const rentPrice = parseRentPrice(formData);
 
   if (!fields.number || !Number.isFinite(fields.floor) || !Number.isFinite(fields.area) || fields.area <= 0) {
     return { error: "Patikrinkite patalpos numerį, aukštą ir plotą." };
   }
   const periodError = invoicePeriodError(fields);
   if (periodError) return { error: periodError };
+  if (rentPrice === null) return { error: "Neteisinga nuomos kaina." };
 
   const clash = await prisma.unit.findUnique({
     where: { buildingId_number: { buildingId: unit.buildingId, number: fields.number } },
@@ -206,7 +266,8 @@ export async function updateUnitAction(
       },
     });
   }
-  const changes = unitDiff(unit, fields);
+  const rentLog = await saveUnitRent(user.organizationId, { ...unit, type: fields.type }, fields, rentPrice);
+  const changes = [unitDiff(unit, fields), rentLog].filter(Boolean).join("; ");
   if (changes) {
     await logAction(
       actorOf(user),
@@ -218,5 +279,6 @@ export async function updateUnitAction(
 
   revalidatePath(`/app/objects/${unit.buildingId}/rooms`);
   revalidatePath(`/app/objects/${unit.buildingId}/readings`);
+  if (rentLog) revalidatePath(`/app/objects/${unit.buildingId}/billing`);
   return { success: true };
 }

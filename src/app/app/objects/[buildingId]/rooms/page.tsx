@@ -28,6 +28,17 @@ export default async function RoomsPage({
     },
     orderBy: [{ floor: "asc" }, { number: "asc" }],
   });
+  // „Nuomos kaina“ in the unit form: the rent terms of the company that writes rent invoices.
+  const rentCompany = await prisma.company.findFirst({
+    where: { organizationId: user.organizationId, rentEnabled: true },
+    orderBy: { sortOrder: "asc" },
+    select: { id: true },
+  });
+  const rents = rentCompany
+    ? await prisma.rentAgreement.findMany({ where: { buildingId, companyId: rentCompany.id }, select: { unitId: true, amountMilli: true } })
+    : [];
+  const rentOf = new Map(rents.map((r) => [r.unitId, r.amountMilli]));
+  const rows = units.map((u) => ({ ...u, rentAmountMilli: rentOf.get(u.id) ?? null }));
 
   return (
     <>
@@ -38,7 +49,7 @@ export default async function RoomsPage({
         actions={
           <>
             <span className="muted">{units.length} patalpos</span>
-            {user.permissions.canManageUnits && <NewUnitForm buildingId={buildingId} />}
+            {user.permissions.canManageUnits && <NewUnitForm buildingId={buildingId} rentEnabled={!!rentCompany} />}
           </>
         }
       />
@@ -49,7 +60,7 @@ export default async function RoomsPage({
             Šiame objekte dar nėra pridėtų patalpų.
           </div>
         ) : (
-          <UnitsTable units={units} buildingId={buildingId} canManageUnits={user.permissions.canManageUnits} />
+          <UnitsTable units={rows} buildingId={buildingId} canManageUnits={user.permissions.canManageUnits} rentEnabled={!!rentCompany} />
         )}
 
         <div className="foot" style={{ borderTop: 0, paddingInline: 0 }}>

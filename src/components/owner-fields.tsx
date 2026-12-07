@@ -6,7 +6,10 @@ import { useId } from "react";
 export function OwnerFields({
   defaults,
   tenant = false,
+  afterName,
 }: {
+  /** Shown right under the name row (e.g. the rent price of a rented unit). */
+  afterName?: React.ReactNode;
   /** The unit is rented: the person is the tenant, not the owner. */
   tenant?: boolean;
   defaults?: {
@@ -43,6 +46,7 @@ export function OwnerFields({
           </label>
         </div>
       </div>
+      {afterName}
 
       <div className="company-fields">
         <div className="auth-field">

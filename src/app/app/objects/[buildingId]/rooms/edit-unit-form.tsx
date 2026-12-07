@@ -12,8 +12,10 @@ import type { UnitRow } from "./units-table";
 export function EditUnitForm({
   unit,
   onClose,
+  rentEnabled = false,
 }: {
   unit: UnitRow;
+  rentEnabled?: boolean;
   buildingId: string;
   onClose: () => void;
 }) {
@@ -45,7 +47,7 @@ export function EditUnitForm({
         {state.error && <div className="auth-error">{state.error}</div>}
 
         <form action={formAction}>
-          <UnitFields defaults={unit} />
+          <UnitFields defaults={unit} rentEnabled={rentEnabled} />
 
           <div className="uf-actions">
             <button type="button" className="btn" onClick={onClose}>

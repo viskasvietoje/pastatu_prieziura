@@ -10,7 +10,16 @@ import type { UnitRow } from "./units-table";
  * The full set of unit fields, shared by the create and edit forms so the
  * two can never drift apart — adding a field here adds it to both.
  */
-export function UnitFields({ defaults }: { defaults?: Partial<UnitRow> }) {
+const eur = (milli: number | null | undefined) => (milli == null ? "" : (milli / 1000).toFixed(2).replace(".", ","));
+
+export function UnitFields({
+  defaults,
+  rentEnabled = false,
+}: {
+  defaults?: Partial<UnitRow>;
+  /** The organisation writes rent invoices: a rented unit gets a „Nuomos kaina“ field. */
+  rentEnabled?: boolean;
+}) {
   const id = useId();
   const [issue, setIssue] = useState(defaults?.issueInvoice ?? false);
   const [track, setTrack] = useState(defaults?.trackElectricity ?? true);
@@ -56,6 +65,21 @@ export function UnitFields({ defaults }: { defaults?: Partial<UnitRow> }) {
         <StatusPicker defaultValue={defaults?.occupancyStatus} onChange={setStatus} />
         <OwnerFields
           tenant={status === "RENTED"}
+          afterName={
+            rentEnabled && status === "RENTED" ? (
+              <div className="auth-field uf-rent">
+                <label htmlFor={`${id}-rentPrice`}>Nuomos kaina per mėn., € be PVM</label>
+                <input
+                  id={`${id}-rentPrice`}
+                  name="rentPrice"
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="0,00"
+                  defaultValue={eur(defaults?.rentAmountMilli)}
+                />
+              </div>
+            ) : null
+          }
           defaults={{
             ownerName: defaults?.ownerName,
             ownerType: defaults?.ownerType,

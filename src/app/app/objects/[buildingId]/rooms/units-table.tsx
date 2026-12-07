@@ -30,6 +30,8 @@ export type UnitRow = {
   uniqueNumber: string | null;
   invoiceEmail: string | null;
   occupants: OccupantRow[];
+  /** Monthly rent without VAT (rent terms of the rent-invoicing company), if set. */
+  rentAmountMilli?: number | null;
 };
 
 const TYPE_LABEL: Record<UnitRow["type"], string> = {
@@ -91,10 +93,12 @@ export function UnitsTable({
   units,
   buildingId,
   canManageUnits,
+  rentEnabled = false,
 }: {
   units: UnitRow[];
   buildingId: string;
   canManageUnits: boolean;
+  rentEnabled?: boolean;
 }) {
   const [sortKey, setSortKey] = useState<SortKey>("projectNumber");
   const [sortDir, setSortDir] = useState<1 | -1>(1);
@@ -185,7 +189,7 @@ export function UnitsTable({
       </div>
 
       {editingUnit && (
-        <EditUnitForm unit={editingUnit} buildingId={buildingId} onClose={() => setEditingId(null)} />
+        <EditUnitForm unit={editingUnit} buildingId={buildingId} rentEnabled={rentEnabled} onClose={() => setEditingId(null)} />
       )}
     </>
   );
