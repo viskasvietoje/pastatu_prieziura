@@ -52,6 +52,11 @@ model Company {
   seriesSold     String?
   vatRented      Int?
   vatSold        Int?
+  /// Rašomos ir nuomos sąskaitos (Sąskaitos → „Nuoma“); serijos: 0 % ir 21 % PVM.
+  rentEnabled    Boolean      @default(false)
+  rentSeriesNoVat String?
+  rentSeriesVat  String?
+  seriesStarts   InvoiceSeriesStart[]
 
   createdAt      DateTime     @default(now())
 
@@ -60,6 +65,7 @@ model Company {
   adjustments LedgerAdjustment[]
   bankStatements BankStatement[]
   extraCharges   ExtraCharge[]
+  rentAgreements RentAgreement[]
   services       CompanyService[]
 
   @@unique([organizationId, name])
@@ -176,6 +182,7 @@ model Building {
   ledgerAdjustments LedgerAdjustment[]
   bankStatements    BankStatement[]
   extraCharges      ExtraCharge[]
+  rentAgreements RentAgreement[]
   esoStatements     EsoStatement[]
 }
 
@@ -245,6 +252,7 @@ model Unit {
   ledgerAdjustments LedgerAdjustment[]
   occupants         UnitOccupant[]
   extraCharges      ExtraCharge[]
+  rentAgreements RentAgreement[]
 
   @@unique([buildingId, number])
 }
@@ -498,6 +506,59 @@ enum InvoiceSource {
   SHEETS // istorinė suma iš A/B/C Buh lapo (be eilučių)
 }
 
+enum InvoiceKind {
+  UTILITIES
+  RENT
+}
+
+/// Paskutinis jau panaudotas serijos numeris (perkeltas iš senos sistemos / nustatytas ranka):
+/// kitas numeris = didesnis iš šio ir didžiausio įrašytos sąskaitos numerio + 1.
+model InvoiceSeriesStart {
+  companyId     String
+  company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  series        String
+  lastNumber    Int
+  updatedByName String?
+  updatedAt     DateTime @updatedAt
+
+  @@id([companyId, series])
+}
+
+/// Buto nuomos sąlygos: kiekvieną mėnesį rašoma nuomos sąskaita.
+model RentAgreement {
+  id         String   @id @default(cuid())
+  buildingId String
+  building   Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  unitId     String
+  unit       Unit     @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  companyId  String
+  company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  active     Boolean  @default(true)
+  /// Eilutė sąskaitoje.
+  name       String   @default("Patalpų nuoma")
+  /// Mėnesio kaina be PVM.
+  amountMilli Int
+  vatRate    Int      @default(21) // 0 | 21
+  /// Nuo / iki kurio mėnesio („2026-11“); tuščia — be ribos.
+  fromMonth  String?
+  toMonth    String?
+
+  /// Mokėtojas (nuomininkas) ir jo rekvizitai.
+  payerType     UnitOwnerType @default(INDIVIDUAL)
+  payerName     String
+  payerCode     String?
+  payerVatCode  String?
+  payerAddress  String?
+  invoiceEmail  String?
+  bccEmails     String[]      @default([])
+
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([unitId, companyId])
+  @@index([buildingId, companyId])
+}
+
 enum InvoiceStatus {
   DRAFT
   ISSUED
@@ -518,6 +579,8 @@ model Invoice {
   year  Int
   month Int
 
+  /// Komunalinė ar nuomos sąskaita (atskiros serijos, nuoma — ne finansų skoloje).
+  kind      InvoiceKind @default(UTILITIES)
   series    String? // MNK | KMN
   number    Int?
   /// Numeris (ir data) įvesti ranka — importai jų nekeičia.

@@ -1,6 +1,7 @@
 import {
   blockingReason,
-  computeInvoiceDrafts,
+  computeDrafts,
+  type InvoiceKind,
   type CompanyForInvoices,
 } from "@/lib/invoicing/compute";
 import {
@@ -40,7 +41,8 @@ export const bulkKey = (
   companyId: string,
   year: number,
   month: number,
-) => `${buildingId}|${companyId}|${year}-${month}`;
+  kind: InvoiceKind = "UTILITIES",
+) => `${buildingId}|${companyId}|${year}-${month}|${kind}`;
 
 const PAUSE_MS = 2500;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -66,15 +68,17 @@ export async function startBulk(p: {
   company: CompanyForInvoices;
   year: number;
   month: number;
+  kind?: InvoiceKind;
   send: boolean;
   unitIds?: string[];
 }): Promise<BulkProgress> {
-  const key = bulkKey(p.buildingId, p.company.id, p.year, p.month);
+  const kind = p.kind ?? "UTILITIES";
+  const key = bulkKey(p.buildingId, p.company.id, p.year, p.month, kind);
   const running = jobs.get(key);
   if (running && !running.finishedAt) return publicOf(running);
 
   const drafts = (
-    await computeInvoiceDrafts(p.buildingId, p.company, p.year, p.month)
+    await computeDrafts(kind, p.buildingId, p.company, p.year, p.month)
   ).filter((d) => !p.unitIds || p.unitIds.includes(d.unitId));
   const job: Job = {
     key,
@@ -139,7 +143,7 @@ export async function startBulk(p: {
     await logAction(
       p.actor,
       "invoice.bulk",
-      `${p.company.name}: ${p.year}-${String(p.month).padStart(2, "0")} — išrašyta ${job.issued}, išsiųsta ${job.sent}, praleista ${job.skipped}, klaidų ${job.failed.length}${job.stopped ? " (sustabdyta)" : ""}`,
+      `${p.company.name}${kind === "RENT" ? " (nuoma)" : ""}: ${p.year}-${String(p.month).padStart(2, "0")} — išrašyta ${job.issued}, išsiųsta ${job.sent}, praleista ${job.skipped}, klaidų ${job.failed.length}${job.stopped ? " (sustabdyta)" : ""}`,
       { entityType: "building", entityId: p.buildingId },
     ).catch(() => {});
   })().catch((err) => {

@@ -518,6 +518,26 @@ serijos) laikomi lentelėje `Company`; abi įmonės užpildytos migracijomis:
   bendroms reikmėms kainos imamos iš „Tarifai“ (apskaičiuotos — Tab įrašo
   siūlomą). Numeriai tęsia didžiausią perkeltą ROM numerį.
 
+**Numeracija.** Kita sąskaita gauna didesnį iš: didžiausio čia įrašytos
+sąskaitos numerio ir „paskutinio panaudoto numerio“ (Sąskaitos →
+„Numeracija“) + 1. Kad numeracija tęstųsi nuo senoje sistemoje paskutinių
+**išsiųstų** sąskaitų (Ka29 MNK/KMN ir Romvista ROM), perkelkite ją iš senos
+sistemos duomenų bazės (pirmiau be `--apply` — tik parodo):
+
+```
+docker compose exec app npm run import:numbering -- --legacy-db /app/import/app.db
+docker compose exec app npm run import:numbering -- --legacy-db /app/import/app.db --apply
+```
+
+Tą patį skaičių galima įrašyti ir ranka „Numeracija“ lange.
+
+**Nuomos sąskaitos (UAB Ka29).** Sąskaitos lape jungiklis „Komunalinės ↔
+Nuoma“. Kiekvienam nuomojamam butui nustatomos nuomos sąlygos (nuomininkas,
+juridiniam — įm. kodas, PVM kodas, adresas; el. paštas; kaina be PVM; PVM 0 %
+arba 21 %; nuo / iki mėnesio). Dvi atskiros serijos — 0 % ir 21 % PVM —
+nurodomos „Numeracija“ lange, numeriai prasideda nuo 1. Nuomos sąskaitos kol
+kas į finansų skolą neįtraukiamos.
+
 ## Backblaze B2 – sąskaitų PDF saugykla
 
 Visi sąskaitų PDF saugomi **privačiame** B2 bucket'e. Naršyklė jų tiesiogiai

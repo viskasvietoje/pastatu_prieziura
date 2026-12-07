@@ -10,7 +10,8 @@ import {
   stopBulkAction,
 } from "@/lib/actions/invoicing-actions";
 import type { BulkProgress } from "@/lib/invoicing/bulk";
-import type { ExistingInvoice, InvoiceIssue } from "@/lib/invoicing/compute";
+import type { ExistingInvoice, InvoiceIssue, InvoiceKind, RentTerms } from "@/lib/invoicing/compute";
+import { KindSwitch, NumberingDialog, RentDialog } from "./rent-dialogs";
 import { MONTHS_LT } from "@/lib/readings";
 import { CloseIcon } from "@/components/icons";
 import { CompanyTabs, type CompanyTab } from "@/components/company-tabs";
@@ -37,6 +38,8 @@ export type BillingRow = {
   issues: InvoiceIssue[];
   blocked: string | null;
   existing: ExistingInvoice | null;
+  /** Rent invoices: the unit's terms. */
+  rent: RentTerms | null;
 };
 
 /** Sent; ready (written, or every figure known); data missing. */
@@ -55,6 +58,8 @@ const sendable = (r: BillingRow) =>
 type Filter = "all" | State | "failed" | "noEmail";
 
 export function BillingView({
+  kind,
+  rentEnabled,
   buildingId,
   companies,
   companyId,
@@ -65,8 +70,11 @@ export function BillingView({
   sentMonths,
   rows,
   emailReady,
+  emailHint,
   canManage,
 }: {
+  kind: InvoiceKind;
+  rentEnabled: boolean;
   buildingId: string;
   companies: CompanyTab[];
   companyId: string | null;
@@ -77,12 +85,16 @@ export function BillingView({
   sentMonths: string[];
   rows: BillingRow[];
   emailReady: boolean;
+  emailHint: string;
   canManage: boolean;
 }) {
   const router = useRouter();
   const year = Number(period.slice(0, 4));
   const month = Number(period.slice(5, 7));
-  const target = useMemo(() => ({ buildingId, companyId: companyId ?? "", year, month }), [buildingId, companyId, year, month]);
+  const rentMode = kind === "RENT";
+  const target = useMemo(() => ({ buildingId, companyId: companyId ?? "", year, month, kind }), [buildingId, companyId, year, month, kind]);
+  const [rentFor, setRentFor] = useState<string | null>(null);
+  const [numbering, setNumbering] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
@@ -90,10 +102,11 @@ export function BillingView({
   const [bulk, setBulk] = useState<BulkProgress | null>(null);
   const [, startTransition] = useTransition();
 
-  const go = (next: { company?: string; period?: string }) => {
+  const go = (next: { company?: string; period?: string; kind?: InvoiceKind }) => {
     const q = new URLSearchParams();
     const c = next.company ?? companyId ?? "";
     if (c && c !== companies[0]?.id) q.set("company", c);
+    if ((next.kind ?? kind) === "RENT") q.set("kind", "rent");
     q.set("period", next.period ?? period);
     router.push(`?${q}`, { scroll: false });
   };
@@ -149,7 +162,7 @@ export function BillingView({
   function sendAll() {
     if (
       !confirm(
-        `Išsiųsti ${toSend} sąskaitų už ${periodLabel(period).toLowerCase()}?\n\nNeišrašytos pirmiau išrašomos. Laiškai siunčiami po vieną (~${Math.max(1, Math.ceil((toSend * 3) / 60))} min.); jau išsiųstos praleidžiamos.`
+        `Išsiųsti ${toSend} ${rentMode ? "nuomos " : ""}sąskaitų už ${periodLabel(period).toLowerCase()}?\n\nNeišrašytos pirmiau išrašomos. Laiškai siunčiami po vieną (~${Math.max(1, Math.ceil((toSend * 3) / 60))} min.); jau išsiųstos praleidžiamos.`
       )
     )
       return;
@@ -175,6 +188,7 @@ export function BillingView({
     <>
       <CompanyTabs companies={companies} activeId={companyId} label="Išrašytos sąskaitos" />
       <div className="finance-toolbar billing-toolbar">
+        {rentEnabled && <KindSwitch kind={kind} onChange={(k) => go({ kind: k })} />}
         <MonthPicker
           label="Už mėnesį"
           value={period}
@@ -185,6 +199,10 @@ export function BillingView({
         />
         {companyConfigured && (
           <div className="finance-actions">
+            <button type="button" className="btn" onClick={() => setNumbering(true)} title="Serijos ir nuo kurio numerio tęsiama">
+              Numeracija
+            </button>
+            {!rentMode && (
             <a
               className="btn"
               href={`/app/objects/${buildingId}/billing/csv?company=${encodeURIComponent(companyId ?? "")}&period=${period}`}
@@ -192,12 +210,13 @@ export function BillingView({
             >
               Atsisiųsti CSV
             </a>
+            )}
             {canManage && (
               <button
                 type="button"
                 className="btn primary"
                 disabled={running || toSend === 0 || !emailReady}
-                title={emailReady ? undefined : "Serveryje nesukonfigūruotas el. pašto siuntimas (SMTP2GO_API_KEY)"}
+                title={emailReady ? undefined : `El. pašto siuntimas nesukonfigūruotas: ${emailHint}`}
                 onClick={sendAll}
               >
                 Siųsti sąskaitas ({toSend})
@@ -210,7 +229,7 @@ export function BillingView({
       {!companyConfigured && <div className="panel billing-empty">Šiai įmonei sąskaitų serijos dar nenustatytos — sąskaitos čia neišrašomos.</div>}
       {companyConfigured && !emailReady && (
         <div className="billing-banner warn">
-          El. pašto siuntimas serveryje nesukonfigūruotas (trūksta <code>SMTP2GO_API_KEY</code>). Sąskaitas galima išrašyti, bet ne išsiųsti.
+          El. pašto siuntimas nesukonfigūruotas ({emailHint}). Sąskaitas galima išrašyti, bet ne išsiųsti.
         </div>
       )}
 
@@ -255,7 +274,9 @@ export function BillingView({
       {companyConfigured && (
         <div className="panel">
           <div className="panel-title">
-            <h3>Siuntimo eilė · {periodLabel(period).toLowerCase()}</h3>
+            <h3>
+              {rentMode ? "Nuomos sąskaitos" : "Siuntimo eilė"} · {periodLabel(period).toLowerCase()}
+            </h3>
             {notice ? (
               <span className={`notice ${notice.error ? "error" : "success"}`} role="status">
                 {notice.text}
@@ -290,6 +311,7 @@ export function BillingView({
                 <tr>
                   <th>Butas</th>
                   <th>Gavėjas</th>
+                  {rentMode && <th>Nuoma</th>}
                   <th>Nr.</th>
                   <th className="num">Suma</th>
                   <th className="num">Mokėti</th>
@@ -300,8 +322,8 @@ export function BillingView({
               <tbody>
                 {shown.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="muted" style={{ padding: 16, textAlign: "center" }}>
-                      Nėra sąskaitų.
+                    <td colSpan={rentMode ? 8 : 7} className="muted" style={{ padding: 16, textAlign: "center" }}>
+                      {rentMode ? "Nėra nuomojamų butų — nuomininkus nurodykite „Patalpos“." : "Nėra sąskaitų."}
                     </td>
                   </tr>
                 )}
@@ -328,6 +350,25 @@ export function BillingView({
                           {r.bcc.length ? ` · BCC ${r.bcc.length}` : ""}
                         </div>
                       </td>
+                      {rentMode && (
+                        <td className="nowrap">
+                          {r.rent?.id ? (
+                            <>
+                              {money(r.rent.amountMilli)} <span className="muted small-note">+ {r.rent.vatRate} % PVM</span>
+                              {!r.rent.active && <div className="muted small-note">išjungta</div>}
+                            </>
+                          ) : (
+                            <span className="muted">nenustatyta</span>
+                          )}
+                          {canManage && (
+                            <div>
+                              <button type="button" className="link-btn small-note" onClick={() => setRentFor(r.unitId)}>
+                                {r.rent?.id ? "Keisti sąlygas" : "Nustatyti sąlygas"}
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      )}
                       <td className="nowrap">{ex?.label ?? <span className="muted">—</span>}</td>
                       <td className="num">{money(ex?.grandTotalMilli ?? r.grandTotalMilli)}</td>
                       <td className="num">
@@ -358,11 +399,45 @@ export function BillingView({
           companyId={companyId}
           period={period}
           target={target}
+          onRentTerms={rentMode && canManage ? () => setRentFor(open.unitId) : undefined}
           canManage={canManage && !running}
           emailReady={emailReady}
           onClose={() => setOpenId(null)}
           onDone={(text, error) => {
             setNotice({ text, error });
+            router.refresh();
+          }}
+        />
+      )}
+      {rentFor && companyId && (() => {
+        const r = rows.find((x) => x.unitId === rentFor);
+        return r?.rent ? (
+          <RentDialog
+            buildingId={buildingId}
+            companyId={companyId}
+            unitId={r.unitId}
+            code={r.code}
+            terms={r.rent}
+            onClose={() => setRentFor(null)}
+            onSaved={() => {
+              setRentFor(null);
+              setNotice({ text: `✓ ${r.code}: nuomos sąlygos išsaugotos` });
+              router.refresh();
+            }}
+          />
+        ) : null;
+      })()}
+      {numbering && companyId && (
+        <NumberingDialog
+          buildingId={buildingId}
+          companyId={companyId}
+          companyName={companies.find((c) => c.id === companyId)?.name ?? ""}
+          kind={kind}
+          canManage={canManage}
+          onClose={() => setNumbering(false)}
+          onSaved={() => {
+            setNumbering(false);
+            setNotice({ text: "✓ Numeracija išsaugota" });
             router.refresh();
           }}
         />
@@ -405,6 +480,7 @@ function InvoiceDialog({
   companyId,
   period,
   target,
+  onRentTerms,
   canManage,
   emailReady,
   onClose,
@@ -414,7 +490,8 @@ function InvoiceDialog({
   buildingId: string;
   companyId: string;
   period: string;
-  target: { buildingId: string; companyId: string; year: number; month: number };
+  target: { buildingId: string; companyId: string; year: number; month: number; kind: InvoiceKind };
+  onRentTerms?: () => void;
   canManage: boolean;
   emailReady: boolean;
   onClose: () => void;
@@ -436,6 +513,8 @@ function InvoiceDialog({
   const pdfUrl = ex?.pdfKey ? `/app/invoices/${ex.id}/pdf` : null;
   // Always a full invoice: the stored one (old system, no PDF) or what would be written now („—“ where data is missing).
   const previewUrl = `/app/objects/${buildingId}/billing/preview?company=${encodeURIComponent(companyId)}&y=${target.year}&m=${target.month}&unit=${r.unitId}${
+    target.kind === "RENT" ? "&kind=RENT" : ""
+  }${
     ex && !ex.pdfKey ? `&invoice=${ex.id}` : ""
   }`;
   const frame = pdfUrl ? `${pdfUrl}?v=${ex!.version}` : previewUrl;
@@ -477,6 +556,11 @@ function InvoiceDialog({
             </div>
           </div>
           <div className="pdf-preview-actions">
+            {onRentTerms && (
+              <button type="button" className="btn" onClick={onRentTerms}>
+                Nuomos sąlygos
+              </button>
+            )}
             {pdfUrl && (
               <a href={`${pdfUrl}?download=1`} className="btn pdf-download">
                 Atsisiųsti

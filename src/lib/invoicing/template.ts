@@ -8,6 +8,8 @@ import type { CompanyForInvoices, DraftLine } from "@/lib/invoicing/compute";
  * under "Suma Eur"). The same HTML is shown as a preview and printed to PDF.
  */
 export type InvoiceDocument = {
+  /** Rent: "Už … mėn. nuomą", no opening balance. */
+  kind?: "UTILITIES" | "RENT";
   company: CompanyForInvoices;
   /** "MNK - 10169"; null on a preview before a number is given. */
   numberLabel: string | null;
@@ -178,7 +180,7 @@ ${doc.watermark ? `<div class="wm">${esc(doc.watermark)}</div>` : ""}
 </div>
 <div class="title">
   <div>PVM SĄSKAITA FAKTŪRA${doc.numberLabel ? ` Nr. ${esc(doc.numberLabel)}` : ""}</div>
-  <div>Už ${doc.year} m. ${GENITIVE_MONTHS[doc.month - 1]} mėn. suteiktas paslaugas</div>
+  <div>Už ${doc.year} m. ${GENITIVE_MONTHS[doc.month - 1]} mėn. ${doc.kind === "RENT" ? "nuomą" : "suteiktas paslaugas"}</div>
   <div>${esc(doc.issueDate)}</div>
 </div>
 <div class="strip">
@@ -195,7 +197,7 @@ ${doc.watermark ? `<div class="wm">${esc(doc.watermark)}</div>` : ""}
   ${totalRow("Viso", money(doc.totalMilli))}
   ${totalRow(doc.vatRate === null ? "PVM" : `PVM ${doc.vatRate}%`, money(doc.vatMilli))}
   ${totalRow("Bendra suma", money(doc.grandTotalMilli))}
-  ${totalRow(doc.openingBalanceMilli !== null && doc.openingBalanceMilli < 0 ? "Permoka" : "Pradinė skola", money(doc.openingBalanceMilli))}
+  ${doc.kind === "RENT" ? "" : totalRow(doc.openingBalanceMilli !== null && doc.openingBalanceMilli < 0 ? "Permoka" : "Pradinė skola", money(doc.openingBalanceMilli))}
   ${totalRow("Viso mokėti", money(doc.payableMilli), true)}
 </div>
 <div class="due">Sąskaitos apmokėjimo terminas &nbsp; ${esc(doc.dueDate)}</div>

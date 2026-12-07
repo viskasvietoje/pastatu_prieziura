@@ -8,9 +8,10 @@ import {
   COMPANY_INVOICE_FIELDS,
   blockingReason,
   companyInvoices,
-  computeInvoiceDrafts,
+  computeDrafts,
+  type InvoiceKind,
 } from "@/lib/invoicing/compute";
-import { emailConfigured } from "@/lib/invoicing/email";
+import { emailConfigured, emailSetupHint } from "@/lib/invoicing/email";
 import { todayVilnius } from "@/lib/invoicing/issue";
 import { BillingView, type BillingRow } from "./billing-view";
 
@@ -19,10 +20,10 @@ export default async function BillingPage({
   searchParams,
 }: {
   params: Promise<{ buildingId: string }>;
-  searchParams: Promise<{ company?: string; period?: string }>;
+  searchParams: Promise<{ company?: string; period?: string; kind?: string }>;
 }) {
   const { buildingId } = await params;
-  const { company: companyParam, period } = await searchParams;
+  const { company: companyParam, period, kind: kindParam } = await searchParams;
   const user = await requireUser();
   if (!user.permissions.canViewFinance) notFound();
   const building = await requireBuilding(user, buildingId);
@@ -33,6 +34,8 @@ export default async function BillingPage({
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
   });
   const company = companies.find((c) => c.id === companyParam) ?? companies[0];
+  // Komunalinės ↔ Nuoma (only companies that write rent invoices).
+  const kind: InvoiceKind = kindParam === "rent" && company?.rentEnabled ? "RENT" : "UTILITIES";
 
   // Invoices are written after the month: the previous month by default.
   const today = todayVilnius();
@@ -49,10 +52,10 @@ export default async function BillingPage({
   const latest = `${prev.getUTCFullYear()}-${String(prev.getUTCMonth() + 1).padStart(2, "0")}`;
 
   await syncCurrentOccupants({ buildingId });
-  const configured = company ? companyInvoices(company) : false;
+  const configured = company ? companyInvoices(company, kind) : false;
   const drafts =
     company && configured
-      ? await computeInvoiceDrafts(buildingId, company, year, month)
+      ? await computeDrafts(kind, buildingId, company, year, month)
       : [];
   const rows: BillingRow[] = drafts.map((d) => ({
     unitId: d.unitId,
@@ -69,13 +72,14 @@ export default async function BillingPage({
     issues: d.issues,
     blocked: blockingReason(d),
     existing: d.existing,
+    rent: d.rent ?? null,
   }));
 
   // Tabs count the month's written invoices; the calendar marks months already sent.
   const [perCompany, sent] = await Promise.all([
-    prisma.invoice.groupBy({ by: ["companyId"], where: { buildingId, year, month }, _count: true }),
+    prisma.invoice.groupBy({ by: ["companyId"], where: { buildingId, year, month, kind }, _count: true }),
     company
-      ? prisma.invoice.groupBy({ by: ["year", "month"], where: { buildingId, companyId: company.id, sentAt: { not: null } } })
+      ? prisma.invoice.groupBy({ by: ["year", "month"], where: { buildingId, companyId: company.id, kind, sentAt: { not: null } } })
       : Promise.resolve([]),
   ]);
   const countOf = (id: string) => perCompany.find((g) => g.companyId === id)?._count || null;
@@ -88,7 +92,9 @@ export default async function BillingPage({
         subtitle={`${building.address}, ${building.city}`}
       />
       <BillingView
-        key={`${company?.id}|${current}`}
+        key={`${company?.id}|${current}|${kind}`}
+        kind={kind}
+        rentEnabled={!!company?.rentEnabled}
         buildingId={buildingId}
         companies={companies.map((c) => ({ id: c.id, name: c.name, count: countOf(c.id) }))}
         companyId={company?.id ?? null}
@@ -99,6 +105,7 @@ export default async function BillingPage({
         sentMonths={sent.map((g) => `${g.year}-${String(g.month).padStart(2, "0")}`)}
         rows={rows}
         emailReady={emailConfigured(company?.senderEmail)}
+        emailHint={emailSetupHint(company?.senderEmail)}
         canManage={user.permissions.canManageFinance}
       />
     </>

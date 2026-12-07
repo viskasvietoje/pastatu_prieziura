@@ -5,7 +5,8 @@ import { loadInvoicePdf, storeInvoicePdf } from "@/lib/storage/invoice-pdf";
 import {
   COMPANY_INVOICE_FIELDS,
   blockingReason,
-  computeInvoiceDrafts,
+  computeDrafts,
+  type InvoiceKind,
   splitEmails,
   type CompanyForInvoices,
   type InvoiceDraft,
@@ -71,6 +72,7 @@ export function documentFor(
   opts: { numberLabel: string | null; issueDate: string; watermark?: string },
 ): InvoiceDocument {
   return {
+    kind: d.kind,
     company,
     numberLabel: opts.numberLabel,
     year,
@@ -92,6 +94,20 @@ export function documentFor(
   };
 }
 
+/** The last number used in a series: the highest written invoice, or the one carried over (InvoiceSeriesStart). */
+export async function lastNumber(companyId: string, series: string): Promise<{ written: number | null; carried: number | null }> {
+  const [max, start] = await Promise.all([
+    prisma.invoice.aggregate({ where: { companyId, series }, _max: { number: true } }),
+    prisma.invoiceSeriesStart.findUnique({ where: { companyId_series: { companyId, series } } }),
+  ]);
+  return { written: max._max.number ?? null, carried: start?.lastNumber ?? null };
+}
+
+export async function nextNumber(companyId: string, series: string) {
+  const l = await lastNumber(companyId, series);
+  return Math.max(l.written ?? 0, l.carried ?? 0) + 1;
+}
+
 /**
  * Writes one unit's invoice for the service month: gives the next number of
  * its series, prints the PDF, stores it and records the invoice with its
@@ -105,14 +121,16 @@ export async function issueInvoice(p: {
   unitId: string;
   year: number;
   month: number;
+  kind?: InvoiceKind;
   rewrite?: boolean;
   draft?: InvoiceDraft;
 }): Promise<{ invoiceId: string; label: string; created: boolean }> {
+  const kind = p.draft?.kind ?? p.kind ?? "UTILITIES";
   return serial(async () => {
     const draft =
       p.draft ??
       (
-        await computeInvoiceDrafts(p.buildingId, p.company, p.year, p.month)
+        await computeDrafts(kind, p.buildingId, p.company, p.year, p.month)
       ).find((d) => d.unitId === p.unitId);
     if (!draft)
       throw new InvoiceError("Šiam butui šį mėnesį sąskaita nerašoma.");
@@ -123,6 +141,7 @@ export async function issueInvoice(p: {
         unitId: p.unitId,
         year: p.year,
         month: p.month,
+        kind,
       },
       orderBy: { createdAt: "desc" },
     });
@@ -148,11 +167,7 @@ export async function issueInvoice(p: {
     let number = existing?.number ?? null;
     if (number === null) {
       series = draft.series!;
-      const max = await prisma.invoice.aggregate({
-        where: { companyId: p.company.id, series },
-        _max: { number: true },
-      });
-      number = (max._max.number ?? 0) + 1;
+      number = await nextNumber(p.company.id, series);
     }
     const label = numberLabel(series, number);
     const issueDate = todayVilnius();
@@ -186,6 +201,7 @@ export async function issueInvoice(p: {
       payableMilli: doc.payableMilli!,
       pdfKey,
       source: "APP" as const,
+      kind,
     };
     const lines = draft.lines.map((l, i) => ({
       sortOrder: i,
@@ -225,7 +241,7 @@ export async function issueInvoice(p: {
     await logAction(
       p.actor,
       "invoice.issue",
-      `${p.company.name}: ${draft.code} ${ym(p.year, p.month)} — ${label}${existing ? " (perrašyta)" : ""}, ${(doc.grandTotalMilli! / 1000).toFixed(2)} €, mokėti ${(doc.payableMilli! / 1000).toFixed(2)} €`,
+      `${p.company.name}${kind === "RENT" ? " (nuoma)" : ""}: ${draft.code} ${ym(p.year, p.month)} — ${label}${existing ? " (perrašyta)" : ""}, ${(doc.grandTotalMilli! / 1000).toFixed(2)} €, mokėti ${(doc.payableMilli! / 1000).toFixed(2)} €`,
       { entityType: "invoice", entityId: invoice.id },
     );
     return { invoiceId: invoice.id, label, created: !existing };
@@ -279,7 +295,7 @@ export async function sendInvoice(p: {
 
   const attachments: MailAttachment[] = [
     {
-      filename: invoiceFileName(company.filePrefix, code, inv.year, inv.month),
+      filename: invoiceFileName(inv.kind === "RENT" ? `SF ${inv.series ?? "NUOMA"}` : company.filePrefix, code, inv.year, inv.month),
       mimetype: "application/pdf",
       content: pdf,
     },
@@ -302,14 +318,15 @@ export async function sendInvoice(p: {
     }
   }
   const when = `${inv.year} m. ${GENITIVE_MONTHS[inv.month - 1]} mėn.`;
+  const what = inv.kind === "RENT" ? "nuomą" : "paslaugas";
   const subject = `Sąskaita ${code}`;
   // Sent from a no-reply address (Romvista): say where to write instead, as the old system did.
   const contact = company.email && company.email !== company.senderEmail ? company.email : null;
   const disclaimer = contact
     ? `<br><small>Šis laiškas yra automatiškai sugeneruotas. Prašome į jį neatsakynėti. Esant klausimams kreiptis <em><a href="mailto:${contact}">${contact}</a></em></small>`
     : "";
-  const html = `Sveiki,<br><br>Siunčiame sąskaitą už ${when} paslaugas.<br><br><br>Geros dienos.<br><br>${signature}${disclaimer}`;
-  const text = `Sveiki,\n\nSiunčiame sąskaitą už ${when} paslaugas.\n\n\nGeros dienos.${
+  const html = `Sveiki,<br><br>Siunčiame sąskaitą už ${when} ${what}.<br><br><br>Geros dienos.<br><br>${signature}${disclaimer}`;
+  const text = `Sveiki,\n\nSiunčiame sąskaitą už ${when} ${what}.\n\n\nGeros dienos.${
     contact ? `\n\nŠis laiškas yra automatiškai sugeneruotas. Prašome į jį neatsakynėti. Esant klausimams kreiptis ${contact}` : ""
   }`;
 

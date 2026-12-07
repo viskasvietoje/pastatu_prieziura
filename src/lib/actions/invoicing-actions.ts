@@ -21,6 +21,10 @@ import {
   type BulkProgress,
 } from "@/lib/invoicing/bulk";
 import { prisma } from "@/lib/prisma";
+import { logAction } from "@/lib/audit";
+import type { InvoiceKind, RentTerms } from "@/lib/invoicing/compute";
+import { splitEmails } from "@/lib/invoicing/compute";
+import { lastNumber } from "@/lib/invoicing/issue";
 
 const actorOf = (u: CurrentUser) => ({
   id: u.id,
@@ -33,7 +37,9 @@ type Target = {
   companyId: string;
   year: number;
   month: number;
+  kind?: InvoiceKind;
 };
+const kindOf = (t: Target): InvoiceKind => (t.kind === "RENT" ? "RENT" : "UTILITIES");
 
 async function guard(t: Target, manage: boolean) {
   const user = await requireUser();
@@ -52,6 +58,7 @@ async function guard(t: Target, manage: boolean) {
   }
   const company = await loadCompany(user.organizationId, t.companyId);
   if (!company) return { error: "Įmonė nerasta." } as const;
+  if (kindOf(t) === "RENT" && !company.rentEnabled) return { error: "Šiai įmonei nuomos sąskaitos nerašomos." } as const;
   return { user, company } as const;
 }
 
@@ -78,6 +85,7 @@ export async function issueInvoiceAction(
       unitId: t.unitId,
       year: t.year,
       month: t.month,
+      kind: kindOf(t),
       rewrite: t.rewrite,
     });
     refresh(t.buildingId);
@@ -100,6 +108,7 @@ export async function sendInvoiceAction(
         unitId: t.unitId,
         year: t.year,
         month: t.month,
+        kind: kindOf(t),
       },
       orderBy: { createdAt: "desc" },
       select: { id: true, source: true, pdfKey: true },
@@ -117,6 +126,7 @@ export async function sendInvoiceAction(
         unitId: t.unitId,
         year: t.year,
         month: t.month,
+        kind: kindOf(t),
       });
       invoiceId = r.invoiceId;
       label = r.label;
@@ -145,6 +155,7 @@ export async function startBulkAction(
     company: g.company,
     year: t.year,
     month: t.month,
+    kind: kindOf(t),
     send: t.send,
   });
   return { progress };
@@ -156,7 +167,7 @@ export async function bulkProgressAction(
   const g = await guard(t, false);
   if ("error" in g) return g;
   const progress = bulkProgress(
-    bulkKey(t.buildingId, g.company.id, t.year, t.month),
+    bulkKey(t.buildingId, g.company.id, t.year, t.month, kindOf(t)),
   );
   if (progress?.finishedAt) refresh(t.buildingId);
   return { progress };
@@ -165,6 +176,129 @@ export async function bulkProgressAction(
 export async function stopBulkAction(t: Target): Promise<{ error?: string }> {
   const g = await guard(t, true);
   if ("error" in g) return g;
-  stopBulk(bulkKey(t.buildingId, g.company.id, t.year, t.month));
+  stopBulk(bulkKey(t.buildingId, g.company.id, t.year, t.month, kindOf(t)));
+  return {};
+}
+
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+/** Saves a unit's rent terms (Sąskaitos → Nuoma → „Nuomos sąlygos“). */
+export async function saveRentTermsAction(
+  t: { buildingId: string; companyId: string; unitId: string },
+  terms: Omit<RentTerms, "id">,
+): Promise<{ error?: string }> {
+  const g = await guard({ ...t, year: 2000, month: 1, kind: "RENT" }, true);
+  if ("error" in g) return g;
+  const unit = await prisma.unit.findFirst({ where: { id: t.unitId, buildingId: t.buildingId }, select: { id: true, projectNumber: true, number: true } });
+  if (!unit) return { error: "Butas nerastas." };
+  const name = terms.name.trim();
+  const payerName = terms.payerName.trim();
+  if (!name) return { error: "Nurodykite eilutės pavadinimą." };
+  if (!payerName) return { error: "Nurodykite nuomininką." };
+  if (terms.amountMilli === null || !Number.isInteger(terms.amountMilli) || terms.amountMilli <= 0) return { error: "Nurodykite nuomos kainą." };
+  if (terms.vatRate !== 0 && terms.vatRate !== 21) return { error: "PVM gali būti 0 % arba 21 %." };
+  if ((terms.fromMonth && !MONTH.test(terms.fromMonth)) || (terms.toMonth && !MONTH.test(terms.toMonth))) return { error: "Neteisingas mėnuo." };
+  if (terms.fromMonth && terms.toMonth && terms.fromMonth > terms.toMonth) return { error: "„Iki“ ankstesnis nei „nuo“." };
+  const isCompany = terms.payerType === "COMPANY";
+  const clean = (v: string | null) => (v && v.trim() ? v.trim() : null);
+  const emails = splitEmails(terms.invoiceEmail);
+  if (emails.some((e) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))) return { error: "Neteisingas el. pašto adresas." };
+  const data = {
+    active: terms.active,
+    name,
+    amountMilli: terms.amountMilli,
+    vatRate: terms.vatRate,
+    fromMonth: clean(terms.fromMonth),
+    toMonth: clean(terms.toMonth),
+    payerType: isCompany ? ("COMPANY" as const) : ("INDIVIDUAL" as const),
+    payerName,
+    payerCode: isCompany ? clean(terms.payerCode) : null,
+    payerVatCode: isCompany ? clean(terms.payerVatCode) : null,
+    payerAddress: isCompany ? clean(terms.payerAddress) : null,
+    invoiceEmail: emails.join(", ") || null,
+    bccEmails: terms.bccEmails.flatMap((e) => splitEmails(e)),
+  };
+  await prisma.rentAgreement.upsert({
+    where: { unitId_companyId: { unitId: unit.id, companyId: g.company.id } },
+    update: data,
+    create: { ...data, buildingId: t.buildingId, unitId: unit.id, companyId: g.company.id },
+  });
+  await logAction(
+    actorOf(g.user),
+    "rent.terms",
+    `${g.company.name}: ${unit.projectNumber ?? unit.number} nuoma — ${payerName}, ${(terms.amountMilli / 1000).toFixed(2)} € + ${terms.vatRate} % PVM${data.active ? "" : " (išjungta)"}`,
+    { entityType: "unit", entityId: unit.id },
+  );
+  refresh(t.buildingId);
+  return {};
+}
+
+export type SeriesInfo = { series: string; written: number | null; carried: number | null };
+
+/** The company's series with their last numbers (the „Numeracija“ dialog). */
+export async function numberingAction(t: { buildingId: string; companyId: string; kind: InvoiceKind }): Promise<{ error?: string; series?: SeriesInfo[]; rentSeriesNoVat?: string | null; rentSeriesVat?: string | null }> {
+  const g = await guard({ ...t, year: 2000, month: 1 }, false);
+  if ("error" in g) return g;
+  const c = g.company;
+  const names = (t.kind === "RENT" ? [c.rentSeriesNoVat, c.rentSeriesVat] : [c.seriesRented, c.seriesSold]).filter((x): x is string => !!x);
+  const series = await Promise.all([...new Set(names)].map(async (n) => ({ series: n, ...(await lastNumber(c.id, n)) })));
+  return { series, rentSeriesNoVat: c.rentSeriesNoVat, rentSeriesVat: c.rentSeriesVat };
+}
+
+/**
+ * Sets where numbering goes on: the last number already used in each series
+ * (the next invoice gets the higher of it and the last written + 1); for rent
+ * also the two series names (0 % and 21 % PVM).
+ */
+export async function saveNumberingAction(
+  t: { buildingId: string; companyId: string; kind: InvoiceKind },
+  input: { last: Record<string, number | null>; rentSeriesNoVat?: string | null; rentSeriesVat?: string | null },
+): Promise<{ error?: string }> {
+  const g = await guard({ ...t, year: 2000, month: 1 }, true);
+  if ("error" in g) return g;
+  const c = g.company;
+  const SERIES = /^[A-ZĄČĘĖĮŠŲŪŽ0-9]{1,12}$/;
+  let names: string[];
+  if (t.kind === "RENT") {
+    const a = (input.rentSeriesNoVat ?? "").trim().toUpperCase() || null;
+    const b = (input.rentSeriesVat ?? "").trim().toUpperCase() || null;
+    if ((a && !SERIES.test(a)) || (b && !SERIES.test(b))) return { error: "Serija — tik raidės ir skaičiai (iki 12)." };
+    const taken = [c.seriesRented, c.seriesSold].filter(Boolean);
+    if ((a && taken.includes(a)) || (b && taken.includes(b))) return { error: "Ši serija jau naudojama komunalinėms sąskaitoms." };
+    if (a && b && a === b) return { error: "Abi nuomos serijos turi skirtis." };
+    // A series with invoices already written keeps its name.
+    for (const [old, now] of [[c.rentSeriesNoVat, a], [c.rentSeriesVat, b]] as const) {
+      if (old && old !== now && (await prisma.invoice.count({ where: { companyId: c.id, series: old } })) > 0)
+        return { error: `Serija ${old} jau turi sąskaitų — jos pakeisti negalima.` };
+    }
+    await prisma.company.update({ where: { id: c.id }, data: { rentSeriesNoVat: a, rentSeriesVat: b } });
+    names = [a, b].filter((x): x is string => !!x);
+  } else {
+    names = [c.seriesRented, c.seriesSold].filter((x): x is string => !!x);
+  }
+  const changes: string[] = [];
+  for (const n of names) {
+    const v = input.last[n];
+    if (v === undefined) continue;
+    if (v === null) {
+      await prisma.invoiceSeriesStart.deleteMany({ where: { companyId: c.id, series: n } });
+      changes.push(`${n}: —`);
+      continue;
+    }
+    if (!Number.isInteger(v) || v < 0 || v > 99_999_999) return { error: `${n}: neteisingas numeris.` };
+    await prisma.invoiceSeriesStart.upsert({
+      where: { companyId_series: { companyId: c.id, series: n } },
+      update: { lastNumber: v, updatedByName: g.user.name },
+      create: { companyId: c.id, series: n, lastNumber: v, updatedByName: g.user.name },
+    });
+    changes.push(`${n}: paskutinis ${v}`);
+  }
+  await logAction(
+    actorOf(g.user),
+    "invoice.numbering",
+    `${c.name}${t.kind === "RENT" ? " (nuoma)" : ""}: numeracija — ${changes.join(", ") || "serijos pakeistos"}${t.kind === "RENT" ? ` (0 % PVM: ${input.rentSeriesNoVat || "—"}, 21 % PVM: ${input.rentSeriesVat || "—"})` : ""}`,
+    { entityType: "building", entityId: t.buildingId },
+  );
+  refresh(t.buildingId);
   return {};
 }

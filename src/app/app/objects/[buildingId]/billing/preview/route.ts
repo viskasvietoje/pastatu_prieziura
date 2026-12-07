@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { canAccessBuilding, getCurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/prisma";
-import { computeInvoiceDrafts } from "@/lib/invoicing/compute";
+import { computeDrafts } from "@/lib/invoicing/compute";
 import { documentFor, loadCompany, numberLabel, todayVilnius } from "@/lib/invoicing/issue";
 import { invoiceHtml, type InvoiceDocument } from "@/lib/invoicing/template";
 
@@ -36,6 +36,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ buildin
     const isCompany = inv.occupant ? inv.occupant.ownerType === "COMPANY" || Boolean(inv.occupant.companyCode) : inv.unit.ownerType === "COMPANY";
     const issueDate = (inv.issueDate ?? inv.createdAt).toISOString().slice(0, 10);
     return html({
+      kind: inv.kind,
       company,
       numberLabel: inv.series && inv.number !== null ? numberLabel(inv.series, inv.number) : null,
       year: inv.year,
@@ -72,7 +73,7 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ buildin
     });
   }
 
-  const drafts = await computeInvoiceDrafts(buildingId, company, year, month);
+  const drafts = await computeDrafts(q.get("kind") === "RENT" ? "RENT" : "UTILITIES", buildingId, company, year, month);
   const d = drafts.find((x) => x.unitId === q.get("unit"));
   if (!d) return new Response("Nerasta", { status: 404 });
   return html(

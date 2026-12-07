@@ -104,7 +104,8 @@ export async function buildingFinance(buildingId: string, companyId: string, tod
       },
     }),
     prisma.invoice.findMany({
-      where: { buildingId, companyId, status: { not: "DRAFT" } },
+      // Rent invoices are kept apart from the utilities ledger (for now).
+      where: { buildingId, companyId, status: { not: "DRAFT" }, kind: "UTILITIES" },
       select: {
         id: true,
         unitId: true,

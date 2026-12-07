@@ -42,7 +42,31 @@ export type ExistingInvoice = {
   version: string;
 };
 
+/** Utility invoices (the company's services) or rent invoices (RentAgreement). */
+export type InvoiceKind = "UTILITIES" | "RENT";
+
+/** A unit's rent terms, as edited in Sąskaitos → Nuoma. */
+export type RentTerms = {
+  id: string | null;
+  active: boolean;
+  name: string;
+  amountMilli: number | null;
+  vatRate: number;
+  fromMonth: string | null;
+  toMonth: string | null;
+  payerType: "INDIVIDUAL" | "COMPANY";
+  payerName: string;
+  payerCode: string | null;
+  payerVatCode: string | null;
+  payerAddress: string | null;
+  invoiceEmail: string | null;
+  bccEmails: string[];
+};
+
 export type InvoiceDraft = {
+  kind: InvoiceKind;
+  /** Rent invoices: the unit's terms (prefilled from its tenant when none are saved yet). */
+  rent?: RentTerms;
   unitId: string;
   code: string;
   addressNumber: string | null;
@@ -82,6 +106,9 @@ export type CompanyForInvoices = {
   seriesSold: string | null;
   vatRented: number | null;
   vatSold: number | null;
+  rentEnabled: boolean;
+  rentSeriesNoVat: string | null;
+  rentSeriesVat: string | null;
 };
 
 export const COMPANY_INVOICE_FIELDS = {
@@ -100,10 +127,14 @@ export const COMPANY_INVOICE_FIELDS = {
   seriesSold: true,
   vatRented: true,
   vatSold: true,
+  rentEnabled: true,
+  rentSeriesNoVat: true,
+  rentSeriesVat: true,
 } as const;
 
 /** Whether this company's invoices can be written here at all. */
-export const companyInvoices = (c: CompanyForInvoices) => Boolean(c.seriesRented || c.seriesSold);
+export const companyInvoices = (c: CompanyForInvoices, kind: InvoiceKind = "UTILITIES") =>
+  kind === "RENT" ? c.rentEnabled : Boolean(c.seriesRented || c.seriesSold);
 
 /** "a@x.lt; b@y.lt," → ["a@x.lt", "b@y.lt"]. */
 export function splitEmails(value: string | null | undefined): string[] {
@@ -237,7 +268,7 @@ export async function computeInvoiceDrafts(
     }),
     prisma.tariffMonth.findUnique({ where: { buildingId_year_month: { buildingId, year, month } } }),
     prisma.invoice.findMany({
-      where: { buildingId, companyId: company.id, year, month },
+      where: { buildingId, companyId: company.id, year, month, kind: "UTILITIES" },
       orderBy: { createdAt: "desc" },
     }),
     buildingFinance(buildingId, company.id),
@@ -384,6 +415,7 @@ export async function computeInvoiceDrafts(
     }
 
     drafts.push({
+      kind: "UTILITIES",
       unitId: u.id,
       code: u.projectNumber ?? u.number,
       addressNumber: u.addressNumber,
@@ -403,24 +435,138 @@ export async function computeInvoiceDrafts(
       openingBalanceMilli: opening,
       payableMilli: grand !== null && opening !== null ? grand + opening : null,
       issues,
-      existing: existing
-        ? {
-            id: existing.id,
-            label: existing.series && existing.number !== null ? `${existing.series}-${existing.number}` : null,
-            series: existing.series,
-            number: existing.number,
-            source: existing.source,
-            status: existing.status,
-            issueDate: existing.issueDate ? existing.issueDate.toISOString().slice(0, 10) : null,
-            grandTotalMilli: existing.grandTotalMilli,
-            payableMilli: existing.payableMilli,
-            pdfKey: existing.pdfKey,
-            sentAt: existing.sentAt ? existing.sentAt.toISOString() : null,
-            sentTo: existing.sentTo,
-            sentError: existing.sentError,
-            version: String(existing.updatedAt.getTime()),
-          }
-        : null,
+      existing: existing ? existingOf(existing) : null,
+    });
+  }
+  return drafts;
+}
+
+type InvoiceRow = Awaited<ReturnType<typeof prisma.invoice.findMany>>[number];
+const existingOf = (existing: InvoiceRow): ExistingInvoice => ({
+  id: existing.id,
+  label: existing.series && existing.number !== null ? `${existing.series}-${existing.number}` : null,
+  series: existing.series,
+  number: existing.number,
+  source: existing.source,
+  status: existing.status,
+  issueDate: existing.issueDate ? existing.issueDate.toISOString().slice(0, 10) : null,
+  grandTotalMilli: existing.grandTotalMilli,
+  payableMilli: existing.payableMilli,
+  pdfKey: existing.pdfKey,
+  sentAt: existing.sentAt ? existing.sentAt.toISOString() : null,
+  sentTo: existing.sentTo,
+  sentError: existing.sentError,
+  version: String(existing.updatedAt.getTime()),
+});
+
+/** The drafts of one kind. */
+export function computeDrafts(kind: InvoiceKind, buildingId: string, company: CompanyForInvoices, year: number, month: number) {
+  return kind === "RENT" ? computeRentDrafts(buildingId, company, year, month) : computeInvoiceDrafts(buildingId, company, year, month);
+}
+
+/** Rent series by VAT: 0 % → rentSeriesNoVat, otherwise rentSeriesVat. */
+export const rentSeriesFor = (c: CompanyForInvoices, vatRate: number) => (vatRate === 0 ? c.rentSeriesNoVat : c.rentSeriesVat);
+
+/**
+ * Rent invoices of a month: units with rent terms for that month, and units
+ * rented out that month without terms yet (to be filled in). One line — the
+ * month's rent; no opening balance (rent is not in the utilities ledger).
+ */
+export async function computeRentDrafts(buildingId: string, company: CompanyForInvoices, year: number, month: number): Promise<InvoiceDraft[]> {
+  const ym = `${year}-${String(month).padStart(2, "0")}`;
+  const [units, agreements, existingInvoices] = await Promise.all([
+    prisma.unit.findMany({ where: { buildingId }, include: { occupants: true } }),
+    prisma.rentAgreement.findMany({ where: { buildingId, companyId: company.id } }),
+    prisma.invoice.findMany({
+      where: { buildingId, companyId: company.id, year, month, kind: "RENT" },
+      orderBy: { createdAt: "desc" },
+    }),
+  ]);
+  const byUnit = new Map(agreements.map((a) => [a.unitId, a]));
+  const existingByUnit = new Map<string, InvoiceRow>();
+  for (const inv of existingInvoices) if (!existingByUnit.has(inv.unitId)) existingByUnit.set(inv.unitId, inv);
+
+  const drafts: InvoiceDraft[] = [];
+  for (const u of [...units].sort((a, b) => natural(a.projectNumber ?? a.number, b.projectNumber ?? b.number))) {
+    const sorted = sortOccupants(u.occupants);
+    const occ = sorted.length ? occupantFor(sorted, year, month) : null;
+    const status = occ?.occupancyStatus ?? u.occupancyStatus;
+    const a = byUnit.get(u.id);
+    const inMonth = a && a.active && (!a.fromMonth || a.fromMonth <= ym) && (!a.toMonth || a.toMonth >= ym);
+    const existing = existingByUnit.get(u.id) ?? null;
+    if (!inMonth && !existing && !(status === "RENTED" && !a)) continue;
+
+    const terms: RentTerms = a
+      ? {
+          id: a.id,
+          active: a.active,
+          name: a.name,
+          amountMilli: a.amountMilli,
+          vatRate: a.vatRate,
+          fromMonth: a.fromMonth,
+          toMonth: a.toMonth,
+          payerType: a.payerType,
+          payerName: a.payerName,
+          payerCode: a.payerCode,
+          payerVatCode: a.payerVatCode,
+          payerAddress: a.payerAddress,
+          invoiceEmail: a.invoiceEmail,
+          bccEmails: a.bccEmails,
+        }
+      : {
+          id: null,
+          active: true,
+          name: u.type === "COMMERCIAL" ? "Patalpų nuoma" : "Buto nuoma",
+          amountMilli: null,
+          vatRate: 21,
+          fromMonth: ym,
+          toMonth: null,
+          payerType: (occ ? occ.ownerType : u.ownerType) ?? "INDIVIDUAL",
+          payerName: (occ ? occ.name : u.ownerName) ?? "",
+          payerCode: (occ ? occ.companyCode : u.ownerCompanyCode) ?? null,
+          payerVatCode: (occ ? occ.vatCode : u.ownerVatCode) ?? null,
+          payerAddress: (occ ? occ.address : u.ownerAddress) ?? null,
+          invoiceEmail: (occ ? occ.invoiceEmail : u.invoiceEmail) ?? null,
+          bccEmails: occ ? occ.bccEmails : u.bccEmails,
+        };
+
+    const issues: InvoiceIssue[] = [];
+    if (!a) issues.push({ tone: "err", text: "Nenustatytos nuomos sąlygos" });
+    else if (!inMonth) issues.push({ tone: "err", text: a.active ? `Nuoma šiam mėnesiui netaikoma (${a.fromMonth ?? "…"} – ${a.toMonth ?? "…"})` : "Nuoma išjungta" });
+    const series = rentSeriesFor(company, terms.vatRate);
+    if (!series) issues.push({ tone: "err", text: `Nenurodyta nuomos serija (${terms.vatRate} % PVM) — „Numeracija“` });
+    if (!terms.payerName) issues.push({ tone: "warn", text: "Nenurodytas nuomininkas" });
+    const total = a && inMonth ? cents(terms.amountMilli ?? 0) : null;
+    const vat = total !== null ? cents((total * terms.vatRate) / 100) : null;
+    const grand = total !== null && vat !== null ? total + vat : null;
+    const isCompany = terms.payerType === "COMPANY";
+
+    drafts.push({
+      kind: "RENT",
+      rent: terms,
+      unitId: u.id,
+      code: u.projectNumber ?? u.number,
+      addressNumber: u.addressNumber,
+      area: u.area,
+      occupantId: occ?.id ?? null,
+      status,
+      payerName: terms.payerName,
+      payerCompany: isCompany ? { code: terms.payerCode, vatCode: terms.payerVatCode, address: terms.payerAddress } : null,
+      emails: splitEmails(terms.invoiceEmail),
+      bcc: terms.bccEmails.flatMap((e) => splitEmails(e)),
+      series: series ?? null,
+      vatRate: terms.vatRate,
+      lines:
+        a && inMonth
+          ? [{ name: terms.name, unitLabel: "mėn.", service: "OTHER", quantity: 1, priceMicro: (terms.amountMilli ?? 0) * 1000, sumMilli: total, priceDecimals: 2, note: null }]
+          : [],
+      totalMilli: total,
+      vatMilli: vat,
+      grandTotalMilli: grand,
+      openingBalanceMilli: 0,
+      payableMilli: grand,
+      issues,
+      existing: existing ? existingOf(existing) : null,
     });
   }
   return drafts;

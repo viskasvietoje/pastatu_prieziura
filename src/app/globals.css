@@ -742,3 +742,23 @@ button.month-pop-year.on{background:#326ff0;color:#fff}
 .passkey-list li{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-top:1px solid #eef1f6;font-size:14px}
 .passkey-list li:first-child{border-top:0}
 .notice.ok{color:#1d6b45;background:#ecf8f1;border-radius:8px}
+
+/* Sąskaitos: Komunalinės ↔ Nuoma */
+.kind-switch{display:inline-flex;align-items:center;gap:8px;padding:4px 10px;border:1px solid #dbe1ea;border-radius:999px;background:#fff;margin-right:12px}
+.kind-switch>button:not(.kind-switch-track){border:0;background:none;padding:2px 0;font:600 13px/1 inherit;color:#8a93a3;cursor:pointer}
+.kind-switch>button.on{color:#1f2a3d}
+.kind-switch-track{position:relative;width:38px;height:22px;border-radius:999px;border:0;background:#2f6fd6;cursor:pointer;padding:0;flex:none;transition:background .15s}
+.kind-switch-track.rent{background:#8a5cd0}
+.kind-switch-track span{position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .15s}
+.kind-switch-track.rent span{transform:translateX(16px)}
+.modal.payment-modal.rent-modal{max-width:640px}
+.rent-section{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#8a93a3;margin:4px 0 -2px}
+.rent-label{font-size:12px;font-weight:600;color:#5b6778}
+.rent-total{font-size:18px;line-height:38px}
+.rent-wide{grid-column:1/-1}
+.rent-active{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;color:#43546b}
+.unit-form .rent-company{gap:12px}
+.numbering-table input{width:120px;min-height:34px;padding:6px 8px}
+.numbering-table td,.numbering-table th{vertical-align:middle}
+.rent-modal .unit-form{display:flex;flex-direction:column;gap:12px}
+.rent-modal .toggle-bubble{white-space:nowrap}.rent-modal .toggle-bubble input{min-height:0}
