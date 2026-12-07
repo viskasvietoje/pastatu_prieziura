@@ -334,7 +334,7 @@ export async function computeInvoiceDrafts(
         } else {
           const c = consumption(m.field);
           qty = c.qty;
-          if (c.from !== undefined && c.to !== undefined && (m.field === "coldWater" || m.field === "hotWater" || m.field === "heating")) {
+          if (c.from !== undefined && c.to !== undefined && (m.field === "coldWater" || m.field === "hotWater" || m.field === "heating" || m.field === "electricity")) {
             note = `nuo ${fmtReading(c.from)} iki ${fmtReading(c.to)}`;
           }
           if (c.qty === null) issues.push({ tone: "warn", text: `Trūksta ${m.label} suvartojimo (${c.why})` });
