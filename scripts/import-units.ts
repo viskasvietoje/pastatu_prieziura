@@ -6,7 +6,7 @@
  * Romvista — its own details, FON series, units and debts.
  *
  *   npm run import:units -- --legacy-db /app/import/app.db --legacy-project romvista \
- *     --building "Fontanų Namai" [--tariffs-from "Monopolio Namai"] [--finance] [--apply]
+ *     --building "Fontanų Namai" [--tariffs-from "Monopolio Namai"] [--no-finance] [--update-units] [--apply]
  *
  * Without --apply nothing is written: it shows what would be done.
  *
@@ -17,14 +17,16 @@
  *   organisation's company of the same name, series FON (21 % PVM), the
  *   Romvista E47 logo, contact e-mail ramune@fontanunamai.lt.
  * - Units are matched by the old apartment (or Projektinis nr.); new ones are
- *   created, existing ones updated. Their invoice lines are replaced by the old
- *   ones (which services the unit has; prices come from the company's lines).
+ *   created with their invoice lines from the old ones (which services the
+ *   unit has; prices come from the company's lines) and electricity not
+ *   followed. Units already here are left as they are, unless --update-units
+ *   (then their details and invoice lines are replaced by the old ones).
  * - A company without invoice lines gets Romvista E47's: administration
  *   0,22 €/m², meter fee 1,75 €, parking 4,13 € (units with a parking space),
  *   hot water 2,05 €/m³, cold water at the monthly tariff (Vilniaus vandenys).
- * - --finance also brings the old invoices (with lines), payments and the
- *   debt before the first invoice (its „Pradinė skola“) as an opening balance;
- *   a re-run replaces what an earlier one imported.
+ * - The old invoices (with lines and numbers), payments and the debt before
+ *   the first invoice (its „Pradinė skola“) as an opening balance come along
+ *   too (--no-finance: not); a re-run replaces what an earlier one imported.
  * - --tariffs-from copies cold water, hot water, heating and meter fee prices
  *   of every month from that building; a price already set is never changed.
  */
@@ -88,10 +90,11 @@ async function main() {
   const companyName = arg("company") ?? "UAB Romvista";
   const tariffsFrom = arg("tariffs-from");
   const apply = process.argv.includes("--apply");
-  const withFinance = process.argv.includes("--finance");
+  const withFinance = !process.argv.includes("--no-finance");
+  const updateUnits = process.argv.includes("--update-units");
   if (!legacyPath || !buildingName) {
     console.error(
-      'Naudojimas: --legacy-db <app.db> [--legacy-project romvista] --building "<objektas>" [--company "UAB Romvista"] [--tariffs-from "<objektas>"] [--address …] [--city Vilnius] [--apply]'
+      'Naudojimas: --legacy-db <app.db> [--legacy-project romvista] --building "<objektas>" [--company "UAB Romvista"] [--tariffs-from "<objektas>"] [--no-finance] [--update-units] [--address …] [--city Vilnius] [--apply]'
     );
     process.exit(1);
   }
@@ -190,6 +193,7 @@ async function main() {
 
     let created = 0;
     let updated = 0;
+    let kept = 0;
     /** Old apartment → unit id (a placeholder in a dry run for units not created yet). */
     const unitIdOf = new Map<number, string>();
     const codeOf = new Map<number, string>(legacy.apartments.map((a) => [a.id, a.code]));
@@ -230,11 +234,15 @@ async function main() {
         };
       });
       const label = `${a.code}${a.addressNumber ? ` (nr. ${a.addressNumber})` : ""}`;
+      unitIdOf.set(a.id, unit?.id ?? `new:${a.id}`);
+      if (unit && !updateUnits) {
+        kept++;
+        continue;
+      }
       console.log(
         `  ${unit ? "atnaujinamas" : "naujas"} ${label.padEnd(18)} ${String(fields.area).padStart(6)} m²  ${fields.occupancyStatus.padEnd(6)} ` +
           `${fields.issueInvoice ? "rašoma" : "nerašoma"}  ${fields.ownerName ?? "—"}  [${serviceLines.map((l) => l.name).join("; ") || "be eilučių"}]`
       );
-      unitIdOf.set(a.id, unit?.id ?? `new:${a.id}`);
       if (!apply || !building) {
         if (unit) updated++;
         else created++;
@@ -251,7 +259,14 @@ async function main() {
         numbers.add(number);
         id = (
           await prisma.unit.create({
-            data: { ...fields, buildingId: building.id, number, floor: floorOf(a.code), type: /^K/i.test(a.code) ? "COMMERCIAL" : "RESIDENTIAL" },
+            data: {
+              ...fields,
+              buildingId: building.id,
+              number,
+              floor: floorOf(a.code),
+              type: /^K/i.test(a.code) ? "COMMERCIAL" : "RESIDENTIAL",
+              trackElectricity: false,
+            },
           })
         ).id;
         created++;
@@ -260,9 +275,13 @@ async function main() {
       await prisma.unitServiceLine.deleteMany({ where: { unitId: id } });
       await prisma.unitServiceLine.createMany({ data: serviceLines.map((l) => ({ ...l, unitId: id })) });
     }
-    console.log(`Butai: nauji ${created}, atnaujinti ${updated}.`);
+    console.log(
+      `Butai: nauji ${created}, atnaujinti ${updated}` +
+        (kept ? `, jau esantys ${kept} nekeičiami (jų duomenis ir eilutes iš senos sistemos perrašytų --update-units)` : "") +
+        "."
+    );
 
-    // ---------- Invoices, payments and debts (--finance) ----------
+    // ---------- Invoices, payments and debts (unless --no-finance) ----------
     if (withFinance) {
       const companyRow = building ? await prisma.company.findFirst({ where: { organizationId, buildingId: building.id, name: companyName } }) : null;
       const invoices: Prisma.InvoiceCreateManyInput[] = [];
@@ -429,7 +448,7 @@ async function main() {
           action: "unit.import",
           entityType: "building",
           entityId: building.id,
-          summary: `${building.name}: butai iš „${legacy.project.name}“ — nauji ${created}, atnaujinti ${updated}`,
+          summary: `${building.name}: butai iš „${legacy.project.name}“ — nauji ${created}, atnaujinti ${updated}${withFinance ? ", sąskaitų ir mokėjimų istorija" : ""}`,
         },
       });
     }

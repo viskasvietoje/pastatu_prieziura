@@ -25,7 +25,7 @@ export function UnitFields({
 }) {
   const id = useId();
   const [issue, setIssue] = useState(defaults?.issueInvoice ?? false);
-  const [track, setTrack] = useState(defaults?.trackElectricity ?? true);
+  const [track, setTrack] = useState(defaults?.trackElectricity ?? false);
   const [status, setStatus] = useState<string>(defaults?.occupancyStatus ?? "VACANT");
   const type = defaults?.type ?? "RESIDENTIAL";
 

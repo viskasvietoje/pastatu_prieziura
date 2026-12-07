@@ -41,8 +41,10 @@ const lastDayOfMonth = (iso: string) => {
   );
   return d.toISOString().slice(0, 10);
 };
+/** Series whose numbers are printed zero-padded (UAB E47: „NME47 - 0001“). */
+const NUMBER_DIGITS: Record<string, number> = { NME47: 4, NMKE47: 4 };
 export const numberLabel = (series: string, number: number) =>
-  `${series} - ${number}`;
+  `${series} - ${String(number).padStart(NUMBER_DIGITS[series] ?? 0, "0")}`;
 const ym = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
 
 // Numbers are handed out one at a time (one server process).

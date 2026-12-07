@@ -540,19 +540,36 @@ gavėjai, FON serija, butai ir skolos. Sąskaitos eilutės: administravimas
 2,05 €/m³, šaltas vanduo — mėnesio tarifas (Vilniaus vandenys), parkavimo vietos
 priežiūra 4,13 € — butams su pažymėta „Parkavimo vieta“ (buto nustatymuose).
 
-Objektą (jei jo dar nėra), įmonę, butus, senos sistemos sąskaitas, mokėjimus ir
-skolas (`--finance`: skola prieš pirmą sąskaitą — jos „Pradinė skola“ — tampa
-pradiniu likučiu) perkelia, tarifus iš Monopolio Namų nukopijuoja (jau įrašytų
-kainų nekeičia). Pakartojus — perkeltos sąskaitos ir mokėjimai pakeičiami:
+Objektą (jei jo dar nėra), įmonę, naujus butus (elektra jiems nesekama),
+senos sistemos sąskaitas su numeriais, mokėjimus ir skolas (skola prieš pirmą
+sąskaitą — jos „Pradinė skola“ — tampa pradiniu likučiu) perkelia, tarifus iš
+Monopolio Namų nukopijuoja (jau įrašytų kainų nekeičia). Jau esantys butai
+nekeičiami (`--update-units` — perrašo jų duomenis ir eilutes senos sistemos
+duomenimis); `--no-finance` — be sąskaitų ir mokėjimų. Pakartojus — perkeltos
+sąskaitos ir mokėjimai pakeičiami:
 
 ```
 docker compose exec app npm run import:units -- --legacy-db /app/import/app.db \
-  --legacy-project romvista --building "Fontanų Namai" --tariffs-from "Monopolio Namai" --finance
+  --legacy-project romvista --building "Fontanų Namai" --tariffs-from "Monopolio Namai"
 docker compose exec app npm run import:units -- --legacy-db /app/import/app.db \
-  --legacy-project romvista --building "Fontanų Namai" --tariffs-from "Monopolio Namai" --finance --apply
+  --legacy-project romvista --building "Fontanų Namai" --tariffs-from "Monopolio Namai" --apply
 ```
 
 Paskui `import:numbering` (žr. aukščiau) — FON tęs nuo paskutinės išsiųstos.
+
+**UAB E47 (Fontanų Namai).** Įmonės kortelė su rekvizitais iš senos sistemos
+„E47“ projekto, kontaktai admi@fontanunamai.lt, E47 logotipas. Rašo **nuomos**
+sąskaitas: NME47 (0 % PVM) ir NMKE47 (21 % PVM), numeriai „NME47 - 0001“ —
+tik butams, kuriems nurodyta nuomos kaina (buto kortelėje „Nuomos kaina“ arba
+Sąskaitos → Nuoma). Komunalinių sąskaitų ji nerašo.
+
+```
+docker compose exec app npm run import:company -- --legacy-db /app/import/app.db \
+  --legacy-project E47 --building "Fontanų Namai" --apply
+```
+
+**Elektra** pagal nutylėjimą nesekama — įjungiama buto kortelėje „Elektra
+sekama“ tiems keliems butams, kuriems jos reikia.
 
 **Bendras banko išrašas.** Tos pačios įmonės (to paties įm. kodo) įmonės
 skirtinguose objektuose turi vieną surenkamąją sąskaitą: UAB Romvista išrašą

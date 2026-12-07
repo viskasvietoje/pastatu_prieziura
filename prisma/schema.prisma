@@ -223,7 +223,7 @@ model Unit {
 
   /// false when the tenant took the electricity contract over and we no
   /// longer track it: electricity is then not required for a complete month.
-  trackElectricity Boolean @default(true)
+  trackElectricity Boolean @default(false)
 
   occupancyStatus UnitOccupancyStatus @default(VACANT)
 
