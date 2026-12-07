@@ -148,6 +148,8 @@ export type LedgerEntryInput = {
   number?: string;
   /** Invoice: the month it is for, "YYYY-MM". */
   period?: string;
+  /** Whose row it is; null = whoever lived there then. Left out: unchanged. */
+  occupantId?: string | null;
 };
 
 async function loadEntry(kind: LedgerKind, id: string, organizationId: string) {
@@ -167,6 +169,14 @@ async function loadEntry(kind: LedgerKind, id: string, organizationId: string) {
 }
 
 const unitName = (u: { projectNumber: string | null; number: string } | null) => u?.projectNumber ?? u?.number ?? "be buto";
+
+/** The chosen owner/tenant, checked to be of the row's unit: undefined = leave as is. */
+async function occupantOf(unitId: string | null, occupantId: string | null | undefined) {
+  if (occupantId === undefined) return { ok: true as const, id: undefined, name: "" };
+  if (occupantId === null) return { ok: true as const, id: null, name: "automatiškai" };
+  const o = unitId ? await prisma.unitOccupant.findFirst({ where: { id: occupantId, unitId }, select: { id: true, name: true } }) : null;
+  return o ? { ok: true as const, id: o.id, name: o.name ?? "—" } : { ok: false as const, id: undefined, name: "" };
+}
 
 /** Hand corrections of the ledger; import:billing refuses to overwrite them silently. */
 async function logLedger(
@@ -204,11 +214,14 @@ export async function updateLedgerEntryAction(kind: LedgerKind, id: string, inpu
     if (!date) return { error: "Nurodykite datą." };
     const payer = input.text.trim() || null;
     const purpose = input.note?.trim() || null;
-    await prisma.payment.update({ where: { id }, data: { date, amountMilli, payer, purpose } });
+    const occ = await occupantOf(p.unitId, input.occupantId);
+    if (!occ.ok) return { error: "Gyventojas nerastas." };
+    const occChanged = occ.id !== undefined && occ.id !== p.occupantId;
+    await prisma.payment.update({ where: { id }, data: { date, amountMilli, payer, purpose, ...(occChanged ? { occupantId: occ.id } : {}) } });
     await logLedger(
       user,
       "ledger.payment.update",
-      `${where}: mokėjimas ${day(p.date)} ${eur(p.amountMilli)} € (${p.payer ?? "—"}) → ${day(date)} ${eur(amountMilli)} € (${payer ?? "—"})`,
+      `${where}: mokėjimas ${day(p.date)} ${eur(p.amountMilli)} € (${p.payer ?? "—"}) → ${day(date)} ${eur(amountMilli)} € (${payer ?? "—"})${occChanged ? `, priskirta: ${occ.name}` : ""}`,
       e,
       "payment",
       id
@@ -221,11 +234,14 @@ export async function updateLedgerEntryAction(kind: LedgerKind, id: string, inpu
     const date = parseDate(input.date);
     if (!date) return { error: "Nurodykite datą." };
     const reason = input.text.trim() || "Likučio pataisa";
-    await prisma.ledgerAdjustment.update({ where: { id }, data: { date, amountMilli, reason } });
+    const occ = await occupantOf(a.unitId, input.occupantId);
+    if (!occ.ok) return { error: "Gyventojas nerastas." };
+    const occChanged = occ.id !== undefined && occ.id !== a.occupantId;
+    await prisma.ledgerAdjustment.update({ where: { id }, data: { date, amountMilli, reason, ...(occChanged ? { occupantId: occ.id } : {}) } });
     await logLedger(
       user,
       "ledger.adjustment.update",
-      `${where}: likučio pataisa ${day(a.date)} ${eur(a.amountMilli)} € → ${day(date)} ${eur(amountMilli)} € („${reason}“)`,
+      `${where}: likučio pataisa ${day(a.date)} ${eur(a.amountMilli)} € → ${day(date)} ${eur(amountMilli)} € („${reason}“)${occChanged ? `, priskirta: ${occ.name}` : ""}`,
       e,
       "adjustment",
       id
@@ -265,6 +281,10 @@ export async function updateLedgerEntryAction(kind: LedgerKind, id: string, inpu
     }
   }
 
+  const occ = await occupantOf(i.unitId, input.occupantId);
+  if (!occ.ok) return { error: "Gyventojas nerastas." };
+  const occChanged = occ.id !== undefined && occ.id !== i.occupantId;
+
   // The new total keeps the VAT share; the amount to pay follows it.
   const vatMilli = i.grandTotalMilli ? Math.round((i.vatMilli * amountMilli) / i.grandTotalMilli) : 0;
   const label = (s: string | null, n: number | null) => (s && n !== null ? `${s}-${n}` : "be numerio");
@@ -281,12 +301,13 @@ export async function updateLedgerEntryAction(kind: LedgerKind, id: string, inpu
       vatMilli,
       totalMilli: amountMilli - vatMilli,
       payableMilli: amountMilli + i.openingBalanceMilli,
+      ...(occChanged ? { occupantId: occ.id } : {}),
     },
   });
   await logLedger(
     user,
     "ledger.invoice.update",
-    `${where}: sąskaita ${label(i.series, i.number)} ${i.year}-${String(i.month).padStart(2, "0")} ${eur(i.grandTotalMilli)} € → ${label(series, number)} ${year}-${String(month).padStart(2, "0")} ${eur(amountMilli)} €${issueDate ? `, išrašyta ${day(issueDate)}` : ""}`,
+    `${where}: sąskaita ${label(i.series, i.number)} ${i.year}-${String(i.month).padStart(2, "0")} ${eur(i.grandTotalMilli)} € → ${label(series, number)} ${year}-${String(month).padStart(2, "0")} ${eur(amountMilli)} €${issueDate ? `, išrašyta ${day(issueDate)}` : ""}${occChanged ? `, priskirta: ${occ.name}` : ""}`,
     e,
     "invoice",
     id

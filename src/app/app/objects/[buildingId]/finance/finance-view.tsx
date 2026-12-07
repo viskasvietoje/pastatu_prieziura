@@ -3,7 +3,6 @@
 import { CompanyTabs } from "@/components/company-tabs";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { assignPaymentOccupantAction } from "@/lib/actions/occupant-actions";
 import { deleteLedgerEntryAction, setPaymentKindAction, updateLedgerEntryAction } from "@/lib/actions/finance-actions";
 import { KindSwitch, type InvoiceKindValue } from "@/components/kind-switch";
 import { useSearchParams } from "next/navigation";
@@ -411,14 +410,6 @@ function LedgerDialog({
   const account = unit.accounts.find((a) => a.id === accountId) ?? unit.accounts[0];
   const multiple = unit.accounts.length > 1;
 
-  async function reassign(paymentId: string, occupantId: string | null) {
-    setBusy(true);
-    const r = await assignPaymentOccupantAction(paymentId, occupantId);
-    setBusy(false);
-    if (r.error) alert(r.error);
-    else router.refresh();
-  }
-
   async function moveKind(e: LedgerEntry) {
     const to = kind === "RENT" ? "UTILITIES" : "RENT";
     if (!confirm(`Perkelti mokėjimą ${e.dateLabel} ${money(-e.amountMilli)} į ${to === "RENT" ? "nuomos" : "komunalinių"} sąskaitą?`)) return;
@@ -605,24 +596,8 @@ function LedgerDialog({
                           </button>
                         </span>
                       )}
-                      {editing === e.id && <LedgerEntryForm entry={e} onDone={() => setEditing(null)} />}
+                      {editing === e.id && <LedgerEntryForm entry={e} accounts={multiple ? unit.accounts : []} onDone={() => setEditing(null)} />}
                       {e.note && <div className="muted small-note">{e.note}</div>}
-                      {multiple && canManageFinance && e.kind === "payment" && (
-                        <select
-                          className="reassign-select"
-                          aria-label="Kieno mokėjimas"
-                          disabled={busy}
-                          value={e.assigned ? (account.id ?? "") : ""}
-                          onChange={(ev) => void reassign(e.id, ev.target.value || null)}
-                        >
-                          <option value="">Automatiškai (pagal sąskaitą / datą)</option>
-                          {unit.accounts.map((a) => (
-                            <option key={a.id ?? "unit"} value={a.id ?? ""}>
-                              {a.name ?? "—"}
-                            </option>
-                          ))}
-                        </select>
-                      )}
                     </td>
                     <td className="num">{e.amountMilli > 0 ? money(e.amountMilli) : `− ${money(-e.amountMilli)}`}</td>
                     <td className="num">{money(e.balanceMilli)}</td>
@@ -651,12 +626,15 @@ function LedgerDialog({
 }
 
 /** Inline correction of a whole ledger row. */
-function LedgerEntryForm({ entry, onDone }: { entry: LedgerEntry; onDone: () => void }) {
+function LedgerEntryForm({ entry, accounts, onDone }: { entry: LedgerEntry; accounts: OccupantAccount[]; onDone: () => void }) {
   const router = useRouter();
   const [v, setV] = useState({ ...entry.edit, number: entry.invoice?.number ?? "" });
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const set = (k: keyof typeof v) => (ev: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [k]: ev.target.value });
+  // Who it falls to by default: whoever lived there in the invoice's month / on the payment day.
+  const month = (entry.kind === "invoice" ? v.period : v.date.slice(0, 7)) ?? "";
+  const byPeriod = accounts.find((a) => a.id && (!a.from || a.from <= month) && (!a.to || month <= a.to));
   const onKeyDown = (ev: React.KeyboardEvent) => {
     if (ev.key === "Escape") {
       ev.stopPropagation();
@@ -703,6 +681,22 @@ function LedgerEntryForm({ entry, onDone }: { entry: LedgerEntry; onDone: () => 
         <label className="wide">
           <span>{entry.kind === "payment" ? "Mokėtojas" : "Priežastis"}</span>
           <input value={v.text} onChange={set("text")} />
+        </label>
+      )}
+      {accounts.length > 1 && (
+        <label className="wide">
+          <span>{entry.kind === "invoice" ? "Kieno sąskaita" : entry.kind === "payment" ? "Kieno mokėjimas" : "Kieno likutis"}</span>
+          <select value={v.occupantId ?? ""} onChange={(ev) => setV({ ...v, occupantId: ev.target.value || null })}>
+            <option value="">Pagal laikotarpį{byPeriod?.name ? ` — ${byPeriod.name}` : ""}</option>
+            {accounts
+              .filter((a) => a.id)
+              .map((a) => (
+                <option key={a.id} value={a.id!}>
+                  {a.name ?? "—"}
+                  {periodText(a) && ` (${periodText(a)})`}
+                </option>
+              ))}
+          </select>
         </label>
       )}
       {entry.kind === "payment" && (

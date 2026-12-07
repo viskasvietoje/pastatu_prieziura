@@ -24,7 +24,7 @@ export type LedgerEntry = {
   /** Bank payments are only hidden („Ne mūsų“) when removed. */
   bank?: boolean;
   /** Current values for the row's edit form. */
-  edit: { date: string; amount: string; text: string; note: string; period?: string };
+  edit: { date: string; amount: string; text: string; note: string; period?: string; occupantId: string | null };
 };
 
 /** One owner's or tenant's account within a unit. */
@@ -195,6 +195,7 @@ export async function buildingFinance(
         text: "",
         note: "",
         period: `${i.year}-${String(i.month).padStart(2, "0")}`,
+        occupantId: i.occupantId,
       },
       order: 0,
       notDue: i.dueDate && iso(i.dueDate) >= todayIso ? amount : 0,
@@ -235,7 +236,7 @@ export async function buildingFinance(
       pdfUrl: null,
       manual: p.source === "MANUAL",
       bank: p.source === "BANK",
-      edit: { date: iso(d), amount: euroText(p.amountMilli), text: p.payer ?? "", note: p.purpose ?? "" },
+      edit: { date: iso(d), amount: euroText(p.amountMilli), text: p.payer ?? "", note: p.purpose ?? "", occupantId: p.occupantId },
       order: 1,
       notDue: 0,
       occupantId:
@@ -256,7 +257,7 @@ export async function buildingFinance(
       amountMilli: a.amountMilli,
       assigned: a.occupantId !== null,
       pdfUrl: null,
-      edit: { date: iso(a.date), amount: euroText(a.amountMilli), text: a.reason, note: "" },
+      edit: { date: iso(a.date), amount: euroText(a.amountMilli), text: a.reason, note: "", occupantId: a.occupantId },
       order: -1,
       notDue: 0,
       occupantId: a.occupantId ?? `period:${a.date.getUTCFullYear()}-${a.date.getUTCMonth() + 1}`,
