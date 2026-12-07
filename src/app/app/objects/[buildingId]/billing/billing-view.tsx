@@ -13,6 +13,8 @@ import type { BulkProgress } from "@/lib/invoicing/bulk";
 import type { ExistingInvoice, InvoiceIssue } from "@/lib/invoicing/compute";
 import { MONTHS_LT } from "@/lib/readings";
 import { CloseIcon } from "@/components/icons";
+import { CompanyTabs, type CompanyTab } from "@/components/company-tabs";
+import { MonthPicker } from "@/components/month-picker";
 
 const moneyFmt = new Intl.NumberFormat("lt-LT", { style: "currency", currency: "EUR" });
 const money = (milli: number | null) => (milli === null ? "—" : moneyFmt.format(milli / 1000));
@@ -59,18 +61,20 @@ export function BillingView({
   companyConfigured,
   senderEmail,
   period,
-  periods,
+  latest,
+  sentMonths,
   rows,
   emailReady,
   canManage,
 }: {
   buildingId: string;
-  companies: Array<{ id: string; name: string }>;
+  companies: CompanyTab[];
   companyId: string | null;
   companyConfigured: boolean;
   senderEmail: string | null;
   period: string;
-  periods: string[];
+  latest: string;
+  sentMonths: string[];
   rows: BillingRow[];
   emailReady: boolean;
   canManage: boolean;
@@ -169,31 +173,16 @@ export function BillingView({
 
   return (
     <>
+      <CompanyTabs companies={companies} activeId={companyId} label="Išrašytos sąskaitos" />
       <div className="finance-toolbar billing-toolbar">
-        <div className="billing-pickers">
-          {companies.length > 1 && (
-            <div className="company-switch">
-              <label htmlFor="bill-company">Sąskaitas išrašo</label>
-              <select id="bill-company" value={companyId ?? ""} onChange={(e) => go({ company: e.target.value })}>
-                {companies.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-          <div className="company-switch">
-            <label htmlFor="bill-period">Už mėnesį</label>
-            <select id="bill-period" value={period} onChange={(e) => go({ period: e.target.value })}>
-              {periods.map((p) => (
-                <option key={p} value={p}>
-                  {periodLabel(p)}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
+        <MonthPicker
+          label="Už mėnesį"
+          value={period}
+          max={latest}
+          marked={sentMonths}
+          markedLabel="išsiųsta"
+          onChange={(p) => go({ period: p })}
+        />
         {companyConfigured && (
           <div className="finance-actions">
             <a

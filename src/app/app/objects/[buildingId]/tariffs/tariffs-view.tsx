@@ -1,7 +1,7 @@
 "use client";
 
+import { CompanyTabs } from "@/components/company-tabs";
 import { useActionState, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { CloseIcon, EditIcon } from "@/components/icons";
 import { MONTHS_LT } from "@/lib/readings";
 import { electricityExplain, electricityPriceMicro, type ElectricityInputs } from "@/lib/tariffs/electricity";
@@ -118,7 +118,6 @@ export function TariffsView({
   rows: TariffRow[];
   canEdit: boolean;
 }) {
-  const router = useRouter();
   const [editing, setEditing] = useState<TariffRow | null>(null);
   const [editingPrice, setEditingPrice] = useState<ServicePrice | null>(null);
   const shown = columns ? COLUMNS.filter((c) => columns.includes(c.key)) : COLUMNS;
@@ -131,25 +130,7 @@ export function TariffsView({
 
   return (
     <>
-    {companies.length > 1 && (
-      <div className="finance-toolbar">
-        <div className="company-switch">
-          <label htmlFor="tariff-company">Sąskaitas išrašo</label>
-          <select
-            id="tariff-company"
-            value={companyId ?? ""}
-            onChange={(e) => router.push(e.target.value === companies[0]?.id ? "?" : `?company=${encodeURIComponent(e.target.value)}`, { scroll: false })}
-          >
-            {companies.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <span />
-      </div>
-    )}
+    <CompanyTabs companies={companies} activeId={companyId} label="Išrašytos sąskaitos" />
     {services.length > 0 && (
       <div className="panel">
         <div className="panel-title">

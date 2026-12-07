@@ -62,3 +62,7 @@ export const AdminIcon = base(
   '<path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6l-8-3Z"/><path d="M9 12h6M9 15.5h4M9 8.5h6"/>'
 );
 export const SearchIcon = base('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>');
+export const CalendarIcon = base('<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4m8-4v4"/>');
+export const ChevronLeftIcon = base('<path d="M15 6 9 12l6 6"/>');
+export const ChevronRightIcon = base('<path d="m9 6 6 6-6 6"/>');
+export const ChevronDownIcon = base('<path d="m6 9 6 6 6-6"/>');

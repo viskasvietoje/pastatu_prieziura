@@ -1,5 +1,7 @@
 "use client";
 
+import { CompanyTabs } from "@/components/company-tabs";
+import { MonthPicker } from "@/components/month-picker";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -33,17 +35,8 @@ export function BankStatementsView({
   const [query, setQuery] = useState("");
   const [period, setPeriod] = useState("");
   const open = statements.reduce((s, x) => s + x.unassigned, 0);
-  // Years, newest first, each with its months.
-  const years = useMemo(() => {
-    const byYear = new Map<string, Set<string>>();
-    for (const s of statements) {
-      if (!s.dateFrom) continue;
-      const m = s.dateFrom.slice(0, 7);
-      const y = m.slice(0, 4);
-      byYear.set(y, (byYear.get(y) ?? new Set()).add(m));
-    }
-    return [...byYear.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([y, ms]) => ({ y, months: [...ms].sort().reverse() }));
-  }, [statements]);
+  // Months with a statement get a dot in the calendar.
+  const months = useMemo(() => [...new Set(statements.flatMap((s) => (s.dateFrom ? [s.dateFrom.slice(0, 7), (s.dateTo ?? s.dateFrom).slice(0, 7)] : [])))], [statements]);
   const q = query.trim().toLowerCase();
   const shown = statements.filter((s) => {
     if (period) {
@@ -58,34 +51,13 @@ export function BankStatementsView({
 
   return (
     <>
-      <div className="finance-toolbar">
-        {companies.length > 1 ? (
-          <div className="company-switch">
-            <label htmlFor="bank-company">Įmonės sąskaita</label>
-            <select
-              id="bank-company"
-              value={companyId ?? ""}
-              onChange={(e) => router.push(e.target.value === companies[0]?.id ? "?" : `?company=${encodeURIComponent(e.target.value)}`, { scroll: false })}
-            >
-              {companies.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        ) : (
-          <span />
-        )}
+      <CompanyTabs companies={companies} activeId={companyId} label="Įmonės sąskaita">
         {canManage && company && (
-          <div className="finance-actions">
-            <button type="button" className="btn primary" onClick={() => setImporting(true)}>
-              <UploadIcon /> Įkelti išrašą
-            </button>
-          </div>
+          <button type="button" className="btn primary" onClick={() => setImporting(true)}>
+            <UploadIcon /> Įkelti išrašą
+          </button>
         )}
-      </div>
-
+      </CompanyTabs>
       <div className="panel">
         <div className="panel-title">
           <h3>Įkelti banko išrašai</h3>
@@ -114,20 +86,8 @@ export function BankStatementsView({
               />
             </div>
             <div className="field">
-              <label htmlFor="stmt-period">Laikotarpis</label>
-              <select id="stmt-period" value={period} onChange={(e) => setPeriod(e.target.value)}>
-                <option value="">Visi laikotarpiai</option>
-                {years.map(({ y, months }) => (
-                  <optgroup key={y} label={y}>
-                    <option value={y}>Visi {y} m.</option>
-                    {months.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
+              <label>Laikotarpis</label>
+              <MonthPicker value={period} onChange={setPeriod} allLabel="Visi laikotarpiai" allowYear marked={months} markedLabel="yra išrašas" />
             </div>
             {(q || period) && (
               <span className="muted statement-found">

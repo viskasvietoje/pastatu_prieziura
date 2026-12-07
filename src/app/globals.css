@@ -620,3 +620,45 @@ tr:hover .row-tools,.row-tools:focus-within{opacity:1}
 .statement-filters .field{margin:0}
 .statement-filters input[type=search]{width:280px;max-width:100%}
 .statement-found{align-self:center;padding-bottom:10px}
+
+/* Company tabs and the month picker (shared by Finance, Invoices, Bank, Tariffs). */
+.company-tabs-bar{display:flex;align-items:flex-end;gap:12px;border-bottom:1px solid #dfe5ee;margin:0 0 16px}
+.company-tabs-bar.solo{justify-content:flex-end;border:0}
+.company-tabs-actions{display:flex;gap:8px;margin-left:auto;padding-bottom:8px}
+.company-tabs-bar.solo .company-tabs-actions{padding:0}
+.company-tabs{display:flex;gap:24px;min-width:0;overflow-x:auto;scrollbar-width:none}
+.company-tab{display:inline-flex;align-items:center;gap:8px;background:none;border:0;padding:4px 2px 11px;font:500 14px/1.3 inherit;font-family:inherit;color:#65758a;cursor:pointer;white-space:nowrap;box-shadow:inset 0 -2px 0 transparent;transition:color .15s,box-shadow .15s}
+.company-tab:hover{color:#1d2a3c}
+.company-tab.on{color:#1d2a3c;font-weight:650;box-shadow:inset 0 -2px 0 #326ff0;cursor:default}
+.company-tab em{font-style:normal;font-size:11px;font-weight:600;background:#eef1f5;color:#65758a;padding:1px 7px;border-radius:9px}
+.company-tab.on em{background:#e8efff;color:#326ff0}
+.month-picker{display:inline-flex;align-items:center;gap:10px}
+.month-picker-label{font-size:13px;font-weight:600;color:#5b6778}
+.month-picker-btn{display:inline-flex;align-items:center;gap:9px;background:#fff;border:1px solid #dfe5ee;border-radius:10px;padding:8px 12px;font:650 14px/1.2 inherit;font-family:inherit;color:#1d2a3c;cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.month-picker-btn:hover,.month-picker-btn.open{border-color:#b9c8e6;box-shadow:0 0 0 3px #e8efff}
+.month-picker-btn svg{width:17px;height:17px;color:#326ff0}
+.month-picker-btn .month-picker-caret{width:14px;height:14px;color:#8a97a8;margin-left:2px}
+.month-pop{position:absolute;top:calc(100% + 6px);left:0;z-index:30;width:272px;background:#fff;border:1px solid #e2e7ef;border-radius:14px;box-shadow:0 14px 36px rgba(15,25,45,.16);padding:12px}
+.month-picker-anchor{position:relative}
+.month-pop-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.month-pop-year{font:700 15px inherit;font-family:inherit;color:#1d2a3c;background:none;border:0;padding:4px 10px;border-radius:8px}
+button.month-pop-year{cursor:pointer}
+button.month-pop-year:hover{background:#f1f4f9}
+button.month-pop-year.on{background:#326ff0;color:#fff}
+.month-nav{width:30px;height:30px;display:grid;place-items:center;border:0;border-radius:8px;background:none;color:#4b5a70;cursor:pointer}
+.month-nav:hover:not(:disabled){background:#f1f4f9}
+.month-nav:disabled{opacity:.3;cursor:default}
+.month-nav svg{width:16px;height:16px}
+.month-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.month-cell{position:relative;border:0;background:none;border-radius:9px;padding:10px 0;font:500 14px inherit;font-family:inherit;color:#26374d;cursor:pointer}
+.month-cell:hover:not(:disabled){background:#f1f4f9}
+.month-cell.on{background:#326ff0;color:#fff;font-weight:650}
+.month-cell:disabled{color:#b3bdca;cursor:default}
+.month-dot{position:absolute;left:50%;bottom:4px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:#2e9e6a}
+.month-cell.on .month-dot{background:#fff}
+.month-dot.static{position:static;display:inline-block;margin:0 4px 1px 0;vertical-align:middle}
+.month-pop-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid #eef1f6;margin-top:10px;padding-top:10px;font-size:12px}
+.month-pop-foot .link-btn{font-size:13px;font-weight:600;color:#326ff0;margin-left:auto}
+.month-pop-foot .link-btn.on{color:#1d2a3c}
+@media (max-width:430px){.month-pop{left:0;right:auto;width:min(272px,calc(100vw - 40px))}}
+.panel:has(.month-pop){overflow:visible}

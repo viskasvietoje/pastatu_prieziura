@@ -45,19 +45,8 @@ export default async function BillingPage({
     m && Number(m[2]) >= 1 && Number(m[2]) <= 12
       ? Number(m[2])
       : prev.getUTCMonth() + 1;
-  const periods: string[] = [];
-  // Only the month being invoiced and the one before; older ones live in the unit's history.
-  for (let i = 0; i < 2; i++) {
-    const d = new Date(
-      Date.UTC(prev.getUTCFullYear(), prev.getUTCMonth() - i, 1),
-    );
-    periods.push(
-      `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`,
-    );
-  }
   const current = `${year}-${String(month).padStart(2, "0")}`;
-  if (!periods.includes(current)) periods.push(current);
-  periods.sort().reverse();
+  const latest = `${prev.getUTCFullYear()}-${String(prev.getUTCMonth() + 1).padStart(2, "0")}`;
 
   await syncCurrentOccupants({ buildingId });
   const configured = company ? companyInvoices(company) : false;
@@ -82,6 +71,15 @@ export default async function BillingPage({
     existing: d.existing,
   }));
 
+  // Tabs count the month's written invoices; the calendar marks months already sent.
+  const [perCompany, sent] = await Promise.all([
+    prisma.invoice.groupBy({ by: ["companyId"], where: { buildingId, year, month }, _count: true }),
+    company
+      ? prisma.invoice.groupBy({ by: ["year", "month"], where: { buildingId, companyId: company.id, sentAt: { not: null } } })
+      : Promise.resolve([]),
+  ]);
+  const countOf = (id: string) => perCompany.find((g) => g.companyId === id)?._count || null;
+
   return (
     <>
       <BuildingHeader
@@ -92,12 +90,13 @@ export default async function BillingPage({
       <BillingView
         key={`${company?.id}|${current}`}
         buildingId={buildingId}
-        companies={companies.map((c) => ({ id: c.id, name: c.name }))}
+        companies={companies.map((c) => ({ id: c.id, name: c.name, count: countOf(c.id) }))}
         companyId={company?.id ?? null}
         companyConfigured={configured}
         senderEmail={company?.senderEmail ?? null}
         period={current}
-        periods={periods}
+        latest={latest}
+        sentMonths={sent.map((g) => `${g.year}-${String(g.month).padStart(2, "0")}`)}
         rows={rows}
         emailReady={emailConfigured()}
         canManage={user.permissions.canManageFinance}

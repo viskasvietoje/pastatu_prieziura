@@ -1,5 +1,6 @@
 "use client";
 
+import { CompanyTabs } from "@/components/company-tabs";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { assignPaymentOccupantAction } from "@/lib/actions/occupant-actions";
@@ -55,7 +56,6 @@ export function FinanceView({
   canManageFinance: boolean;
   canAddPayments: boolean;
 }) {
-  const router = useRouter();
   const [section, setSection] = useState("all");
   const [state, setState] = useState<"all" | FinanceState>("all");
   const [onlyInvoiced, setOnlyInvoiced] = useState(true);
@@ -112,36 +112,13 @@ export function FinanceView({
 
   return (
     <>
-      <div className="finance-toolbar">
-        {companies.length > 1 ? (
-          <div className="company-switch">
-            <label htmlFor="fin-company">Išrašytos sąskaitos</label>
-            <select
-              id="fin-company"
-              value={companyId ?? ""}
-              onChange={(e) => {
-                const first = companies[0]?.id;
-                router.push(e.target.value === first ? "?" : `?company=${encodeURIComponent(e.target.value)}`, { scroll: false });
-              }}
-            >
-              {companies.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        ) : (
-          <span />
-        )}
+      <CompanyTabs companies={companies} activeId={companyId} label="Išrašytos sąskaitos">
         {canAddPayments && companyId && (
-          <div className="finance-actions">
-            <button type="button" className="btn primary" onClick={() => setPaying(true)} title="Grynais ar į kitą sąskaitą sumokėtas mokėjimas">
-              <PlusIcon /> Mokėjimas
-            </button>
-          </div>
+          <button type="button" className="btn primary" onClick={() => setPaying(true)} title="Grynais ar į kitą sąskaitą sumokėtas mokėjimas">
+            <PlusIcon /> Mokėjimas
+          </button>
         )}
-      </div>
+      </CompanyTabs>
       <div className="metrics">
         <div className="metric">
           <div className="label">Skolos iš viso</div>
