@@ -11,6 +11,10 @@
  * The „Romvista“ tab is the same, but keeps VISO in C and the balance („Skola“)
  * in D: the columns headed „VISO“ and „Skola“/„Likutis“ are used when the
  * header has them, J and K otherwise.
+ *
+ * Fontanų Namai's ledger: the code in the column headed „Butas“ (A), the
+ * balance in „Skolos“, and „Likučiai“ — the debt the ledger started with (top
+ * row; the bottom row is what was paid of it).
  */
 
 export type BuhMonth = {
@@ -32,6 +36,8 @@ export type BuhApartment = {
   /** Column J (VISO): the sheet's own totals of invoices (top row) and payments (bottom row). */
   totalInvoicedMilli: number | null;
   totalPaidMilli: number | null;
+  /** „Likučiai“: debt before the first month column (positive = debt), when the tab has it. */
+  openingMilli: number | null;
   months: BuhMonth[];
 };
 
@@ -43,7 +49,7 @@ export type BuhTab = {
   apartments: BuhApartment[];
 };
 
-const CODE = /^[A-ZĄČĘĖĮŠŲŪŽ]\d+-\d+$/i;
+const CODE = /^[A-ZĄČĘĖĮŠŲŪŽ]\d*-[A-Z0-9]+$/i;
 // "25-1" (2025 tabs) and "26-01" (2026) are both used.
 const MONTH = /^(\d{2}|\d{4})[-.](\d{1,2})$/;
 /** Where the VISO totals and the balance are (0-based); "A Buh" tabs: J and K. */
@@ -123,12 +129,19 @@ export function parseBuhTab(
     const i = header.findIndex((h) => re.test(h));
     return i === -1 ? undefined : i;
   };
-  const TOTAL_COL = columns?.total ?? headed(/^viso$/) ?? DEFAULT_COLUMNS.total;
-  const BALANCE_COL = columns?.balance ?? headed(/^(skola|likutis)$/) ?? DEFAULT_COLUMNS.balance;
+  // No VISO at all (-1) when the default J is a month column.
+  const TOTAL_COL =
+    columns?.total ?? headed(/^viso$/) ?? (monthColumns.some((c) => c.col === DEFAULT_COLUMNS.total) ? -1 : DEFAULT_COLUMNS.total);
+  const BALANCE_COL = columns?.balance ?? headed(/^(skola|skolos|likutis)$/) ?? DEFAULT_COLUMNS.balance;
+  // The code: B in the Buh tabs; elsewhere the column headed „Butas“ — whichever holds codes.
+  const holdsCodes = (col: number | undefined) =>
+    col !== undefined && values.slice(headerRow + 1).some((row) => CODE.test(String(row?.[col] ?? "").trim()));
+  const CODE_COL = [headed(/^(butas|patalpa|kodas)$/), 1, 0].find(holdsCodes) ?? 1;
+  const OPENING_COL = headed(/^likučiai$/);
 
   const apartments: BuhApartment[] = [];
   for (let r = headerRow + 1; r < values.length; r++) {
-    const code = String(values[r]?.[1] ?? "").trim();
+    const code = String(values[r]?.[CODE_COL] ?? "").trim();
     if (!CODE.test(code)) continue;
 
     const top = values[r] ?? [];
@@ -163,6 +176,10 @@ export function parseBuhTab(
       balanceMilli: balance === null ? null : -toMilli(balance),
       totalInvoicedMilli: num(top[TOTAL_COL]) === null ? null : toMilli(num(top[TOTAL_COL])!),
       totalPaidMilli: num(bottomValues[TOTAL_COL]) === null ? null : toMilli(num(bottomValues[TOTAL_COL])!),
+      openingMilli:
+        OPENING_COL === undefined || (num(top[OPENING_COL]) === null && num(bottomValues[OPENING_COL]) === null)
+          ? null
+          : toMilli((num(top[OPENING_COL]) ?? 0) - (num(bottomValues[OPENING_COL]) ?? 0)),
       months,
     });
     r++; // skip the payments row

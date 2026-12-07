@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useState, type KeyboardEvent } from "react";
 import { createBuildingAction, type ActionResult } from "@/lib/actions/building-actions";
 import { CloseIcon, PlusIcon } from "@/components/icons";
 
@@ -56,20 +56,25 @@ function BuildingForm({
   pending: boolean;
 }) {
   const [logoName, setLogoName] = useState("");
+  const [name, setName] = useState("");
+  // The grey suggestion in an empty field is taken with Tab (as in the address bar).
+  const takeOnTab = (suggestion: string) => (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Tab" && !e.shiftKey && !e.currentTarget.value && suggestion) e.currentTarget.value = suggestion;
+  };
 
   return (
     <form action={formAction}>
       <div className="auth-field">
         <label htmlFor="name">Pastato pavadinimas</label>
-        <input id="name" name="name" type="text" required placeholder="Žalioji g. 12" />
+        <input id="name" name="name" type="text" required placeholder="pvz. Fontanų Namai" value={name} onChange={(e) => setName(e.target.value)} />
       </div>
       <div className="auth-field">
         <label htmlFor="address">Adresas</label>
-        <input id="address" name="address" type="text" required placeholder="Žalioji g. 12" />
+        <input id="address" name="address" type="text" required placeholder={name.trim() || "Žalioji g. 12"} onKeyDown={takeOnTab(name.trim())} />
       </div>
       <div className="auth-field">
         <label htmlFor="city">Miestas</label>
-        <input id="city" name="city" type="text" required placeholder="Vilnius" />
+        <input id="city" name="city" type="text" required placeholder="Vilnius" onKeyDown={takeOnTab("Vilnius")} />
       </div>
       <div className="auth-field">
         <label htmlFor="logo">Logo (neprivaloma, PNG/JPG/WEBP, iki 2 MB)</label>

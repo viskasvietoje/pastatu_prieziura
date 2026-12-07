@@ -557,6 +557,26 @@ docker compose exec app npm run import:units -- --legacy-db /app/import/app.db \
 
 Paskui `import:numbering` (žr. aukščiau) — FON tęs nuo paskutinės išsiųstos.
 
+**Fontanų Namai istorija iš lapo (nuo 26-03).** Kaip Ka29: lapo sąskaitos
+(išrašymo mėnesį) ir mokėjimai (gavimo mėnesį), „Likučiai“ — pradinė skola,
+senos sistemos sąskaitos (FON nuo 2186) su eilutėmis ir tikslios mokėjimų datos
+ten, kur sumos sutampa. Lapas turi būti pasidalintas su service account.
+Mokėjimai, jau įkelti iš banko išrašo ar įvesti ranka, antrą kartą neimportuojami.
+Po to — PDF iš Drive aplanko (numeriai, datos) ir perkėlimas į B2:
+
+```
+docker compose exec app npm run import:billing -- --building "Fontanų Namai" --company "UAB Romvista" \
+  --legacy-db /app/import/app.db --legacy-project romvista \
+  --buh-sheet 1hEccmX7DkQYqo_Dx3L6ZXAv0ripgr6kP0ZlivPdais4 --only-sheets \
+  --invoices-month-from 2026-03 --payments-month-from 2026-03 --opening-balance
+docker compose exec app npm run import:drive-invoices -- --building "Fontanų Namai" --company "UAB Romvista" \
+  --folder 1B1IeT1L2IJbQF4h44a1QzIhrZlTr1huJ
+docker compose exec app npm run migrate:invoice-pdfs -- --building "Fontanų Namai"
+```
+
+(kiekvieną — pirma be `--apply`, paskui su `--apply`). Po šio importo
+`import:units` istorijos nebekeičia.
+
 **UAB E47 (Fontanų Namai).** Įmonės kortelė su rekvizitais iš senos sistemos
 „E47“ projekto, kontaktai admi@fontanunamai.lt, E47 logotipas. Rašo **nuomos**
 sąskaitas: NME47 (0 % PVM) ir NMKE47 (21 % PVM), numeriai „NME47 - 0001“ —

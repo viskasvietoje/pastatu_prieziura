@@ -18,6 +18,18 @@
  *     --buh-sheet 1aajonVnUcbtJpMnDxY445RRdIIwfarZgNX_tvNaN_K8 --tabs Romvista --only-sheets \
  *     --payments-month-from 2025-09 --invoices-month-from 2026-10 [--inspect] [--apply]
  *
+ * Fontanų Namai (UAB Romvista, FON): the ledger sheet's first tab — code in
+ * „Butas“, balance in „Skolos“, the starting debt in „Likučiai“ (booked as an
+ * opening balance); invoices in the month they were issued, payments in the
+ * month they came in:
+ *
+ *   npm run import:billing -- --building "Fontanų Namai" --company "UAB Romvista" \
+ *     --legacy-db /app/import/app.db --legacy-project romvista --buh-sheet <id> --only-sheets \
+ *     --invoices-month-from 2026-03 --payments-month-from 2026-03 --opening-balance [--apply]
+ *
+ * Payments already entered here from a bank statement or by hand (same unit,
+ * amount and month) are not imported again.
+ *
  * Another company's import writes only its invoices, payments and corrections
  * (--finance-only): the units' settings, service lines, tariffs and payer
  * aliases come from the utilities import. Re-running replaces only that
@@ -129,6 +141,14 @@ async function sheetsClient() {
   return auth.getClient();
 }
 
+async function tabNames(sheetId: string): Promise<string[]> {
+  const client = await sheetsClient();
+  const res = await client.request<{ sheets: Array<{ properties: { title: string } }> }>({
+    url: `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}?fields=sheets.properties.title`,
+  });
+  return res.data.sheets.map((s) => s.properties.title);
+}
+
 /** Prints the spreadsheet's title and tab names (for --inspect). */
 async function listTabs(sheetId: string) {
   const client = await sheetsClient();
@@ -163,7 +183,7 @@ async function main() {
   // Accepts the spreadsheet ID or its full link.
   const sheetArg = arg("buh-sheet");
   let sheetId = sheetArg ? (/\/d\/([\w-]+)/.exec(sheetArg)?.[1] ?? sheetArg.trim()) : undefined;
-  const tabs = (arg("tabs") ?? "A Buh,B Buh,C Buh").split(",").map((t) => t.trim()).filter(Boolean);
+  let tabs = (arg("tabs") ?? "A Buh,B Buh,C Buh").split(",").map((t) => t.trim()).filter(Boolean);
   const apply = flag("apply");
   const inspect = flag("inspect");
   const openingBalance = flag("opening-balance");
@@ -199,6 +219,13 @@ async function main() {
     console.log(`Buh lentelė paimta iš senos sistemos projekto nustatymų: ${sheetId}`);
   }
   if (sheetId && inspect) await listTabs(sheetId);
+  // Without --tabs a sheet that has no Buh tabs is read from its first tab.
+  if (sheetId && !arg("tabs")) {
+    const names = await tabNames(sheetId);
+    const buhTabs = tabs.filter((t) => names.includes(t));
+    tabs = buhTabs.length ? buhTabs : names.slice(0, 1);
+    if (!buhTabs.length) console.log(`Skaitomas pirmas lapas „${tabs[0]}“.`);
+  }
   // --buh-json: {"A Buh": {"values": [...], "formulas": [...]}} — the same data offline (tests).
   const buhJson = arg("buh-json");
   const buh: BuhTab[] = buhJson
@@ -812,6 +839,24 @@ async function main() {
       if (parts.length > 0) totalsOff.push(`${a.code}: ${parts.join("; ")}`);
     }
 
+    // ---------- „Likučiai“: the debt the ledger started with ----------
+    let openings = 0;
+    for (const [unitId, a] of buhByUnit) {
+      if (!a.openingMilli) continue;
+      const first = buh.find((t) => t.tab === a.tab)?.monthColumns[0] ?? a.months[0];
+      adjustments.push({
+        buildingId: building.id,
+        companyId: company.id,
+        unitId,
+        date: first ? new Date(Date.UTC(first.year, first.month - 1, 1)) : new Date(Date.UTC(2000, 0, 1)),
+        amountMilli: cents(a.openingMilli),
+        reason: `Pradinis likutis (lapo „${a.tab}“ Likučiai)`,
+        imported: true,
+      });
+      openings++;
+    }
+    if (openings) console.log(`Pradiniai likučiai iš „Likučiai“ stulpelio: ${openings} butams.`);
+
     // ---------- balance check against column K ----------
     const balanceRows: Array<{ code: string; computed: number; sheet: number; diff: number }> = [];
     for (const [unitId, a] of buhByUnit) {
@@ -830,7 +875,7 @@ async function main() {
           unitId,
           date: first ? new Date(Date.UTC(first.year, first.month - 1, 1)) : new Date(Date.UTC(2000, 0, 1)),
           amountMilli: diff,
-          reason: `Pradinis likutis (skirtumas iki „${a.tab}“ K stulpelio)`,
+          reason: `Pradinis likutis (skirtumas iki „${a.tab}“ likučio stulpelio)`,
           imported: true,
         });
       }
@@ -868,7 +913,7 @@ async function main() {
       }
       if (off.length > 0 && !openingBalance) console.log("  (su --opening-balance skirtumai būtų įrašyti kaip pradiniai likučiai)");
     }
-    if (buh.length > 0) {
+    if (buh.some((t) => t.columns.total >= 0)) {
       console.log(
         totalsOff.length === 0
           ? `VISO (${buh.map((t) => `${t.tab}: ${letter(t.columns.total)}`).join(", ")} stulpelis): visų butų sąskaitų ir mokėjimų sumos sutampa su mėnesių stulpeliais`
@@ -930,6 +975,25 @@ async function main() {
       const k = keptBy.get(`${inv.unitId}|${inv.year}|${inv.month}|${cents(inv.grandTotalMilli)}`);
       if (k) Object.assign(inv, { series: k.series, number: k.number, issueDate: k.issueDate, pdfKey: k.pdfKey, numberManual: k.numberManual });
     }
+    // Money already entered here (bank statements, by hand) is not taken twice:
+    // an imported payment of the same unit, amount and month is left out.
+    const entered = await prisma.payment.findMany({
+      where: { buildingId: building.id, companyId: company.id, source: { in: ["BANK", "MANUAL"] }, unitId: { not: null } },
+      select: { unitId: true, amountMilli: true, date: true },
+    });
+    const monthOf = (d: Date | string) => new Date(d).toISOString().slice(0, 7);
+    const pool = entered.map((p) => `${p.unitId}|${p.amountMilli}|${monthOf(p.date)}`);
+    let twice = 0;
+    for (let i = payments.length - 1; i >= 0; i--) {
+      const p = payments[i];
+      const j = pool.indexOf(`${p.unitId}|${p.amountMilli}|${monthOf(p.date as Date)}`);
+      if (j === -1) continue;
+      pool.splice(j, 1);
+      payments.splice(i, 1);
+      twice++;
+    }
+    if (twice) console.log(`Mokėjimų, jau įvestų iš banko išrašo ar ranka, neimportuojama: ${twice}.`);
+
     await prisma.$transaction(
       async (tx) => {
         const mine = { buildingId: building.id, companyId: company.id };

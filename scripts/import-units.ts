@@ -282,8 +282,17 @@ async function main() {
     );
 
     // ---------- Invoices, payments and debts (unless --no-finance) ----------
-    if (withFinance) {
-      const companyRow = building ? await prisma.company.findFirst({ where: { organizationId, buildingId: building.id, name: companyName } }) : null;
+    const companyRow = building ? await prisma.company.findFirst({ where: { organizationId, buildingId: building.id, name: companyName } }) : null;
+    // History brought by import:billing (the ledger sheet with the old app's documents) is not replaced here.
+    const fromSheet =
+      building && companyRow
+        ? (await prisma.invoice.count({ where: { buildingId: building.id, companyId: companyRow.id, source: "SHEETS" } })) +
+          (await prisma.payment.count({ where: { buildingId: building.id, companyId: companyRow.id, source: "SHEETS" } }))
+        : 0;
+    if (withFinance && fromSheet) {
+      console.log("Finansai: istorija jau perkelta iš lapo (import:billing) — nekeičiama; atnaujinkite ją pakartodami import:billing.");
+    }
+    if (withFinance && !fromSheet) {
       const invoices: Prisma.InvoiceCreateManyInput[] = [];
       const invoiceLines: Prisma.InvoiceLineCreateManyInput[] = [];
       const payments: Prisma.PaymentCreateManyInput[] = [];

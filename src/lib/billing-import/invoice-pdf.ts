@@ -32,7 +32,8 @@ export type InvoicePdfInfo = {
 const money = (s: string) => Math.round(Number(s.replace(/\s/g, "").replace(",", ".")) * 1000);
 
 export function parseInvoiceFileName(name: string) {
-  const code = /([A-Z]\d+-\d+)/i.exec(name)?.[1]?.toUpperCase() ?? null;
+  // "A0-01", "C1-11"; Fontanų Namai's commercial units "K-ABBA".
+  const code = (/([A-Z]\d+-\d+)/i.exec(name) ?? /\b(K-[A-Z]{2,})\b/i.exec(name))?.[1]?.toUpperCase() ?? null;
   const p = /(\d{2})\.(\d{2})(?:\.pdf)?$/i.exec(name.trim()) ?? /(\d{2})[._-](\d{2})\D*$/.exec(name.replace(/\.pdf$/i, ""));
   const month = p ? Number(p[2]) : null;
   return {
@@ -54,7 +55,7 @@ export function parseInvoiceText(text: string): Omit<InvoicePdfInfo, "code" | "y
   // "Serija KMN Nr. 10179", "KMN-10179", "MNK Nr.10179"
   const num =
     /Serija\s*:?\s*([A-ZĄČĘĖĮŠŲŪŽ]{2,5})\s*(?:Nr\.?|numeris)\s*:?\s*(\d{2,7})/i.exec(flat) ??
-    /\b(MNK|KMN|ROM|E47)\s*(?:-|Nr\.?)?\s*(\d{3,7})\b/i.exec(flat);
+    /\b(MNK|KMN|ROM|FON|NMKE47|NME47|E47)\s*(?:-|Nr\.?)?\s*(\d{3,7})\b/i.exec(flat);
 
   // Issue date: the first date that is not the payment term ("apmokėjimo terminas").
   const DATE = /\b(20\d{2})[-.](\d{2})[-.](\d{2})\b/;

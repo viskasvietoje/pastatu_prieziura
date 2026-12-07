@@ -34,6 +34,9 @@ def clean_suma(val) -> str:
 def clean_moketojas(moketojas: str) -> str:
     moketojas = re.sub(r",\s*:\s*\?.*$", "", moketojas)
     moketojas = re.sub(r",\s*[IĮ]mon[eė]s\s+registracijos.*$", "", moketojas, flags=re.IGNORECASE)
+    # Luminor PDFs set names so tightly that the space is lost: "VytarasValatkevičius".
+    moketojas = re.sub(r"(?<=[a-ząčęėįšųūž])(?=[A-ZĄČĘĖĮŠŲŪŽ])", " ", moketojas)
+    moketojas = re.sub(r",(?=\S)", ", ", moketojas)
     return moketojas.strip()
 
 

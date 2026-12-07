@@ -8,6 +8,8 @@ import { assignPaymentUnitAction, ignorePaymentAction, recordStatementRowAction 
 
 const moneyFmt = new Intl.NumberFormat("lt-LT", { style: "currency", currency: "EUR" });
 const money = (milli: number) => moneyFmt.format(milli / 1000);
+/** Statements read earlier lost the space in Luminor names: "VytarasValatkevičius". */
+const spaced = (payer: string) => payer.replace(/(?<=[a-ząčęėįšųūž])(?=[A-ZĄČĘĖĮŠŲŪŽ])/g, " ");
 const dateTime = (iso: string) =>
   new Intl.DateTimeFormat("lt-LT", { timeZone: "Europe/Vilnius", dateStyle: "short", timeStyle: "short" }).format(new Date(iso));
 
@@ -196,102 +198,92 @@ export function StatementView({
               </div>
             </div>
           )}
-          <div className="scroll">
-            <table className="ledger-table statement-lines">
-              <thead>
-                <tr>
-                  <th>Data</th>
-                  <th>Mokėtojas</th>
-                  <th className="num">Suma</th>
-                  <th>Butas</th>
-                </tr>
-              </thead>
-              <tbody>
-                {shown.map((l) => (
-                  <tr key={l.key}>
-                    <td className="nowrap">{l.date}</td>
-                    <td className="bank-payer">{l.payer || <span className="muted">—</span>}</td>
-                    <td className="num">{money(l.amountMilli)}</td>
-                    <td>
-                      <span className={`pill fin-pill ${STATE[l.state].cls}`}>{STATE[l.state].label}</span>
-                      {l.unit && (
-                        <div className="small-note">
-                          <strong>{l.unit}</strong>
-                          {l.owner ? ` — ${l.owner}` : ""}
-                        </div>
+          <ul className="statement-lines">
+            {shown.map((l) => (
+              <li key={l.key}>
+                <div className="sl-main">
+                  <span className="sl-date">{l.date}</span>
+                  <span className="sl-payer">{l.payer ? spaced(l.payer) : <span className="muted">—</span>}</span>
+                  <span className="sl-amount">{money(l.amountMilli)}</span>
+                </div>
+                <div className="sl-sub">
+                  <span className={`pill fin-pill ${STATE[l.state].cls}`}>{STATE[l.state].label}</span>
+                  {l.unit && (
+                    <div className="small-note">
+                      <strong>{l.unit}</strong>
+                      {l.owner ? ` — ${l.owner}` : ""}
+                    </div>
+                  )}
+                  {l.state === "earlier" && (
+                    <div className="muted small-note">
+                      {l.earlierStatement ? (
+                        <Link href={`/app/objects/${buildingId}/bank/${l.earlierStatement.id}`}>iš {l.earlierStatement.fileName}</Link>
+                      ) : (
+                        l.reason ?? "įvesta anksčiau"
                       )}
-                      {l.state === "earlier" && (
-                        <div className="muted small-note">
-                          {l.earlierStatement ? (
-                            <Link href={`/app/objects/${buildingId}/bank/${l.earlierStatement.id}`}>iš {l.earlierStatement.fileName}</Link>
-                          ) : (
-                            l.reason ?? "įvesta anksčiau"
-                          )}
-                        </div>
-                      )}
-                      {(l.state === "skipped" || l.state === "removed") && (
-                        <div className="muted small-note">{l.state === "removed" ? "Mokėjimas vėliau ištrintas" : (l.reason ?? "Įkeliant nepažymėta")}</div>
-                      )}
-                      {canManage && (l.state === "skipped" || l.state === "removed") && (
-                        <div className="unassigned-actions">
-                          <select
-                            aria-label="Butas"
-                            value={unitOf[l.key] ?? l.suggestedUnitId ?? ""}
-                            onChange={(e) => {
-                              const v = e.target.value;
-                              setUnitOf((m) => ({ ...m, [l.key]: v }));
-                            }}
-                          >
-                            <option value="">Be buto (nepriskirtas)</option>
-                            {units.map((u) => (
-                              <option key={u.id} value={u.id}>
-                                {u.label}
-                              </option>
-                            ))}
-                          </select>
-                          <button type="button" className="btn small primary" disabled={pending} onClick={() => record(l)}>
-                            Įrašyti
-                          </button>
-                        </div>
-                      )}
-                      {canManage && l.own && l.state === "open" && (
-                        <div className="unassigned-actions">
-                          <select
-                            aria-label="Butas"
-                            value={unitOf[l.key] ?? ""}
-                            onChange={(e) => {
-                              const v = e.target.value;
-                              setUnitOf((m) => ({ ...m, [l.key]: v }));
-                            }}
-                          >
-                            <option value="">Pasirinkite butą…</option>
-                            {units.map((u) => (
-                              <option key={u.id} value={u.id}>
-                                {u.label}
-                              </option>
-                            ))}
-                          </select>
-                          <button type="button" className="btn small primary" disabled={pending || !unitOf[l.key]} onClick={() => assign(l)}>
-                            Priskirti
-                          </button>
-                          <button type="button" className="btn small" disabled={pending} onClick={() => ignore(l, true)}>
-                            Ne mūsų
-                          </button>
-                        </div>
-                      )}
-                      {canManage && l.own && l.state === "ignored" && (
-                        <div>
-                          <button type="button" className="link-btn small-note" disabled={pending} onClick={() => ignore(l, false)}>
-                            Grąžinti į nepriskirtus
-                          </button>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    </div>
+                  )}
+                  {(l.state === "skipped" || l.state === "removed") && (
+                    <div className="muted small-note">{l.state === "removed" ? "Mokėjimas vėliau ištrintas" : (l.reason ?? "Įkeliant nepažymėta")}</div>
+                  )}
+                  {canManage && (l.state === "skipped" || l.state === "removed") && (
+                    <div className="unassigned-actions">
+                      <select
+                        aria-label="Butas"
+                        value={unitOf[l.key] ?? l.suggestedUnitId ?? ""}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setUnitOf((m) => ({ ...m, [l.key]: v }));
+                        }}
+                      >
+                        <option value="">Be buto (nepriskirtas)</option>
+                        {units.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.label}
+                          </option>
+                        ))}
+                      </select>
+                      <button type="button" className="btn small primary" disabled={pending} onClick={() => record(l)}>
+                        Įrašyti
+                      </button>
+                    </div>
+                  )}
+                  {canManage && l.own && l.state === "open" && (
+                    <div className="unassigned-actions">
+                      <select
+                        aria-label="Butas"
+                        value={unitOf[l.key] ?? ""}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setUnitOf((m) => ({ ...m, [l.key]: v }));
+                        }}
+                      >
+                        <option value="">Pasirinkite butą…</option>
+                        {units.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.label}
+                          </option>
+                        ))}
+                      </select>
+                      <button type="button" className="btn small primary" disabled={pending || !unitOf[l.key]} onClick={() => assign(l)}>
+                        Priskirti
+                      </button>
+                      <button type="button" className="btn small" disabled={pending} onClick={() => ignore(l, true)}>
+                        Ne mūsų
+                      </button>
+                    </div>
+                  )}
+                  {canManage && l.own && l.state === "ignored" && (
+                    <div>
+                      <button type="button" className="link-btn small-note" disabled={pending} onClick={() => ignore(l, false)}>
+                        Grąžinti į nepriskirtus
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
     </>
