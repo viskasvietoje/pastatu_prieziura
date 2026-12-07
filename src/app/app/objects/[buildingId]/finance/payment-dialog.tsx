@@ -1,5 +1,6 @@
 "use client";
 
+import { tabFill } from "@/lib/tab-fill";
 import { useEffect, useId, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { addPaymentAction } from "@/lib/actions/finance-actions";
@@ -147,7 +148,9 @@ export function PaymentDialog({
                 type="text"
                 value={payer}
                 placeholder={autoPayer || "pagal butą"}
+                title={autoPayer ? "Tab — įrašyti siūlomą" : undefined}
                 onChange={(e) => setPayer(e.target.value)}
+                onKeyDown={tabFill(autoPayer, setPayer)}
               />
             </div>
             <div className="auth-field">

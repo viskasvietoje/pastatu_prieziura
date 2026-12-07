@@ -1,5 +1,6 @@
 "use client";
 
+import { tabFill } from "@/lib/tab-fill";
 import { CompanyTabs } from "@/components/company-tabs";
 import { useActionState, useEffect, useState, useTransition } from "react";
 import { MonthPicker, monthLabel } from "@/components/month-picker";
@@ -528,6 +529,12 @@ function EditDialog({
   const [state, action, pending] = useActionState(saveTariffMonthAction.bind(null, buildingId, row.year, row.month), {});
   const common = computedOf(row, "commonElectricityMicro");
   const heating = computedOf(row, "commonHeatingMicro");
+  const suggestedOf = (key: string) =>
+    key === "commonElectricityMicro" && common?.value != null
+      ? fmtCalc(common.value, 4).replace(/\s/g, "")
+      : key === "commonHeatingMicro" && heating?.value != null
+        ? fmtCalc(heating.value, 4).replace(/\s/g, "")
+        : null;
   useEffect(() => {
     if (state.success) onClose();
   }, [state, onClose]);
@@ -558,13 +565,9 @@ function EditDialog({
                     name={c.key}
                     inputMode="decimal"
                     defaultValue={row[c.key] === null ? "" : String(row[c.key]! / 1_000_000).replace(".", ",")}
-                    placeholder={
-                      c.key === "commonElectricityMicro" && common?.value != null
-                        ? `apskaičiuota ${fmtCalc(common.value, 4)}`
-                        : c.key === "commonHeatingMicro" && heating?.value != null
-                          ? `apskaičiuota ${fmtCalc(heating.value, 4)}`
-                          : "nenustatyta"
-                    }
+                    placeholder={suggestedOf(c.key) ? `apskaičiuota ${suggestedOf(c.key)}` : "nenustatyta"}
+                    title={suggestedOf(c.key) ? "Tab — įrašyti apskaičiuotą" : undefined}
+                    onKeyDown={tabFill(suggestedOf(c.key))}
                   />
                 </div>
             ))}
