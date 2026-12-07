@@ -4,7 +4,9 @@ import { CompanyTabs } from "@/components/company-tabs";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { assignPaymentOccupantAction } from "@/lib/actions/occupant-actions";
-import { deletePaymentAction, updateInvoiceNumberAction } from "@/lib/actions/finance-actions";
+import { deletePaymentAction, setPaymentKindAction, updateInvoiceNumberAction } from "@/lib/actions/finance-actions";
+import { KindSwitch, type InvoiceKindValue } from "@/components/kind-switch";
+import { useSearchParams } from "next/navigation";
 import { CloseIcon, EditIcon, PlusIcon, SortDownIcon, SortIcon, SortUpIcon, TrashIcon } from "@/components/icons";
 import { PaymentDialog } from "./payment-dialog";
 import { UnassignedPayments, type OpenPayment } from "./unassigned-payments";
@@ -36,6 +38,8 @@ const monthLabel = (year: number, month: number) => `${MONTHS_LT[month - 1]} ${y
 type SortKey = "projectNumber" | "balance" | "state";
 
 export function FinanceView({
+  kind,
+  rentEnabled,
   buildingId,
   companies,
   companyId,
@@ -46,6 +50,8 @@ export function FinanceView({
   canManageFinance,
   canAddPayments,
 }: {
+  kind: InvoiceKindValue;
+  rentEnabled: boolean;
   buildingId: string;
   companies: Array<{ id: string; name: string }>;
   companyId: string | null;
@@ -64,6 +70,15 @@ export function FinanceView({
   const [openId, setOpenId] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
   const companyName = companies.find((c) => c.id === companyId)?.name ?? "";
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const rentMode = kind === "RENT";
+  const setKind = (k: InvoiceKindValue) => {
+    const q = new URLSearchParams(searchParams.toString());
+    if (k === "RENT") q.set("kind", "rent");
+    else q.delete("kind");
+    router.push(`?${q}`, { scroll: false });
+  };
 
   const withHistory = units.filter((u) => u.accounts.some((a) => a.entries.length > 0) || u.issueInvoice);
   // Every owner's/tenant's account counts, previous ones included.
@@ -119,9 +134,17 @@ export function FinanceView({
           </button>
         )}
       </CompanyTabs>
+      {rentEnabled && (
+        <div className="finance-kind">
+          <KindSwitch kind={kind} onChange={setKind} />
+          <span className="muted small-note">
+            {rentMode ? "Nuomos sąskaitos ir mokėjimai už nuomą — tik nuomojami butai" : "Komunalinių paslaugų sąskaitos ir mokėjimai"}
+          </span>
+        </div>
+      )}
       <div className="metrics">
         <div className="metric">
-          <div className="label">Skolos iš viso</div>
+          <div className="label">{rentMode ? "Nuomos skolos" : "Skolos iš viso"}</div>
           <strong style={{ color: debt > 0 ? "#c0392b" : undefined }}>{money(debt)}</strong>
           <div className="muted">
             Pradelsta: {money(overdueMilli)} · {overdue.length} mokėtojai
@@ -199,7 +222,7 @@ export function FinanceView({
             <thead>
               <tr>
                 <th>{sortHeader("projectNumber", "Projektinis nr.")}</th>
-                <th>Savininkas</th>
+                <th>{rentMode ? "Nuomininkas" : "Savininkas"}</th>
                 <th>Paskutinė sąskaita</th>
                 <th className="num">Išrašyta</th>
                 <th className="num">Sumokėta</th>
@@ -320,6 +343,8 @@ export function FinanceView({
 
       {open && companyId && (
         <LedgerDialog
+          kind={kind}
+          rentEnabled={rentEnabled}
           unit={open}
           buildingId={buildingId}
           companyId={companyId}
@@ -335,6 +360,8 @@ export function FinanceView({
           companyId={companyId}
           companyName={companyName}
           units={units}
+          kind={kind}
+          rentEnabled={rentEnabled}
           onClose={() => setPaying(false)}
         />
       )}
@@ -355,6 +382,8 @@ function periodText(a: OccupantAccount) {
 }
 
 function LedgerDialog({
+  kind,
+  rentEnabled,
   unit,
   buildingId,
   companyId,
@@ -363,6 +392,8 @@ function LedgerDialog({
   canAddPayments,
   onClose,
 }: {
+  kind: InvoiceKindValue;
+  rentEnabled: boolean;
   unit: UnitFinance;
   buildingId: string;
   companyId: string;
@@ -383,6 +414,16 @@ function LedgerDialog({
   async function reassign(paymentId: string, occupantId: string | null) {
     setBusy(true);
     const r = await assignPaymentOccupantAction(paymentId, occupantId);
+    setBusy(false);
+    if (r.error) alert(r.error);
+    else router.refresh();
+  }
+
+  async function moveKind(e: LedgerEntry) {
+    const to = kind === "RENT" ? "UTILITIES" : "RENT";
+    if (!confirm(`Perkelti mokėjimą ${e.dateLabel} ${money(-e.amountMilli)} į ${to === "RENT" ? "nuomos" : "komunalinių"} sąskaitą?`)) return;
+    setBusy(true);
+    const r = await setPaymentKindAction(e.id, to);
     setBusy(false);
     if (r.error) alert(r.error);
     else router.refresh();
@@ -421,7 +462,10 @@ function LedgerDialog({
       >
         <div className="modal-head">
           <div>
-            <h3 id="ledger-title">{unitLabel(unit)}</h3>
+            <h3 id="ledger-title">
+              {unitLabel(unit)}
+              {kind === "RENT" ? " · nuoma" : ""}
+            </h3>
             <div className="muted">
               {account.name ?? "Savininkas nenurodytas"} · {STATUS_ROLE[account.occupancyStatus]}
               {periodText(account) && ` · ${periodText(account)}`}
@@ -534,6 +578,19 @@ function LedgerDialog({
                           </button>
                         </span>
                       )}
+                      {rentEnabled && (canAddPayments || canManageFinance) && e.kind === "payment" && (
+                        <span className="row-tools">
+                          <button
+                            type="button"
+                            className="link-btn small-note"
+                            title={kind === "RENT" ? "Šis mokėjimas — už komunalines paslaugas" : "Šis mokėjimas — už nuomą"}
+                            disabled={busy}
+                            onClick={() => void moveKind(e)}
+                          >
+                            {kind === "RENT" ? "→ komunalinės" : "→ nuoma"}
+                          </button>
+                        </span>
+                      )}
                       {canAddPayments && e.kind === "payment" && e.manual && (
                         <span className="row-tools">
                           <button
@@ -591,6 +648,8 @@ function LedgerDialog({
           companyName={companyName}
           units={[unit]}
           unitId={unit.id}
+          kind={kind}
+          rentEnabled={rentEnabled}
           onClose={() => setPaying(false)}
         />
       )}

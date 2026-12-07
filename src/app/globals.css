@@ -762,3 +762,7 @@ button.month-pop-year.on{background:#326ff0;color:#fff}
 .numbering-table td,.numbering-table th{vertical-align:middle}
 .rent-modal .unit-form{display:flex;flex-direction:column;gap:12px}
 .rent-modal .toggle-bubble{white-space:nowrap}.rent-modal .toggle-bubble input{min-height:0}
+.finance-kind{display:flex;align-items:center;gap:4px;margin:0 0 16px}
+.pay-kind{margin:12px 0 0}
+.pay-kind .toggle-bubble{white-space:nowrap}.pay-kind .toggle-bubble input{min-height:0}
+.bank-rent{display:flex;align-items:center;gap:5px;font-size:12px;color:#6b4bb0;margin-top:4px;cursor:pointer}.bank-rent input{margin:0}

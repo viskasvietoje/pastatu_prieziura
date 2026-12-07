@@ -12,10 +12,10 @@ export default async function FinancePage({
   searchParams,
 }: {
   params: Promise<{ buildingId: string }>;
-  searchParams: Promise<{ company?: string }>;
+  searchParams: Promise<{ company?: string; kind?: string }>;
 }) {
   const { buildingId } = await params;
-  const { company: companyParam } = await searchParams;
+  const { company: companyParam, kind: kindParam } = await searchParams;
   const user = await requireUser();
   if (!user.permissions.canViewFinance) notFound();
   const building = await requireBuilding(user, buildingId);
@@ -23,15 +23,19 @@ export default async function FinancePage({
   // Each company that issues invoices keeps its own ledger; UAB Ka29 (the first) by default.
   const companies = await prisma.company.findMany({
     where: { organizationId: user.organizationId },
-    select: { id: true, name: true },
+    select: { id: true, name: true, rentEnabled: true },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
   });
   const company = companies.find((c) => c.id === companyParam) ?? companies[0];
+  // Komunalinės ↔ Nuoma: separate accounts (rent only for companies that write rent invoices).
+  const kind = kindParam === "rent" && company?.rentEnabled ? ("RENT" as const) : ("UTILITIES" as const);
 
   await syncCurrentOccupants({ buildingId });
   const data = company
-    ? await buildingFinance(buildingId, company.id)
+    ? await buildingFinance(buildingId, company.id, new Date(), kind)
     : { units: [], months: [], unassigned: { count: 0, milli: 0 } };
+  // Rent: units rented out now (and any still owing / owed rent).
+  const units = kind === "RENT" ? data.units.filter((u) => u.occupancyStatus === "RENTED" || u.accounts.some((a) => a.balanceMilli !== 0)) : data.units;
   // Bank lines nobody could recognise (and those marked "ne mūsų").
   const open = company
     ? await prisma.payment.findMany({
@@ -49,13 +53,15 @@ export default async function FinancePage({
         subtitle={`${building.address}, ${building.city}`}
       />
       <FinanceView
-        key={company?.id}
+        key={`${company?.id}|${kind}`}
+        kind={kind}
+        rentEnabled={!!company?.rentEnabled}
         buildingId={buildingId}
-        companies={companies}
+        companies={companies.map((c) => ({ id: c.id, name: c.name }))}
         companyId={company?.id ?? null}
-        units={data.units}
+        units={units}
         months={data.months}
-        unassigned={data.unassigned}
+        unassigned={{ count: open.filter((p) => !p.ignored).length, milli: open.filter((p) => !p.ignored).reduce((a, p) => a + p.amountMilli, 0) }}
         unassignedPayments={open.map((p) => ({
           id: p.id,
           date: p.date.toISOString().slice(0, 10),

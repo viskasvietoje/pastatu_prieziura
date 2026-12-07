@@ -37,10 +37,11 @@ export default async function BillingPage({
   // Komunalinės ↔ Nuoma (only companies that write rent invoices).
   const kind: InvoiceKind = kindParam === "rent" && company?.rentEnabled ? "RENT" : "UTILITIES";
 
-  // Invoices are written after the month: the previous month by default.
+  // Utilities are written after the month (the previous month by default);
+  // rent for the month it is for (the current one).
   const today = todayVilnius();
   const prev = new Date(
-    Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 2, 1),
+    Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - (kind === "RENT" ? 1 : 2), 1),
   );
   const m = /^(\d{4})-(\d{2})$/.exec(period ?? "");
   const year = m ? Number(m[1]) : prev.getUTCFullYear();

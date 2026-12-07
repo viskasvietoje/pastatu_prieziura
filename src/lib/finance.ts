@@ -87,7 +87,13 @@ type RawEntry = Omit<LedgerEntry, "balanceMilli"> & { order: number; notDue: num
  * when the unit has a history of them. Only one company's invoices, payments
  * and corrections: each company keeps its own account with the unit.
  */
-export async function buildingFinance(buildingId: string, companyId: string, today = new Date()) {
+export async function buildingFinance(
+  buildingId: string,
+  companyId: string,
+  today = new Date(),
+  /** Utilities and rent are separate accounts: their own invoices, payments and corrections. */
+  kind: "UTILITIES" | "RENT" = "UTILITIES"
+) {
   const [units, invoices, payments, adjustments] = await Promise.all([
     prisma.unit.findMany({
       where: { buildingId },
@@ -104,8 +110,7 @@ export async function buildingFinance(buildingId: string, companyId: string, tod
       },
     }),
     prisma.invoice.findMany({
-      // Rent invoices are kept apart from the utilities ledger (for now).
-      where: { buildingId, companyId, status: { not: "DRAFT" }, kind: "UTILITIES" },
+      where: { buildingId, companyId, status: { not: "DRAFT" }, kind },
       select: {
         id: true,
         unitId: true,
@@ -121,7 +126,7 @@ export async function buildingFinance(buildingId: string, companyId: string, tod
       },
     }),
     prisma.payment.findMany({
-      where: { buildingId, companyId, ignored: false },
+      where: { buildingId, companyId, ignored: false, kind },
       select: {
         id: true,
         unitId: true,
@@ -135,7 +140,7 @@ export async function buildingFinance(buildingId: string, companyId: string, tod
       },
     }),
     prisma.ledgerAdjustment.findMany({
-      where: { buildingId, companyId },
+      where: { buildingId, companyId, kind },
       select: { id: true, unitId: true, occupantId: true, date: true, amountMilli: true, reason: true },
     }),
   ]);

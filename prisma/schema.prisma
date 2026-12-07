@@ -660,6 +660,8 @@ model Payment {
   verified    Boolean       @default(false)
   /// „Ne mūsų“ — banko išrašo eilutė, kuri nepriklauso nė vienam butui (neskaičiuojama).
   ignored     Boolean       @default(false)
+  /// Už ką sumokėta: komunalinės ar nuoma (atskiros skolos).
+  kind        InvoiceKind   @default(UTILITIES)
   /// Banko eilutės apsauga nuo dvigubo įkėlimo.
   dedupeKey   String?       @unique
   legacyId    Int?
@@ -707,6 +709,8 @@ model LedgerAdjustment {
   occupantId  String?
   occupant    UnitOccupant? @relation(fields: [occupantId], references: [id], onDelete: SetNull)
   createdAt   DateTime      @default(now())
+  /// Komunalinių ar nuomos skolai.
+  kind       InvoiceKind @default(UTILITIES)
 }
 
 /// Įkeltas banko išrašas: originalus PDF (B2) ir tai, kas iš jo nuskaityta.

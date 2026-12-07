@@ -26,6 +26,7 @@ type Loaded = Required<Pick<BankPreview, "rows" | "units" | "skipped">> & {
   account: string | null;
   file: BankPreview["file"];
   already: BankPreview["already"];
+  rentEnabled: boolean;
 };
 
 /**
@@ -48,6 +49,8 @@ export function BankImportDialog({
   const [data, setData] = useState<Loaded | null>(null);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [unitOf, setUnitOf] = useState<Record<string, string>>({});
+  /** Lines paid for rent (the rest — utilities). */
+  const [rentKeys, setRentKeys] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
@@ -81,9 +84,12 @@ export function BankImportDialog({
         account: r.account ?? null,
         file: r.file,
         already: r.already ?? null,
+        rentEnabled: !!r.rentEnabled,
       });
       setChosen(new Set(r.rows.filter((x) => x.status === "new").map((x) => x.key)));
       setUnitOf(Object.fromEntries(r.rows.map((x) => [x.key, x.unitId ?? ""])));
+      const rentOf = new Map(r.units.map((u) => [u.id, u.rentMilli]));
+      setRentKeys(new Set(r.rentEnabled ? r.rows.filter((x) => x.unitId && rentOf.get(x.unitId) === x.amountMilli).map((x) => x.key) : []));
     });
   }
 
@@ -137,6 +143,7 @@ export function BankImportDialog({
             unitId,
             occupantId: changed ? null : r.occupantId,
             learn: !!unitId && (changed || r.how === "name"),
+            kind: rentKeys.has(r.key) ? ("RENT" as const) : ("UTILITIES" as const),
           };
         }),
         statement: data.file
@@ -339,6 +346,25 @@ export function BankImportDialog({
                                   </option>
                                 ))}
                           </select>
+                          {data?.rentEnabled && (
+                            <label className="bank-rent" title="Pažymėkite, jei sumokėta už nuomą (ne komunalines)">
+                              <input
+                                type="checkbox"
+                                disabled={locked}
+                                checked={rentKeys.has(r.key)}
+                                onChange={(e) => {
+                                  const on = e.target.checked;
+                                  setRentKeys((k) => {
+                                    const n = new Set(k);
+                                    if (on) n.add(r.key);
+                                    else n.delete(r.key);
+                                    return n;
+                                  });
+                                }}
+                              />
+                              už nuomą
+                            </label>
+                          )}
                           {r.how && unitOf[r.key] === r.unitId && (
                             <div className="muted small-note">{r.how === "alias" ? "žinomas mokėtojas" : "pagal savininko / nuomininko vardą"}</div>
                           )}

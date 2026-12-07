@@ -32,6 +32,8 @@ export function PaymentDialog({
   companyName,
   units,
   unitId: fixedUnitId,
+  kind: defaultKind = "UTILITIES",
+  rentEnabled = false,
   onClose,
 }: {
   buildingId: string;
@@ -39,6 +41,8 @@ export function PaymentDialog({
   companyName: string;
   units: UnitFinance[];
   unitId?: string;
+  kind?: "UTILITIES" | "RENT";
+  rentEnabled?: boolean;
   onClose: () => void;
 }) {
   const id = useId();
@@ -48,6 +52,7 @@ export function PaymentDialog({
   const [amount, setAmount] = useState("");
   const [payer, setPayer] = useState("");
   const [note, setNote] = useState("");
+  const [kind, setKind] = useState<"UTILITIES" | "RENT">(defaultKind);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -65,7 +70,7 @@ export function PaymentDialog({
     e.preventDefault();
     setError(null);
     startTransition(async () => {
-      const r = await addPaymentAction({ buildingId, companyId, unitId, date, amount, payer, note });
+      const r = await addPaymentAction({ buildingId, companyId, unitId, date, amount, payer, note, kind });
       if (r.error) {
         setError(r.error);
         return;
@@ -162,6 +167,21 @@ export function PaymentDialog({
               </datalist>
             </div>
           </div>
+          {rentEnabled && (
+            <div className="auth-field pay-kind">
+              <span className="rent-label">Už ką sumokėta</span>
+              <div className="toggle-group uf-seg" role="radiogroup" aria-label="Už ką sumokėta">
+                <label className="toggle-bubble">
+                  <input type="radio" name={`${id}-kind`} checked={kind === "UTILITIES"} onChange={() => setKind("UTILITIES")} />
+                  Komunalinės
+                </label>
+                <label className="toggle-bubble">
+                  <input type="radio" name={`${id}-kind`} checked={kind === "RENT"} onChange={() => setKind("RENT")} />
+                  Nuoma
+                </label>
+              </div>
+            </div>
+          )}
           <p className="muted small-note">
             Mokėtojas nustatomas pagal butą ir datą{autoPayer ? ` (${autoPayer})` : ""}; įrašykite, jei mokėjo kitas asmuo.
           </p>

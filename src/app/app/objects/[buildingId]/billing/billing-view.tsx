@@ -11,7 +11,8 @@ import {
 } from "@/lib/actions/invoicing-actions";
 import type { BulkProgress } from "@/lib/invoicing/bulk";
 import type { ExistingInvoice, InvoiceIssue, InvoiceKind, RentTerms } from "@/lib/invoicing/compute";
-import { KindSwitch, NumberingDialog, RentDialog } from "./rent-dialogs";
+import { NumberingDialog, RentDialog } from "./rent-dialogs";
+import { KindSwitch } from "@/components/kind-switch";
 import { MONTHS_LT } from "@/lib/readings";
 import { CloseIcon } from "@/components/icons";
 import { CompanyTabs, type CompanyTab } from "@/components/company-tabs";
@@ -107,7 +108,8 @@ export function BillingView({
     const c = next.company ?? companyId ?? "";
     if (c && c !== companies[0]?.id) q.set("company", c);
     if ((next.kind ?? kind) === "RENT") q.set("kind", "rent");
-    q.set("period", next.period ?? period);
+    // Switching kind goes to its own default month (rent: current, utilities: previous).
+    if (!next.kind || next.kind === kind) q.set("period", next.period ?? period);
     router.push(`?${q}`, { scroll: false });
   };
 

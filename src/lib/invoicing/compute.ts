@@ -271,7 +271,7 @@ export async function computeInvoiceDrafts(
       where: { buildingId, companyId: company.id, year, month, kind: "UTILITIES" },
       orderBy: { createdAt: "desc" },
     }),
-    buildingFinance(buildingId, company.id),
+    buildingFinance(buildingId, company.id, new Date(), "UTILITIES"),
   ]);
   const ym = `${year}-${String(month).padStart(2, "0")}`;
   const [catalogue, extras] = await Promise.all([
@@ -470,18 +470,21 @@ export const rentSeriesFor = (c: CompanyForInvoices, vatRate: number) => (vatRat
 /**
  * Rent invoices of a month: units with rent terms for that month, and units
  * rented out that month without terms yet (to be filled in). One line — the
- * month's rent; no opening balance (rent is not in the utilities ledger).
+ * month's rent; the opening balance is from the rent account only.
  */
 export async function computeRentDrafts(buildingId: string, company: CompanyForInvoices, year: number, month: number): Promise<InvoiceDraft[]> {
   const ym = `${year}-${String(month).padStart(2, "0")}`;
-  const [units, agreements, existingInvoices] = await Promise.all([
+  const [units, agreements, existingInvoices, finance] = await Promise.all([
     prisma.unit.findMany({ where: { buildingId }, include: { occupants: true } }),
     prisma.rentAgreement.findMany({ where: { buildingId, companyId: company.id } }),
     prisma.invoice.findMany({
       where: { buildingId, companyId: company.id, year, month, kind: "RENT" },
       orderBy: { createdAt: "desc" },
     }),
+    // Only rent is carried over onto a rent invoice (utilities have their own account).
+    buildingFinance(buildingId, company.id, new Date(), "RENT"),
   ]);
+  const financeByUnit = new Map(finance.units.map((x) => [x.id, x]));
   const byUnit = new Map(agreements.map((a) => [a.unitId, a]));
   const existingByUnit = new Map<string, InvoiceRow>();
   for (const inv of existingInvoices) if (!existingByUnit.has(inv.unitId)) existingByUnit.set(inv.unitId, inv);
@@ -540,6 +543,10 @@ export async function computeRentDrafts(buildingId: string, company: CompanyForI
     const vat = total !== null ? cents((total * terms.vatRate) / 100) : null;
     const grand = total !== null && vat !== null ? total + vat : null;
     const isCompany = terms.payerType === "COMPANY";
+    const fin = financeByUnit.get(u.id);
+    const account = fin?.accounts.find((x) => x.id === (occ?.id ?? null)) ?? fin?.accounts.find((x) => x.current) ?? fin?.accounts[0];
+    const already = existing && account ? account.entries.find((e) => e.kind === "invoice" && e.id === existing.id) : undefined;
+    const opening = account ? cents(account.balanceMilli - (already?.amountMilli ?? 0)) : 0;
 
     drafts.push({
       kind: "RENT",
@@ -563,8 +570,8 @@ export async function computeRentDrafts(buildingId: string, company: CompanyForI
       totalMilli: total,
       vatMilli: vat,
       grandTotalMilli: grand,
-      openingBalanceMilli: 0,
-      payableMilli: grand,
+      openingBalanceMilli: opening,
+      payableMilli: grand !== null ? grand + opening : null,
       issues,
       existing: existing ? existingOf(existing) : null,
     });

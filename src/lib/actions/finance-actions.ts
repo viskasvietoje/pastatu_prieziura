@@ -38,6 +38,8 @@ export type ManualPaymentInput = {
   /** Empty: whoever owned/rented the unit that day. */
   payer: string;
   note: string;
+  /** Paid for utilities or for rent (separate accounts). */
+  kind?: "UTILITIES" | "RENT";
 };
 
 /** A payment entered by hand: cash, or paid into another account. */
@@ -82,6 +84,7 @@ export async function addPaymentAction(input: ManualPaymentInput): Promise<Actio
       payer,
       purpose: note,
       source: "MANUAL",
+      kind: input.kind === "RENT" ? "RENT" : "UTILITIES",
       verified: true,
       note: `Įvesta ranka (${user.name})`,
     },
@@ -89,7 +92,7 @@ export async function addPaymentAction(input: ManualPaymentInput): Promise<Actio
   await logAction(
     actorOf(user),
     "payment.manual",
-    `${company.name}: mokėjimas ${input.date} ${eur(amountMilli)} € — ${unit.projectNumber ?? unit.number}${payer ? `, ${payer}` : ""}${note ? ` (${note})` : ""}`,
+    `${company.name}: ${input.kind === "RENT" ? "nuomos " : ""}mokėjimas ${input.date} ${eur(amountMilli)} € — ${unit.projectNumber ?? unit.number}${payer ? `, ${payer}` : ""}${note ? ` (${note})` : ""}`,
     { entityType: "payment", entityId: payment.id }
   );
   revalidatePath(`/app/objects/${input.buildingId}/finance`);
@@ -172,5 +175,29 @@ export async function updateInvoiceNumberAction(
     { entityType: "invoice", entityId: invoiceId }
   );
   revalidatePath(`/app/objects/${invoice.buildingId}/finance`);
+  return { success: true };
+}
+
+/** Moves a payment between the utilities and the rent account. */
+export async function setPaymentKindAction(paymentId: string, kind: "UTILITIES" | "RENT"): Promise<ActionResult> {
+  const user = await requireUser();
+  const payment = await prisma.payment.findFirst({
+    where: { id: paymentId, building: { organizationId: user.organizationId } },
+    include: { unit: { select: { projectNumber: true, number: true } }, company: { select: { name: true, rentEnabled: true } } },
+  });
+  if (!payment) return { error: "Mokėjimas nerastas." };
+  const can = user.permissions.canManageFinance || user.permissions.canAddPayments || user.permissions.canImportBank;
+  if (!can || !canAccessBuilding(user, payment.buildingId)) return { error: "Neturite teisės tvarkyti šio objekto finansų." };
+  if (kind === "RENT" && !payment.company.rentEnabled) return { error: "Šiai įmonei nuomos sąskaitos nerašomos." };
+  if (payment.kind === kind) return { success: true };
+  await prisma.payment.update({ where: { id: paymentId }, data: { kind } });
+  await logAction(
+    actorOf(user),
+    "payment.kind",
+    `${payment.company.name}: mokėjimas ${payment.date.toISOString().slice(0, 10)} ${eur(payment.amountMilli)} € — ${payment.unit?.projectNumber ?? payment.unit?.number ?? "be buto"} → ${kind === "RENT" ? "nuoma" : "komunalinės"}`,
+    { entityType: "payment", entityId: paymentId }
+  );
+  revalidatePath(`/app/objects/${payment.buildingId}/finance`);
+  revalidatePath(`/app/objects/${payment.buildingId}/billing`);
   return { success: true };
 }

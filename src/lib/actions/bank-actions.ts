@@ -36,7 +36,9 @@ export type BankPreview = {
   error?: string;
   rows?: BankRow[];
   /** Units of every building the user may act on (a bank account can serve several). */
-  units?: Array<{ id: string; label: string; buildingId: string; buildingName: string }>;
+  units?: Array<{ id: string; label: string; buildingId: string; buildingName: string; rentMilli: number | null }>;
+  /** The company writes rent invoices: each line is for utilities or rent. */
+  rentEnabled?: boolean;
   account?: string | null;
   skipped?: number;
   /** The uploaded PDF, kept with the statement once recorded. */
@@ -225,6 +227,12 @@ export async function previewBankStatementAction(formData: FormData): Promise<Ba
   });
 
   const natural = (a: string, b: string) => a.localeCompare(b, "lt", { numeric: true, sensitivity: "base" });
+  // A payment of exactly the monthly rent (with VAT) is suggested as rent.
+  const rents = company.rentEnabled
+    ? await prisma.rentAgreement.findMany({ where: { companyId: company.id, active: true }, select: { unitId: true, amountMilli: true, vatRate: true } })
+    : [];
+  const c10 = (m: number) => Math.round(m / 10) * 10;
+  const rentOf = new Map(rents.map((r) => [r.unitId, c10(r.amountMilli) + c10((c10(r.amountMilli) * r.vatRate) / 100)]));
   const units = buildings.flatMap((b) =>
     b.units
       .map((u) => ({
@@ -232,6 +240,7 @@ export async function previewBankStatementAction(formData: FormData): Promise<Ba
         label: `${u.projectNumber ?? `Butas ${u.number}`}${u.ownerName ? ` — ${u.ownerName}` : ""}`,
         buildingId: b.id,
         buildingName: b.name,
+        rentMilli: rentOf.get(u.id) ?? null,
       }))
       .sort((a, b2) => natural(a.label, b2.label))
   );
@@ -239,6 +248,7 @@ export async function previewBankStatementAction(formData: FormData): Promise<Ba
   return {
     rows: rows.sort((a, b) => a.date.localeCompare(b.date)),
     units,
+    rentEnabled: company.rentEnabled,
     account,
     skipped,
     file: { hash, name: file.name || "israsas.pdf", size: file.size, stored },
@@ -259,6 +269,8 @@ export type BankImportInput = {
     occupantId: string | null;
     /** Chosen or confirmed by hand / matched by name: remember payer → unit. */
     learn: boolean;
+    /** Paid for utilities (default) or rent. */
+    kind?: "UTILITIES" | "RENT";
   }>;
   /** The uploaded file and every line read from it (also those not recorded). */
   statement?: { hash: string; stored: boolean; fileName: string; size: number; skipped: number; rows: StatementRow[] };
@@ -353,6 +365,7 @@ export async function importBankPaymentsAction(input: BankImportInput): Promise<
       amountMilli: r.amountMilli,
       payer: r.payer || null,
       source: "BANK" as const,
+      kind: r.kind === "RENT" && company.rentEnabled ? ("RENT" as const) : ("UTILITIES" as const),
       dedupeKey: r.key,
       bankStatementId: statementId,
     };

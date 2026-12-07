@@ -535,8 +535,15 @@ Tą patį skaičių galima įrašyti ir ranka „Numeracija“ lange.
 Nuoma“. Kiekvienam nuomojamam butui nustatomos nuomos sąlygos (nuomininkas,
 juridiniam — įm. kodas, PVM kodas, adresas; el. paštas; kaina be PVM; PVM 0 %
 arba 21 %; nuo / iki mėnesio). Dvi atskiros serijos — 0 % ir 21 % PVM —
-nurodomos „Numeracija“ lange, numeriai prasideda nuo 1. Nuomos sąskaitos kol
-kas į finansų skolą neįtraukiamos.
+nurodomos „Numeracija“ lange, numeriai prasideda nuo 1. Nuomos sąskaitos
+rašomos už **einamąjį** mėnesį (komunalinės — už praėjusį).
+
+Nuoma ir komunalinės — **atskiros skolos**: Finansuose tas pats jungiklis
+(nuomoje rodomi tik nuomojami butai). Kiekvienas mokėjimas yra arba už
+komunalines, arba už nuomą: įvedant ranka pasirenkama, keliant banko išrašą
+pažymima „už nuomą“ (pasiūloma, kai suma lygi mėnesio nuomai su PVM), o
+vėliau perkeliama sąskaitos įraše („→ nuoma“ / „→ komunalinės“). Komunalinių
+sąskaitos „Pradinė skola“ — tik komunalinių, nuomos — tik nuomos.
 
 ## Backblaze B2 – sąskaitų PDF saugykla
 
