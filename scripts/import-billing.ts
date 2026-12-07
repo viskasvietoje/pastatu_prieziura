@@ -25,7 +25,13 @@
  *
  *   npm run import:billing -- --building "Fontanų Namai" --company "UAB Romvista" \
  *     --legacy-db /app/import/app.db --legacy-project romvista --buh-sheet <id> --only-sheets \
- *     --invoices-month-from 2026-03 --payments-month-from 2026-03 --opening-balance [--apply]
+ *     --invoices-month-from 2026-03 --payments-month-from 2026-03 --opening-balance \
+ *     --residents scripts/data/fontanu-gyventojai.json [--apply]
+ *
+ * --residents scripts/data/fontanu-gyventojai.json: units whose residents
+ * changed — each gets an owner/tenant record from their month, and their
+ * account is evened up to the balance they have now; credit notes missing
+ * from the sheet are added.
  *
  * Payments already entered here from a bank statement or by hand (same unit,
  * amount and month) are not imported again.
@@ -176,6 +182,18 @@ async function readBuhTabs(sheetId: string, tabs: string[], columns: Partial<Buh
   return tabs.map((t, i) => parseBuhTab(t, values[i], formulas[i], formatted[i], columns));
 }
 
+const BEGIN_KEY = 2000 * 12;
+
+/**
+ * scripts/data/*.json for --residents: per unit code its residents oldest first
+ * (the first without "from"), each with the balance they have now (EUR, positive
+ * = debt, negative = overpayment); credit notes (amount in EUR, positive).
+ */
+type ResidentsFile = {
+  units: Record<string, Array<{ name: string; from?: string; balance: number }>>;
+  credits?: Array<{ unit: string; date: string; amount: number; note?: string }>;
+};
+
 async function main() {
   const buildingName = arg("building");
   const legacyPath = arg("legacy-db");
@@ -187,6 +205,9 @@ async function main() {
   const apply = flag("apply");
   const inspect = flag("inspect");
   const openingBalance = flag("opening-balance");
+  // --residents <json>: who lived in a unit when, with what each owes now, and credit notes.
+  const residentsArg = arg("residents");
+  const residents: ResidentsFile = residentsArg ? JSON.parse(readFileSync(residentsArg, "utf8")) : { units: {}, credits: [] };
   // The Buh sheet is the only source of amounts; the legacy app only adds
   // details (invoice documents, exact payment dates and payers) where they agree.
   const onlySheets = flag("only-sheets");
@@ -839,6 +860,38 @@ async function main() {
       if (parts.length > 0) totalsOff.push(`${a.code}: ${parts.join("; ")}`);
     }
 
+    // ---------- credit notes the sheet does not show (--residents) ----------
+    for (const c of residents.credits ?? []) {
+      const unit = unitByCode.get(normCode(c.unit));
+      const amount = -Math.round(c.amount * 1000);
+      const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(c.date);
+      if (!unit || !d) {
+        note(`Kreditinė sąskaita ${c.unit} ${c.date}: ${unit ? "neteisinga data" : "tokios patalpos nėra"} — praleidžiama.`);
+        continue;
+      }
+      if (invoices.some((i) => i.unitId === unit.id && cents(i.grandTotalMilli) === cents(amount))) {
+        note(`Kreditinė sąskaita ${c.unit} ${eur(amount)} € jau yra lape — antrą kartą neįrašoma.`);
+        continue;
+      }
+      invoices.push({
+        id: randomUUID(),
+        buildingId: building.id,
+        companyId: company.id,
+        unitId: unit.id,
+        year: Number(d[1]),
+        month: Number(d[2]),
+        issueDate: new Date(`${c.date}T00:00:00Z`),
+        totalMilli: amount,
+        vatMilli: 0,
+        grandTotalMilli: amount,
+        payableMilli: amount,
+        status: "ISSUED",
+        source: "SHEETS",
+      });
+      console.log(`Kreditinė sąskaita ${c.unit} ${c.date}: ${eur(amount)} €${c.note ? ` (${c.note})` : ""}.`);
+    }
+    const residentUnits = new Set(Object.keys(residents.units).map((c) => unitByCode.get(normCode(c))?.id).filter(Boolean));
+
     // ---------- „Likučiai“: the debt the ledger started with ----------
     let openings = 0;
     for (const [unitId, a] of buhByUnit) {
@@ -867,7 +920,7 @@ async function main() {
       const computed = invoiced - paid + adjusted;
       const diff = cents(a.balanceMilli) - computed;
       balanceRows.push({ code: a.code, computed, sheet: a.balanceMilli, diff });
-      if (diff !== 0 && openingBalance) {
+      if (diff !== 0 && openingBalance && !residentUnits.has(unitId)) {
         const first = a.months[0];
         adjustments.push({
           buildingId: building.id,
@@ -942,6 +995,122 @@ async function main() {
       for (const n of notes) console.log(`  - ${n}`);
     }
 
+    // Money already entered here (bank statements, by hand) is not taken twice:
+    // an imported payment of the same unit, amount and month is left out.
+    const entered = await prisma.payment.findMany({
+      where: { buildingId: building.id, companyId: company.id, source: { in: ["BANK", "MANUAL"] }, unitId: { not: null } },
+      select: { unitId: true, amountMilli: true, date: true },
+    });
+    const monthOf = (d: Date | string) => new Date(d).toISOString().slice(0, 7);
+    const pool = entered.map((p) => `${p.unitId}|${p.amountMilli}|${monthOf(p.date)}`);
+    let twice = 0;
+    for (let i = payments.length - 1; i >= 0; i--) {
+      const p = payments[i];
+      const j = pool.indexOf(`${p.unitId}|${p.amountMilli}|${monthOf(p.date as Date)}`);
+      if (j === -1) continue;
+      pool.splice(j, 1);
+      payments.splice(i, 1);
+      twice++;
+    }
+    if (twice) console.log(`Mokėjimų, jau įvestų iš banko išrašo ar ranka, neimportuojama: ${twice}.`);
+
+    // ---------- residents who moved out (--residents) ----------
+    // Each keeps their own account; what is booked by period (invoices of their
+    // months, payments in their months) is evened up to the balance they have now.
+    for (const [code, list] of Object.entries(residents.units)) {
+      const unit = unitByCode.get(normCode(code));
+      if (!unit) {
+        console.log(`Gyventojai: ${code} — tokios patalpos nėra, praleidžiama.`);
+        continue;
+      }
+      const froms = list.map((r, i) => {
+        if (i === 0) return BEGIN_KEY;
+        const m = /^(\d{4})-(\d{2})$/.exec(r.from ?? "");
+        if (!m) throw new Error(`${code}: ${r.name} — „from“ turi būti YYYY-MM`);
+        return ymKey(Number(m[1]), Number(m[2]));
+      });
+      // The unit's records: existing ones (entered by hand) are kept, missing ones created.
+      const existing = await prisma.unitOccupant.findMany({ where: { unitId: unit.id } });
+      const recordId: string[] = [];
+      for (let i = 0; i < list.length; i++) {
+        const key = froms[i];
+        // The first resident is the unit's oldest record, whatever month it starts.
+        const oldest = [...existing].sort((x, y) => ymKey(x.fromYear, x.fromMonth) - ymKey(y.fromYear, y.fromMonth))[0];
+        const found =
+          i === 0
+            ? oldest && !froms.slice(1).includes(ymKey(oldest.fromYear, oldest.fromMonth))
+              ? oldest
+              : undefined
+            : existing.find((o) => ymKey(o.fromYear, o.fromMonth) === key);
+        if (found) {
+          recordId.push(found.id);
+          continue;
+        }
+        const current = i === list.length - 1;
+        const data = {
+          unitId: unit.id,
+          fromYear: Math.floor(key / 12),
+          fromMonth: (key % 12) + 1,
+          occupancyStatus: unit.occupancyStatus === "VACANT" ? ("RENTED" as const) : unit.occupancyStatus,
+          name: list[i].name,
+          ownerType: current ? unit.ownerType : ("INDIVIDUAL" as const),
+          companyCode: current ? unit.ownerCompanyCode : null,
+          vatCode: current ? unit.ownerVatCode : null,
+          address: current ? unit.ownerAddress : null,
+          invoiceEmail: current ? unit.invoiceEmail : null,
+          bccEmails: current ? unit.bccEmails : [],
+          note: "import:billing (--residents)",
+        };
+        recordId.push(apply ? (await prisma.unitOccupant.create({ data })).id : `new:${i}`);
+      }
+      const ownerAt = (key: number) => {
+        let k = 0;
+        for (let i = 0; i < froms.length; i++) if (froms[i] <= key) k = i;
+        return k;
+      };
+      const periodOf = (d: Date) => ymKey(d.getUTCFullYear(), d.getUTCMonth() + 1);
+      const balance = list.map(() => 0);
+      const mineInv = invoices.filter((i) => i.unitId === unit.id);
+      const invPeriod = new Map(mineInv.map((i) => [i.id!, ymKey(i.year, i.month)]));
+      for (const i of mineInv) balance[ownerAt(ymKey(i.year, i.month))] += cents(i.grandTotalMilli);
+      for (const p of payments.filter((x) => x.unitId === unit.id)) {
+        const key = p.invoiceId && invPeriod.has(p.invoiceId) ? invPeriod.get(p.invoiceId)! : periodOf(p.date as Date);
+        balance[ownerAt(key)] -= p.amountMilli;
+      }
+      for (const a of adjustments.filter((x) => x.unitId === unit.id)) balance[ownerAt(periodOf(a.date as Date))] += a.amountMilli;
+      // What stays after the import: invoices written here, bank and manual payments, own corrections.
+      const [ownInvoices, ownPayments, ownAdjustments] = await Promise.all([
+        prisma.invoice.findMany({ where: { unitId: unit.id, companyId: company.id, source: { notIn: ["LEGACY_APP", "SHEETS"] } } }),
+        prisma.payment.findMany({ where: { unitId: unit.id, companyId: company.id, source: { in: ["BANK", "MANUAL"] } } }),
+        prisma.ledgerAdjustment.findMany({ where: { unitId: unit.id, companyId: company.id, imported: false } }),
+      ]);
+      const idx = (occupantId: string | null, key: number) => (occupantId && recordId.includes(occupantId) ? recordId.indexOf(occupantId) : ownerAt(key));
+      for (const i of ownInvoices) balance[idx(i.occupantId, ymKey(i.year, i.month))] += cents(i.grandTotalMilli);
+      for (const p of ownPayments) balance[idx(p.occupantId, periodOf(p.date))] -= p.amountMilli;
+      for (const a of ownAdjustments) balance[idx(a.occupantId, periodOf(a.date))] += a.amountMilli;
+
+      const parts: string[] = [];
+      list.forEach((r, i) => {
+        const want = Math.round(r.balance * 1000);
+        const diff = want - balance[i];
+        parts.push(`${r.name} ${eur(want)} €${diff ? ` (pagal istoriją ${eur(balance[i])}, pataisa ${eur(diff)})` : ""}`);
+        if (!diff) return;
+        // In their own months: the last one for whoever left, the first for the others.
+        const key = i < list.length - 1 ? froms[i + 1] - 1 : froms[i] === BEGIN_KEY ? periodOf(new Date()) : froms[i];
+        adjustments.push({
+          buildingId: building.id,
+          companyId: company.id,
+          unitId: unit.id,
+          occupantId: apply ? recordId[i] : null,
+          date: new Date(Date.UTC(Math.floor(key / 12), key % 12, 1)),
+          amountMilli: diff,
+          reason: `Likutis pagal lapą: ${r.name} ${want > 0 ? "skola" : want < 0 ? "permoka" : "atsiskaityta"} ${eur(Math.abs(want))} €`,
+          imported: true,
+        });
+      });
+      console.log(`Gyventojai ${code}: ${parts.join("; ")}`);
+    }
+
     if (!apply) {
       console.log("\nNieko neįrašyta (bandomasis paleidimas). Įrašyti: pridėkite --apply.");
       return;
@@ -975,25 +1144,6 @@ async function main() {
       const k = keptBy.get(`${inv.unitId}|${inv.year}|${inv.month}|${cents(inv.grandTotalMilli)}`);
       if (k) Object.assign(inv, { series: k.series, number: k.number, issueDate: k.issueDate, pdfKey: k.pdfKey, numberManual: k.numberManual });
     }
-    // Money already entered here (bank statements, by hand) is not taken twice:
-    // an imported payment of the same unit, amount and month is left out.
-    const entered = await prisma.payment.findMany({
-      where: { buildingId: building.id, companyId: company.id, source: { in: ["BANK", "MANUAL"] }, unitId: { not: null } },
-      select: { unitId: true, amountMilli: true, date: true },
-    });
-    const monthOf = (d: Date | string) => new Date(d).toISOString().slice(0, 7);
-    const pool = entered.map((p) => `${p.unitId}|${p.amountMilli}|${monthOf(p.date)}`);
-    let twice = 0;
-    for (let i = payments.length - 1; i >= 0; i--) {
-      const p = payments[i];
-      const j = pool.indexOf(`${p.unitId}|${p.amountMilli}|${monthOf(p.date as Date)}`);
-      if (j === -1) continue;
-      pool.splice(j, 1);
-      payments.splice(i, 1);
-      twice++;
-    }
-    if (twice) console.log(`Mokėjimų, jau įvestų iš banko išrašo ar ranka, neimportuojama: ${twice}.`);
-
     await prisma.$transaction(
       async (tx) => {
         const mine = { buildingId: building.id, companyId: company.id };

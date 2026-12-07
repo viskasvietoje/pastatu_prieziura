@@ -568,13 +568,21 @@ Po to — PDF iš Drive aplanko (numeriai, datos) ir perkėlimas į B2:
 docker compose exec app npm run import:billing -- --building "Fontanų Namai" --company "UAB Romvista" \
   --legacy-db /app/import/app.db --legacy-project romvista \
   --buh-sheet 1hEccmX7DkQYqo_Dx3L6ZXAv0ripgr6kP0ZlivPdais4 --only-sheets \
-  --invoices-month-from 2026-03 --payments-month-from 2026-03 --opening-balance
+  --invoices-month-from 2026-03 --payments-month-from 2026-03 --opening-balance \
+  --residents scripts/data/fontanu-gyventojai.json
 docker compose exec app npm run import:drive-invoices -- --building "Fontanų Namai" --company "UAB Romvista" \
   --folder 1B1IeT1L2IJbQF4h44a1QzIhrZlTr1huJ
 docker compose exec app npm run migrate:invoice-pdfs -- --building "Fontanų Namai"
 ```
 
-(kiekvieną — pirma be `--apply`, paskui su `--apply`). Po šio importo
+(kiekvieną — pirma be `--apply`, paskui su `--apply`).
+
+`scripts/data/fontanu-gyventojai.json` — butai, kuriuose keitėsi gyventojai
+(kas nuo kurio mėnesio ir kokį likutį kiekvienas turi dabar), ir kreditinės
+sąskaitos, kurių nėra lape. Buto istorija lieka viena, o buto kortelėje
+rodomi gyventojai su savo laikotarpiu ir likučiu (pataisa iki nurodyto
+likučio įrašoma jų mėnesiais). Jau ranka įvesti gyventojų keitimai
+naudojami, nauji sukuriami. Po šio importo
 `import:units` istorijos nebekeičia.
 
 **UAB E47 (Fontanų Namai).** Įmonės kortelė su rekvizitais iš senos sistemos

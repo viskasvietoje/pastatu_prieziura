@@ -1,0 +1,29 @@
+{
+  "units": {
+    "C1-14": [
+      { "name": "Roman Chernyavskiy", "balance": 219.48 },
+      { "name": "Tsimafei Lapko", "from": "2026-04", "balance": 139.51 }
+    ],
+    "C1-34": [
+      { "name": "Darius Čerkašinas", "balance": -74.47 },
+      { "name": "Dmitrijus Gerasimovas", "from": "2026-09", "balance": 73.82 }
+    ],
+    "C2-13": [
+      { "name": "Jonatonas Kazlauskas", "balance": 64.96 },
+      { "name": "Simona Gedraitytė", "from": "2026-06", "balance": 111.30 }
+    ],
+    "C2-51": [
+      { "name": "Vytautas Buitvydas", "balance": 160.62 },
+      { "name": "Sigitas Šliužas", "from": "2026-09", "balance": 59.59 }
+    ],
+    "C3-11": [
+      { "name": "Agota Čerkašina", "balance": 27.07 },
+      { "name": "Aleksandras Veretenikas", "from": "2026-05", "balance": 0 }
+    ],
+    "D3-44": [
+      { "name": "Egidijus Stankūnas", "balance": 25.18 },
+      { "name": "Martynas Šikšnys", "from": "2026-08", "balance": 56.19 }
+    ]
+  },
+  "credits": [{ "unit": "C2-44", "date": "2026-06-30", "amount": 84.95, "note": "kreditinė sąskaita" }]
+}
