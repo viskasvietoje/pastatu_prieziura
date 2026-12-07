@@ -316,3 +316,42 @@ export async function updateUnitAction(
   if (rentLog) revalidatePath(`/app/objects/${unit.buildingId}/billing`);
   return { success: true };
 }
+
+/**
+ * Deletes a unit with everything recorded for it: readings, invoices, imported
+ * and hand-entered payments, adjustments, owners/tenants. Bank payments stay
+ * in the bank statements, unassigned.
+ */
+export async function deleteUnitAction(unitId: string, confirmNumber: string): Promise<ActionResult> {
+  const user = await requireUser();
+  const unit = await prisma.unit.findFirst({
+    where: { id: unitId, building: { organizationId: user.organizationId } },
+    include: { building: { select: { name: true } } },
+  });
+  if (!unit) return { error: "Patalpa nerasta." };
+  if (!user.permissions.canManageUnits || !canAccessBuilding(user, unit.buildingId)) {
+    return { error: "Neturite teisės trinti šios patalpos." };
+  }
+  const label = unit.projectNumber ?? unit.number;
+  if (confirmNumber.trim().toUpperCase() !== label.toUpperCase()) return { error: `Patvirtinimui įveskite „${label}“.` };
+
+  const [invoices, payments, bank] = await Promise.all([
+    prisma.invoice.count({ where: { unitId } }),
+    prisma.payment.count({ where: { unitId, source: { not: "BANK" } } }),
+    prisma.payment.count({ where: { unitId, source: "BANK" } }),
+  ]);
+  await prisma.$transaction([
+    prisma.payment.deleteMany({ where: { unitId, source: { not: "BANK" } } }),
+    prisma.payment.updateMany({ where: { unitId, source: "BANK" }, data: { unitId: null, occupantId: null } }),
+    prisma.unit.delete({ where: { id: unitId } }),
+  ]);
+  await logAction(
+    actorOf(user),
+    "unit.delete",
+    `Ištrinta patalpa ${label} („${unit.building.name}"): sąskaitų ${invoices}, mokėjimų ${payments}${bank ? `, ${bank} banko mokėjimai liko nepriskirti` : ""}`,
+    { entityType: "unit", entityId: unitId, details: { buildingId: unit.buildingId } }
+  );
+  for (const page of ["rooms", "readings", "finance", "billing", "bank"]) revalidatePath(`/app/objects/${unit.buildingId}/${page}`);
+  revalidatePath("/app");
+  return { success: true };
+}

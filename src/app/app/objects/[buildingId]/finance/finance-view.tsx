@@ -4,7 +4,7 @@ import { CompanyTabs } from "@/components/company-tabs";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { assignPaymentOccupantAction } from "@/lib/actions/occupant-actions";
-import { deletePaymentAction, setPaymentKindAction, updateInvoiceNumberAction } from "@/lib/actions/finance-actions";
+import { deleteLedgerEntryAction, setPaymentKindAction, updateLedgerEntryAction } from "@/lib/actions/finance-actions";
 import { KindSwitch, type InvoiceKindValue } from "@/components/kind-switch";
 import { useSearchParams } from "next/navigation";
 import { CloseIcon, EditIcon, PlusIcon, SortDownIcon, SortIcon, SortUpIcon, TrashIcon } from "@/components/icons";
@@ -429,10 +429,12 @@ function LedgerDialog({
     else router.refresh();
   }
 
-  async function removePayment(e: LedgerEntry) {
-    if (!confirm(`Ištrinti ranka įvestą mokėjimą ${e.dateLabel} ${money(-e.amountMilli)}?`)) return;
+  async function removeEntry(e: LedgerEntry) {
+    const what = e.kind === "invoice" ? "sąskaitą" : e.kind === "adjustment" ? "likučio pataisą" : "mokėjimą";
+    const extra = e.bank ? "\n\nBanko mokėjimas bus pažymėtas „Ne mūsų“ (liks banko išraše)." : "";
+    if (!confirm(`Ištrinti ${what} ${e.dateLabel} ${money(Math.abs(e.amountMilli))}?${extra}`)) return;
     setBusy(true);
-    const r = await deletePaymentAction(e.id);
+    const r = await deleteLedgerEntryAction(e.kind, e.id);
     setBusy(false);
     if (r.error) alert(r.error);
     else router.refresh();
@@ -565,16 +567,28 @@ function LedgerDialog({
                       ) : (
                         e.label
                       )}
-                      {canManageFinance && e.kind === "invoice" && e.invoice && editing !== e.id && (
+                      {(canManageFinance || (canAddPayments && e.manual)) && editing !== e.id && (
                         <span className="row-tools">
+                          {canManageFinance && (
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              title="Taisyti eilutę"
+                              aria-label={`Taisyti ${e.label}`}
+                              onClick={() => setEditing(e.id)}
+                            >
+                              <EditIcon />
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="icon-btn"
-                            title="Taisyti sąskaitos numerį"
-                            aria-label={`Taisyti ${e.label} numerį`}
-                            onClick={() => setEditing(e.id)}
+                            title={e.bank ? "Pašalinti (banko mokėjimas pažymimas „Ne mūsų“)" : "Ištrinti eilutę"}
+                            aria-label={`Ištrinti ${e.label}`}
+                            disabled={busy}
+                            onClick={() => void removeEntry(e)}
                           >
-                            <EditIcon />
+                            <TrashIcon />
                           </button>
                         </span>
                       )}
@@ -591,28 +605,7 @@ function LedgerDialog({
                           </button>
                         </span>
                       )}
-                      {canAddPayments && e.kind === "payment" && e.manual && (
-                        <span className="row-tools">
-                          <button
-                            type="button"
-                            className="icon-btn"
-                            title="Ištrinti ranka įvestą mokėjimą"
-                            aria-label="Ištrinti mokėjimą"
-                            disabled={busy}
-                            onClick={() => void removePayment(e)}
-                          >
-                            <TrashIcon />
-                          </button>
-                        </span>
-                      )}
-                      {editing === e.id && e.invoice && (
-                        <InvoiceNumberForm
-                          invoiceId={e.id}
-                          number={e.invoice.number}
-                          issueDate={e.invoice.issueDate}
-                          onDone={() => setEditing(null)}
-                        />
-                      )}
+                      {editing === e.id && <LedgerEntryForm entry={e} onDone={() => setEditing(null)} />}
                       {e.note && <div className="muted small-note">{e.note}</div>}
                       {multiple && canManageFinance && e.kind === "payment" && (
                         <select
@@ -657,28 +650,24 @@ function LedgerDialog({
   );
 }
 
-/** Inline correction of an invoice's series-number and issue date. */
-function InvoiceNumberForm({
-  invoiceId,
-  number,
-  issueDate,
-  onDone,
-}: {
-  invoiceId: string;
-  number: string;
-  issueDate: string | null;
-  onDone: () => void;
-}) {
+/** Inline correction of a whole ledger row. */
+function LedgerEntryForm({ entry, onDone }: { entry: LedgerEntry; onDone: () => void }) {
   const router = useRouter();
-  const [value, setValue] = useState(number);
-  const [date, setDate] = useState(issueDate ?? "");
+  const [v, setV] = useState({ ...entry.edit, number: entry.invoice?.number ?? "" });
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const set = (k: keyof typeof v) => (ev: React.ChangeEvent<HTMLInputElement>) => setV({ ...v, [k]: ev.target.value });
+  const onKeyDown = (ev: React.KeyboardEvent) => {
+    if (ev.key === "Escape") {
+      ev.stopPropagation();
+      onDone();
+    }
+  };
 
   function save(ev: React.FormEvent) {
     ev.preventDefault();
     startTransition(async () => {
-      const r = await updateInvoiceNumberAction(invoiceId, { number: value, issueDate: date });
+      const r = await updateLedgerEntryAction(entry.kind, entry.id, v);
       if (r.error) {
         setError(r.error);
         return;
@@ -689,28 +678,47 @@ function InvoiceNumberForm({
   }
 
   return (
-    <form className="invoice-edit" onSubmit={save} onClick={(ev) => ev.stopPropagation()}>
-      <input
-        name="number"
-        autoFocus
-        aria-label="Sąskaitos numeris"
-        placeholder="ROM-1641"
-        value={value}
-        onChange={(ev) => setValue(ev.target.value)}
-        onKeyDown={(ev) => {
-          if (ev.key === "Escape") {
-            ev.stopPropagation();
-            onDone();
-          }
-        }}
-      />
-      <input type="date" aria-label="Išrašymo data" value={date} onChange={(ev) => setDate(ev.target.value)} />
-      <button type="submit" className="btn small primary" disabled={pending}>
-        Išsaugoti
-      </button>
-      <button type="button" className="icon-btn" onClick={onDone} title="Atšaukti" aria-label="Atšaukti">
-        <CloseIcon />
-      </button>
+    <form className="invoice-edit" onSubmit={save} onClick={(ev) => ev.stopPropagation()} onKeyDown={onKeyDown}>
+      {entry.kind === "invoice" && (
+        <>
+          <label>
+            <span>Numeris</span>
+            <input name="number" autoFocus placeholder="ROM-1641" value={v.number} onChange={set("number")} />
+          </label>
+          <label>
+            <span>Už mėnesį</span>
+            <input type="month" value={v.period ?? ""} onChange={set("period")} />
+          </label>
+        </>
+      )}
+      <label>
+        <span>{entry.kind === "invoice" ? "Išrašyta" : "Data"}</span>
+        <input type="date" value={v.date} onChange={set("date")} required={entry.kind !== "invoice"} />
+      </label>
+      <label>
+        <span>Suma, €</span>
+        <input name="amount" inputMode="decimal" autoFocus={entry.kind !== "invoice"} value={v.amount} onChange={set("amount")} required />
+      </label>
+      {entry.kind !== "invoice" && (
+        <label className="wide">
+          <span>{entry.kind === "payment" ? "Mokėtojas" : "Priežastis"}</span>
+          <input value={v.text} onChange={set("text")} />
+        </label>
+      )}
+      {entry.kind === "payment" && (
+        <label className="wide">
+          <span>Paskirtis / pastaba</span>
+          <input value={v.note} onChange={set("note")} />
+        </label>
+      )}
+      <div className="invoice-edit-actions">
+        <button type="submit" className="btn small primary" disabled={pending}>
+          Išsaugoti
+        </button>
+        <button type="button" className="btn small" onClick={onDone}>
+          Atšaukti
+        </button>
+      </div>
       {error && <p className="auth-error">{error}</p>}
     </form>
   );

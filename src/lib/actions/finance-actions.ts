@@ -100,85 +100,6 @@ export async function addPaymentAction(input: ManualPaymentInput): Promise<Actio
   return { success: true };
 }
 
-/** Only payments entered by hand can be deleted (bank and imported ones come back with the next import). */
-export async function deletePaymentAction(paymentId: string): Promise<ActionResult> {
-  const user = await requireUser();
-  const payment = await prisma.payment.findFirst({
-    where: { id: paymentId, building: { organizationId: user.organizationId } },
-    include: { unit: { select: { projectNumber: true, number: true } }, company: { select: { name: true } } },
-  });
-  if (!payment) return { error: "Mokėjimas nerastas." };
-  const g = await financeUser(payment.buildingId, "canAddPayments");
-  if ("error" in g) return g;
-  if (payment.source !== "MANUAL") return { error: "Ištrinti galima tik ranka įvestą mokėjimą." };
-
-  await prisma.payment.delete({ where: { id: paymentId } });
-  await logAction(
-    actorOf(user),
-    "payment.delete",
-    `${payment.company.name}: ištrintas mokėjimas ${payment.date.toISOString().slice(0, 10)} ${eur(payment.amountMilli)} € — ${payment.unit?.projectNumber ?? payment.unit?.number ?? "be buto"}${payment.payer ? `, ${payment.payer}` : ""}`,
-    { entityType: "payment", entityId: paymentId }
-  );
-  revalidatePath(`/app/objects/${payment.buildingId}/finance`);
-  return { success: true };
-}
-
-/** Sets an invoice's number („ROM-1641“) and issue date by hand; imports leave it as is. */
-export async function updateInvoiceNumberAction(
-  invoiceId: string,
-  input: { number: string; issueDate: string }
-): Promise<ActionResult> {
-  const user = await requireUser();
-  const invoice = await prisma.invoice.findFirst({
-    where: { id: invoiceId, building: { organizationId: user.organizationId } },
-    include: { unit: { select: { projectNumber: true, number: true } }, company: { select: { name: true } } },
-  });
-  if (!invoice) return { error: "Sąskaita nerasta." };
-  const g = await financeUser(invoice.buildingId);
-  if ("error" in g) return g;
-
-  const raw = input.number.trim().toUpperCase();
-  let series: string | null = null;
-  let number: number | null = null;
-  if (raw) {
-    const m = /^([A-ZĄČĘĖĮŠŲŪŽ]{1,6})[\s-]*(\d{1,9})$/.exec(raw);
-    if (!m) return { error: "Numeris turi būti serija ir skaičius, pvz. ROM-1641." };
-    series = m[1];
-    number = Number(m[2]);
-  }
-  let issueDate: Date | null = invoice.issueDate;
-  if (input.issueDate) {
-    if (!DATE.test(input.issueDate)) return { error: "Neteisinga išrašymo data." };
-    issueDate = new Date(`${input.issueDate}T00:00:00Z`);
-  }
-
-  if (series && number !== null) {
-    const clash = await prisma.invoice.findFirst({
-      where: { buildingId: invoice.buildingId, companyId: invoice.companyId, series, number, NOT: { id: invoiceId } },
-      include: { unit: { select: { projectNumber: true, number: true } } },
-    });
-    if (clash) {
-      return {
-        error: `Numeris ${series}-${number} jau yra ${clash.unit.projectNumber ?? clash.unit.number} ${clash.year}-${String(clash.month).padStart(2, "0")} sąskaitos.`,
-      };
-    }
-  }
-
-  const before = invoice.series && invoice.number !== null ? `${invoice.series}-${invoice.number}` : "be numerio";
-  await prisma.invoice.update({
-    where: { id: invoiceId },
-    data: { series, number, issueDate, numberManual: true },
-  });
-  await logAction(
-    actorOf(user),
-    "payment.invoice_number",
-    `${invoice.company.name}: ${invoice.unit.projectNumber ?? invoice.unit.number} ${invoice.year}-${String(invoice.month).padStart(2, "0")} sąskaita ${before} → ${series ? `${series}-${number}` : "be numerio"}${issueDate ? `, išrašyta ${issueDate.toISOString().slice(0, 10)}` : ""}`,
-    { entityType: "invoice", entityId: invoiceId }
-  );
-  revalidatePath(`/app/objects/${invoice.buildingId}/finance`);
-  return { success: true };
-}
-
 /** Moves a payment between the utilities and the rent account. */
 export async function setPaymentKindAction(paymentId: string, kind: "UTILITIES" | "RENT"): Promise<ActionResult> {
   const user = await requireUser();
@@ -200,5 +121,221 @@ export async function setPaymentKindAction(paymentId: string, kind: "UTILITIES" 
   );
   revalidatePath(`/app/objects/${payment.buildingId}/finance`);
   revalidatePath(`/app/objects/${payment.buildingId}/billing`);
+  return { success: true };
+}
+
+/** "-12,5" / "12.50" → signed milli-euros (0 / invalid → null). */
+function parseSignedAmount(raw: string): number | null {
+  const s = raw.replace(/\s/g, "").replace("€", "").replace(",", ".").replace("−", "-");
+  if (!/^-?\d+(\.\d{1,2})?$/.test(s)) return null;
+  const milli = Math.round(Number(s) * 1000);
+  return milli !== 0 ? milli : null;
+}
+
+const parseDate = (raw: string) => (DATE.test(raw) ? new Date(`${raw}T00:00:00Z`) : null);
+const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : "—");
+
+export type LedgerKind = "invoice" | "payment" | "adjustment";
+
+export type LedgerEntryInput = {
+  date: string; // YYYY-MM-DD (invoice: issue date, may be empty)
+  amount: string;
+  /** Payment: payer · adjustment: reason. */
+  text: string;
+  /** Payment: purpose / note. */
+  note?: string;
+  /** Invoice: „ROM-1641“. */
+  number?: string;
+  /** Invoice: the month it is for, "YYYY-MM". */
+  period?: string;
+};
+
+async function loadEntry(kind: LedgerKind, id: string, organizationId: string) {
+  const unitSel = { select: { projectNumber: true, number: true } };
+  const companySel = { select: { name: true } };
+  const where = { id, building: { organizationId } };
+  if (kind === "payment") {
+    const p = await prisma.payment.findFirst({ where, include: { unit: unitSel, company: companySel } });
+    return p && { buildingId: p.buildingId, companyId: p.companyId, company: p.company.name, unit: p.unit, payment: p };
+  }
+  if (kind === "adjustment") {
+    const a = await prisma.ledgerAdjustment.findFirst({ where, include: { unit: unitSel, company: companySel } });
+    return a && { buildingId: a.buildingId, companyId: a.companyId, company: a.company.name, unit: a.unit, adjustment: a };
+  }
+  const i = await prisma.invoice.findFirst({ where, include: { unit: unitSel, company: companySel } });
+  return i && { buildingId: i.buildingId, companyId: i.companyId, company: i.company.name, unit: i.unit, invoice: i };
+}
+
+const unitName = (u: { projectNumber: string | null; number: string } | null) => u?.projectNumber ?? u?.number ?? "be buto";
+
+/** Hand corrections of the ledger; import:billing refuses to overwrite them silently. */
+async function logLedger(
+  user: CurrentUser,
+  action: string,
+  summary: string,
+  e: { buildingId: string; companyId: string },
+  entityType: string,
+  entityId: string
+) {
+  await logAction(actorOf(user), action, summary, {
+    entityType,
+    entityId,
+    details: { buildingId: e.buildingId, companyId: e.companyId },
+  });
+  revalidatePath(`/app/objects/${e.buildingId}/finance`);
+  revalidatePath(`/app/objects/${e.buildingId}/billing`);
+}
+
+/** Corrects one ledger row: a payment, a balance adjustment or an invoice. */
+export async function updateLedgerEntryAction(kind: LedgerKind, id: string, input: LedgerEntryInput): Promise<ActionResult> {
+  const user = await requireUser();
+  const e = await loadEntry(kind, id, user.organizationId);
+  if (!e) return { error: "Įrašas nerastas." };
+  const g = await financeUser(e.buildingId);
+  if ("error" in g) return g;
+
+  const amountMilli = parseSignedAmount(input.amount);
+  if (amountMilli === null) return { error: "Neteisinga suma, pvz. 25,40 arba -10,00." };
+  const where = `${e.company}: ${unitName(e.unit)}`;
+
+  if (e.payment) {
+    const p = e.payment;
+    const date = parseDate(input.date);
+    if (!date) return { error: "Nurodykite datą." };
+    const payer = input.text.trim() || null;
+    const purpose = input.note?.trim() || null;
+    await prisma.payment.update({ where: { id }, data: { date, amountMilli, payer, purpose } });
+    await logLedger(
+      user,
+      "ledger.payment.update",
+      `${where}: mokėjimas ${day(p.date)} ${eur(p.amountMilli)} € (${p.payer ?? "—"}) → ${day(date)} ${eur(amountMilli)} € (${payer ?? "—"})`,
+      e,
+      "payment",
+      id
+    );
+    return { success: true };
+  }
+
+  if (e.adjustment) {
+    const a = e.adjustment;
+    const date = parseDate(input.date);
+    if (!date) return { error: "Nurodykite datą." };
+    const reason = input.text.trim() || "Likučio pataisa";
+    await prisma.ledgerAdjustment.update({ where: { id }, data: { date, amountMilli, reason } });
+    await logLedger(
+      user,
+      "ledger.adjustment.update",
+      `${where}: likučio pataisa ${day(a.date)} ${eur(a.amountMilli)} € → ${day(date)} ${eur(amountMilli)} € („${reason}“)`,
+      e,
+      "adjustment",
+      id
+    );
+    return { success: true };
+  }
+
+  const i = e.invoice!;
+  const raw = (input.number ?? "").trim().toUpperCase();
+  let series: string | null = null;
+  let number: number | null = null;
+  if (raw) {
+    const m = /^([A-ZĄČĘĖĮŠŲŪŽ0-9]{1,8}?)[\s-]*(\d{1,9})$/.exec(raw);
+    if (!m || !/[A-ZĄČĘĖĮŠŲŪŽ]/.test(m[1])) return { error: "Numeris turi būti serija ir skaičius, pvz. ROM-1641." };
+    series = m[1];
+    number = Number(m[2]);
+  }
+  let issueDate: Date | null = null;
+  if (input.date) {
+    issueDate = parseDate(input.date);
+    if (!issueDate) return { error: "Neteisinga išrašymo data." };
+  }
+  const pm = /^(\d{4})-(\d{2})$/.exec(input.period ?? "");
+  const year = pm ? Number(pm[1]) : i.year;
+  const month = pm ? Number(pm[2]) : i.month;
+  if (month < 1 || month > 12) return { error: "Neteisingas mėnuo." };
+
+  if (series && number !== null) {
+    const clash = await prisma.invoice.findFirst({
+      where: { buildingId: i.buildingId, companyId: i.companyId, series, number, NOT: { id } },
+      include: { unit: { select: { projectNumber: true, number: true } } },
+    });
+    if (clash) {
+      return {
+        error: `Numeris ${series}-${number} jau yra ${unitName(clash.unit)} ${clash.year}-${String(clash.month).padStart(2, "0")} sąskaitos.`,
+      };
+    }
+  }
+
+  // The new total keeps the VAT share; the amount to pay follows it.
+  const vatMilli = i.grandTotalMilli ? Math.round((i.vatMilli * amountMilli) / i.grandTotalMilli) : 0;
+  const label = (s: string | null, n: number | null) => (s && n !== null ? `${s}-${n}` : "be numerio");
+  await prisma.invoice.update({
+    where: { id },
+    data: {
+      series,
+      number,
+      issueDate,
+      year,
+      month,
+      numberManual: true,
+      grandTotalMilli: amountMilli,
+      vatMilli,
+      totalMilli: amountMilli - vatMilli,
+      payableMilli: amountMilli + i.openingBalanceMilli,
+    },
+  });
+  await logLedger(
+    user,
+    "ledger.invoice.update",
+    `${where}: sąskaita ${label(i.series, i.number)} ${i.year}-${String(i.month).padStart(2, "0")} ${eur(i.grandTotalMilli)} € → ${label(series, number)} ${year}-${String(month).padStart(2, "0")} ${eur(amountMilli)} €${issueDate ? `, išrašyta ${day(issueDate)}` : ""}`,
+    e,
+    "invoice",
+    id
+  );
+  return { success: true };
+}
+
+/**
+ * Removes a ledger row. A bank payment is only marked „Ne mūsų“, so the same
+ * statement uploaded again does not bring it back.
+ */
+export async function deleteLedgerEntryAction(kind: LedgerKind, id: string): Promise<ActionResult> {
+  const user = await requireUser();
+  const e = await loadEntry(kind, id, user.organizationId);
+  if (!e) return { error: "Įrašas nerastas." };
+  // Hand-entered payments may be removed by whoever enters them.
+  const manual = e.payment?.source === "MANUAL";
+  const g = await financeUser(e.buildingId, manual ? "canAddPayments" : "canManageFinance");
+  if ("error" in g) return g;
+  const where = `${e.company}: ${unitName(e.unit)}`;
+
+  if (e.payment) {
+    const p = e.payment;
+    if (p.source === "BANK") await prisma.payment.update({ where: { id }, data: { ignored: true } });
+    else await prisma.payment.delete({ where: { id } });
+    await logLedger(
+      user,
+      "ledger.payment.delete",
+      `${where}: ${p.source === "BANK" ? "banko mokėjimas pažymėtas „Ne mūsų“" : "ištrintas mokėjimas"} ${day(p.date)} ${eur(p.amountMilli)} €${p.payer ? `, ${p.payer}` : ""}`,
+      e,
+      "payment",
+      id
+    );
+  } else if (e.adjustment) {
+    const a = e.adjustment;
+    await prisma.ledgerAdjustment.delete({ where: { id } });
+    await logLedger(user, "ledger.adjustment.delete", `${where}: ištrinta likučio pataisa ${day(a.date)} ${eur(a.amountMilli)} € („${a.reason}“)`, e, "adjustment", id);
+  } else {
+    const i = e.invoice!;
+    if (i.sentAt) return { error: "Ši sąskaita jau išsiųsta — jos ištrinti negalima. Pataisykite sumą arba įveskite kreditinę." };
+    await prisma.invoice.delete({ where: { id } });
+    await logLedger(
+      user,
+      "ledger.invoice.delete",
+      `${where}: ištrinta sąskaita ${i.series && i.number !== null ? `${i.series}-${i.number}` : "be numerio"} ${i.year}-${String(i.month).padStart(2, "0")} ${eur(i.grandTotalMilli)} €`,
+      e,
+      "invoice",
+      id
+    );
+  }
   return { success: true };
 }

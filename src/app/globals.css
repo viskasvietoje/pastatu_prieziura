@@ -528,7 +528,13 @@ input.reading.legacy{color:#9a6d0b;background:#fffaf0;border-style:dashed}
 .ledger-actions{display:flex;align-items:center;gap:8px}
 .row-tools{display:inline-flex;gap:2px;margin-left:6px;vertical-align:middle;opacity:.55}
 tr:hover .row-tools,.row-tools:focus-within{opacity:1}
-.invoice-edit{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+.invoice-edit{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-top:6px;padding:10px;background:#f6f8fb;border:1px solid #e3e8ef;border-radius:8px}
+.invoice-edit label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:#5b6676}
+.invoice-edit label.wide{flex:1 1 200px}
+.invoice-edit label.wide input{width:100%}
+.invoice-edit input[name=amount]{width:96px;text-align:right}
+.invoice-edit input[type=month]{width:140px}
+.invoice-edit-actions{display:flex;gap:6px;flex-basis:100%}
 .invoice-edit input{min-height:32px;padding:5px 8px;border:1px solid #dbe1ea;border-radius:6px;font:inherit;font-size:13px}
 .invoice-edit input[name=number]{width:104px}
 .invoice-edit input[type=date]{width:138px}

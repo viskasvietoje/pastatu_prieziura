@@ -1212,6 +1212,34 @@ async function main() {
       console.log(`Gyventojai ${code}: ${parts.join("; ")}`);
     }
 
+    // Rows corrected or deleted by hand in the app would come back as imported.
+    const lastImport = await prisma.auditLog.findFirst({
+      where: { action: "import.billing", entityId: building.id },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    });
+    const handEdits = await prisma.auditLog.findMany({
+      where: {
+        organizationId: building.organizationId,
+        action: { startsWith: "ledger." },
+        AND: [{ details: { path: ["buildingId"], equals: building.id } }, { details: { path: ["companyId"], equals: company.id } }],
+        ...(lastImport ? { createdAt: { gt: lastImport.createdAt } } : {}),
+      },
+      orderBy: { createdAt: "asc" },
+      select: { createdAt: true, actorName: true, summary: true },
+    });
+    if (handEdits.length && !flag("overwrite-edits")) {
+      console.log(`\n${handEdits.length} eilučių pataisyta / ištrinta ranka po paskutinio importo:`);
+      for (const h of handEdits.slice(0, 20)) console.log(`  ${h.createdAt.toISOString().slice(0, 16)} ${h.actorName}: ${h.summary}`);
+      if (handEdits.length > 20) console.log(`  … ir dar ${handEdits.length - 20}`);
+      console.log("Importas jas perrašytų (ištrinti įrašai atsirastų vėl). Jei tikrai norite perrašyti: pridėkite --overwrite-edits.");
+      if (apply) {
+        console.log("Nieko neįrašyta.");
+        process.exitCode = 1;
+        return;
+      }
+    }
+
     if (!apply) {
       console.log("\nNieko neįrašyta (bandomasis paleidimas). Įrašyti: pridėkite --apply.");
       return;

@@ -21,6 +21,10 @@ export type LedgerEntry = {
   invoice?: { number: string; issueDate: string | null };
   /** Payments entered by hand (can be deleted). */
   manual?: boolean;
+  /** Bank payments are only hidden („Ne mūsų“) when removed. */
+  bank?: boolean;
+  /** Current values for the row's edit form. */
+  edit: { date: string; amount: string; text: string; note: string; period?: string };
 };
 
 /** One owner's or tenant's account within a unit. */
@@ -63,6 +67,9 @@ export type UnitFinance = {
 export type FinanceState = "paid" | "overpaid" | "waiting" | "debt";
 
 export type MonthTotals = { year: number; month: number; invoicedMilli: number; paidMilli: number };
+
+/** 12340 → "12,34" for an input field. */
+const euroText = (milli: number) => (milli / 1000).toFixed(2).replace(".", ",");
 
 /** Invoices are paid in whole cents; legacy totals carry 0.001 € precision. */
 const cents = (milli: number) => Math.round(milli / 10) * 10;
@@ -182,6 +189,13 @@ export async function buildingFinance(
         number: i.series && i.number !== null ? `${i.series}-${i.number}` : "",
         issueDate: i.issueDate ? iso(i.issueDate) : null,
       },
+      edit: {
+        date: i.issueDate ? iso(i.issueDate) : "",
+        amount: euroText(i.grandTotalMilli),
+        text: "",
+        note: "",
+        period: `${i.year}-${String(i.month).padStart(2, "0")}`,
+      },
       order: 0,
       notDue: i.dueDate && iso(i.dueDate) >= todayIso ? amount : 0,
       // An invoice belongs to whoever was responsible for its period.
@@ -220,6 +234,8 @@ export async function buildingFinance(
       assigned: p.occupantId !== null,
       pdfUrl: null,
       manual: p.source === "MANUAL",
+      bank: p.source === "BANK",
+      edit: { date: iso(d), amount: euroText(p.amountMilli), text: p.payer ?? "", note: p.purpose ?? "" },
       order: 1,
       notDue: 0,
       occupantId:
@@ -240,6 +256,7 @@ export async function buildingFinance(
       amountMilli: a.amountMilli,
       assigned: a.occupantId !== null,
       pdfUrl: null,
+      edit: { date: iso(a.date), amount: euroText(a.amountMilli), text: a.reason, note: "" },
       order: -1,
       notDue: 0,
       occupantId: a.occupantId ?? `period:${a.date.getUTCFullYear()}-${a.date.getUTCMonth() + 1}`,
@@ -273,6 +290,8 @@ export async function buildingFinance(
           pdfUrl: r.pdfUrl,
           invoice: r.invoice,
           manual: r.manual,
+          bank: r.bank,
+          edit: r.edit,
           balanceMilli: balance,
         };
       });

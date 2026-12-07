@@ -1,10 +1,10 @@
 "use client";
 
-import { useActionState, useEffect } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { updateUnitAction } from "@/lib/actions/unit-actions";
+import { deleteUnitAction, updateUnitAction } from "@/lib/actions/unit-actions";
 import type { ActionResult } from "@/lib/actions/building-actions";
-import { CloseIcon } from "@/components/icons";
+import { CloseIcon, TrashIcon } from "@/components/icons";
 import { UnitFields } from "./unit-fields";
 import { OccupantsSection } from "./occupants-section";
 import type { OptionalService, UnitRow } from "./units-table";
@@ -24,6 +24,25 @@ export function EditUnitForm({
   const router = useRouter();
   const action = updateUnitAction.bind(null, unit.id);
   const [state, formAction, pending] = useActionState<ActionResult, FormData>(action, {});
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const label = unit.projectNumber ?? unit.number;
+
+  async function remove() {
+    const typed = prompt(
+      `Ištrinti patalpą ${label}?\n\nBus ištrinta viskas: skaitliukų parodymai, sąskaitos, importuoti ir ranka įvesti mokėjimai, likučiai, gyventojų istorija. Banko mokėjimai liks išraše nepriskirti.\n\nPatvirtinimui įveskite „${label}“:`
+    );
+    if (typed === null) return;
+    setDeleting(true);
+    const r = await deleteUnitAction(unit.id, typed);
+    setDeleting(false);
+    if (r.error) {
+      setDeleteError(r.error);
+      return;
+    }
+    router.refresh();
+    onClose();
+  }
 
   useEffect(() => {
     if (state.success) {
@@ -46,12 +65,15 @@ export function EditUnitForm({
           </button>
         </div>
 
-        {state.error && <div className="auth-error">{state.error}</div>}
+        {(state.error || deleteError) && <div className="auth-error">{state.error ?? deleteError}</div>}
 
         <form action={formAction}>
           <UnitFields defaults={unit} rentEnabled={rentEnabled} optionalServices={optionalServices} />
 
           <div className="uf-actions">
+            <button type="button" className="btn danger" style={{ marginRight: "auto" }} onClick={() => void remove()} disabled={deleting}>
+              <TrashIcon /> {deleting ? "Trinama…" : "Ištrinti patalpą"}
+            </button>
             <button type="button" className="btn" onClick={onClose}>
               Atšaukti
             </button>
