@@ -14,6 +14,8 @@ export type ReadingRowInput = {
   hotWater: string;
   heating: string;
   electricity: string;
+  /** Night reading of a day/night meter (only sent for such units). */
+  electricityNight?: string;
 };
 
 export type SaveReadingsResult = { error?: string; saved?: number };
@@ -23,6 +25,7 @@ const FIELDS = [
   { key: "hotWater", label: "KV", cumulative: true },
   { key: "heating", label: "Šildymas", cumulative: true },
   { key: "electricity", label: "Elektra", cumulative: true },
+  { key: "electricityNight", label: "Elektra (naktinis)", cumulative: true },
 ] as const;
 
 export async function saveReadingsAction(
@@ -64,6 +67,7 @@ export async function saveReadingsAction(
       number: true,
       projectNumber: true,
       trackElectricity: true,
+      electricityTwoZone: true,
       readings: { where: { year, month } },
     },
   });
@@ -84,7 +88,12 @@ export async function saveReadingsAction(
 
     const values = {} as Record<(typeof FIELDS)[number]["key"], number | null>;
     for (const f of FIELDS) {
-      const raw = row[f.key].trim();
+      // Not sent: the unit has no night meter (or an older page) — keep what is saved.
+      if (row[f.key] === undefined) {
+        values[f.key] = f.key === "electricityNight" ? (existing?.electricityNight ?? null) : null;
+        continue;
+      }
+      const raw = row[f.key]!.trim();
       if (raw === "") {
         values[f.key] = null;
         continue;
@@ -107,7 +116,13 @@ export async function saveReadingsAction(
     // An old consumption value stays marked as such until someone changes it.
     const electricityLegacy =
       Boolean(existing?.electricityLegacy) && existing?.electricity === values.electricity;
-    const status = readingState(values, unit.trackElectricity) === "ok" ? "SUBMITTED" : "DRAFT";
+    const status =
+      readingState(
+        { ...values, electricity: unit.electricityTwoZone && values.electricityNight === null ? null : values.electricity },
+        unit.trackElectricity
+      ) === "ok"
+        ? "SUBMITTED"
+        : "DRAFT";
     const data = {
       ...values,
       electricityLegacy,
@@ -134,7 +149,7 @@ export async function saveReadingsAction(
           isLockedMonth(year, month) ? " (užrakintas mėnuo, taisė administratorius)" : ""
         }`,
         { entityType: "unit", entityId: unit.id, details: { period, before: existing ? {
-          coldWater: existing.coldWater, hotWater: existing.hotWater, heating: existing.heating, electricity: existing.electricity,
+          coldWater: existing.coldWater, hotWater: existing.hotWater, heating: existing.heating, electricity: existing.electricity, electricityNight: existing.electricityNight,
         } : null, after: values } }
       );
     }

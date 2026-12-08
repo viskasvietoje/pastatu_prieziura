@@ -13,6 +13,14 @@
  * name's first row). --minus: the premises' kWh is its meter less the other's
  * (K-Picerija = kavinės T2 − K-BEK), also for the months entered later.
  *
+ * Flats (tab „C 2021“): --flats instead of --map. A flat is a 2-row block with its
+ * code („C1 12“) in the first row: the first row is the day tariff (T2), the second
+ * the night one (T4); the meter number („Prietaiso Nr.“, SAG…) goes to the flat's
+ * „skaitiklio nr.“ when it has none. Flats with two rows get a day/night meter.
+ *
+ *   npm run import:commercial-electricity -- --building "Fontanų Namai" \
+ *     --sheet 14xl6XHyd0vg5MVcdOhG6juX_em8Ke3ThKoqglU3ZyDY --tab "C 2021" --flats [--apply]
+ *
  * The „iki“ value (meter reading) is imported. Readings already in the app are
  * kept (a different value is listed) unless --overwrite; an old sheet value of the
  * month's kWh (not a reading) is replaced only with --overwrite. Imported premises
@@ -95,7 +103,8 @@ async function main() {
       const [label, scale] = left.split(":");
       return { label: foldName(label), scale: scale ? foldName(scale) : null, unit };
     });
-  if (!buildingName || (!sheetId && !json) || !fromM || !targets.length) {
+  const flats = flag("flats");
+  if (!buildingName || (!sheetId && !json) || !fromM || (!targets.length && !flats)) {
     console.error('Naudojimas: --building "<objektas>" --sheet <id> [--tab "Komer 21"] --map "kirpykla=K-Kirpykla,kavine/unica:T2=K-Picerija" [--minus K-Picerija=K-BEK] [--from 2025-01] [--overwrite] [--apply]');
     process.exit(1);
   }
@@ -149,8 +158,51 @@ async function main() {
     const unitBy = new Map<string, string>();
     for (const u of units) for (const k of [u.projectNumber, u.number]) if (k) unitBy.set(norm(k), u.id);
 
-    type Row = { unitId: string; unit: string; key: number; value: number };
+    type Row = { unitId: string; unit: string; key: number; value: number; night?: number | null };
     const found: Row[] = [];
+    const twoZone = new Set<string>();
+    const meterNumbers: { unitId: string; unit: string; meter: string }[] = [];
+    if (flats) {
+      // Flat blocks: the code in the first row, the night tariff in the row under it.
+      const CODE_RE = /^([A-Za-z]\d)[\s-]*(\d{1,2})$/;
+      const METER_RE = /^[A-Z]{2,5}\d{6,}$/;
+      const inMonths = months.filter((m) => m.key >= fromKey && m.key <= currentKey);
+      const hasValues = (r: number) => months.some((m) => num(cell(rows, r, m.col)) !== null);
+      const missing: string[] = [];
+      for (let r = firstData; r < rows.length; r++) {
+        let code: string | null = null;
+        let meter: string | null = null;
+        for (let c = 0; c < firstMonthCol; c++) {
+          const v = cell(rows, r, c).replace(/\s+/g, " ");
+          const m = CODE_RE.exec(v);
+          if (m && !code) code = `${m[1].toUpperCase()}-${m[2].padStart(2, "0")}`;
+          if (METER_RE.test(v.replace(/\s/g, ""))) meter = v.replace(/\s/g, "");
+        }
+        if (!code) continue;
+        const unitId = unitBy.get(norm(code));
+        if (!unitId) {
+          missing.push(code);
+          continue;
+        }
+        // The next row is this flat's night tariff unless it starts another flat.
+        const next = r + 1;
+        const nextHasCode = Array.from({ length: firstMonthCol }, (_, c) => cell(rows, next, c)).some((v) => CODE_RE.test(v.replace(/\s+/g, " ")));
+        const night = next < rows.length && hasValues(next) && !nextHasCode ? next : -1;
+        if (night !== -1) twoZone.add(unitId);
+        if (meter) meterNumbers.push({ unitId, unit: code, meter });
+        const vals = inMonths
+          .map((m) => ({ key: m.key, value: num(cell(rows, r, m.col)), night: night === -1 ? null : num(cell(rows, night, m.col)) }))
+          .filter((v): v is { key: number; value: number; night: number | null } => v.value !== null);
+        console.log(
+          `${code} ← lapo eil. ${r + 1}${night !== -1 ? ` (naktinis — eil. ${night + 1})` : ""}${meter ? `, skaitliukas ${meter}` : ""}: ${vals.length} mėn.${
+            vals.length ? ` (${vals.slice(-2).map((v) => `${ym(v.key)} ${v.value}${v.night !== null ? `/${v.night}` : ""}`).join(", ")})` : ""
+          }`
+        );
+        for (const v of vals) found.push({ unitId, unit: code, ...v });
+        if (night !== -1) r = night;
+      }
+      if (missing.length) console.log(`Nerasti objekte butai (${missing.length}): ${missing.join(", ")}`);
+    }
     for (const t of targets) {
       const unitId = unitBy.get(norm(t.unit));
       if (!unitId) throw new Error(`--map: patalpa ${t.unit} nerasta.`);
@@ -172,7 +224,7 @@ async function main() {
       (
         await prisma.meterReading.findMany({
           where: { unitId: { in: [...new Set(found.map((f) => f.unitId))] } },
-          select: { unitId: true, year: true, month: true, electricity: true, electricityLegacy: true },
+          select: { unitId: true, year: true, month: true, electricity: true, electricityLegacy: true, electricityNight: true },
         })
       ).map((e) => [`${e.unitId}|${e.year * 12 + e.month - 1}`, e])
     );
@@ -181,15 +233,24 @@ async function main() {
     const writes: { row: Row; create: boolean }[] = [];
     for (const f of found) {
       const e = existing.get(`${f.unitId}|${f.key}`);
-      if (!e || e.electricity === null) {
+      const nightSame = f.night == null || e?.electricityNight === f.night;
+      if (!e || (e.electricity === null && (f.night == null || e.electricityNight === null))) {
         writes.push({ row: f, create: !e });
         continue;
       }
-      if (e.electricity === f.value && !e.electricityLegacy) {
+      if (e.electricity === f.value && !e.electricityLegacy && nightSame) {
         same++;
         continue;
       }
-      conflicts.push(`${f.unit} ${ym(f.key)}: sistemoje ${e.electricity}${e.electricityLegacy ? " (mėnesio kWh iš seno lapo)" : ""}, lape ${f.value}`);
+      if (e.electricity === f.value && !e.electricityLegacy && e.electricityNight === null) {
+        writes.push({ row: f, create: false }); // only the night reading is new
+        continue;
+      }
+      conflicts.push(
+        `${f.unit} ${ym(f.key)}: sistemoje ${e.electricity ?? "—"}${e.electricityNight !== null ? `/${e.electricityNight}` : ""}${
+          e.electricityLegacy ? " (mėnesio kWh iš seno lapo)" : ""
+        }, lape ${f.value}${f.night != null ? `/${f.night}` : ""}`
+      );
       if (overwrite) writes.push({ row: f, create: false });
     }
 
@@ -204,6 +265,16 @@ async function main() {
       console.log(`${who}: elektra = savo skaitliukas − ${other}.`);
     }
 
+    const meterOf = new Map(
+      (await prisma.unit.findMany({ where: { id: { in: meterNumbers.map((m) => m.unitId) } }, select: { id: true, meterNumber: true } })).map((u) => [u.id, u.meterNumber])
+    );
+    const meterWrites = meterNumbers.filter((m) => {
+      const now = meterOf.get(m.unitId);
+      if (!now) return true;
+      if (now !== m.meter) console.log(`${m.unit}: skaitliuko nr. sistemoje ${now}, lape ${m.meter} — ${overwrite ? "perrašoma" : "paliekama (perrašyti: --overwrite)"}`);
+      return now !== m.meter && overwrite;
+    });
+    if (flats) console.log(`Skaitliukų nr.: įrašoma ${meterWrites.length}, dviejų tarifų butų: ${twoZone.size}`);
     console.log(`Nauji / papildyti rodmenys: ${writes.length}, jau tokie pat: ${same}`);
     if (conflicts.length) {
       console.log(`Skiriasi nuo sistemos (${conflicts.length})${overwrite ? " — perrašoma" : " — paliekama (perrašyti: --overwrite)"}:`);
@@ -220,13 +291,19 @@ async function main() {
         const month = (w.key % 12) + 1;
         return create
           ? prisma.meterReading.create({
-              data: { unitId: w.unitId, year, month, electricity: w.value, electricityLegacy: false, status: "SUBMITTED", submittedAt: new Date() },
+              data: {
+                unitId: w.unitId, year, month, electricity: w.value, electricityLegacy: false,
+                ...(w.night != null ? { electricityNight: w.night } : {}),
+                status: "SUBMITTED", submittedAt: new Date(),
+              },
             })
           : prisma.meterReading.update({
               where: { unitId_year_month: { unitId: w.unitId, year, month } },
-              data: { electricity: w.value, electricityLegacy: false },
+              data: { electricity: w.value, electricityLegacy: false, ...(w.night != null ? { electricityNight: w.night } : {}) },
             });
       }),
+      ...meterWrites.map((m) => prisma.unit.update({ where: { id: m.unitId }, data: { meterNumber: m.meter } })),
+      prisma.unit.updateMany({ where: { id: { in: [...twoZone] } }, data: { electricityTwoZone: true } }),
       prisma.unit.updateMany({ where: { id: { in: [...new Set(found.map((f) => f.unitId))] } }, data: { trackElectricity: true } }),
       ...minus.map(([who, other]) =>
         prisma.unit.update({ where: { id: unitBy.get(norm(who))! }, data: { electricityMinusUnitId: unitBy.get(norm(other))! } })
@@ -239,7 +316,7 @@ async function main() {
         action: "import.electricity",
         entityType: "building",
         entityId: building.id,
-        summary: `Komercinių patalpų elektros rodmenys iš „${tab}“ į „${building.name}“: ${writes.length}`,
+        summary: `${flats ? "Butų" : "Komercinių patalpų"} elektros rodmenys iš „${tab}“ į „${building.name}“: ${writes.length}`,
         details: { sheetId: sheetId ?? null, tab, written: writes.length, conflicts: conflicts.length, overwrite },
       },
     });

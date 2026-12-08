@@ -29,6 +29,8 @@ export type EsoRow = {
   from: number;
   to: number;
   difference: number;
+  /** Night zone of a day/night meter. */
+  night?: { from: number; to: number; difference: number };
   warning?: string;
   current: { value: number | null; legacy: boolean };
   check: EsoCheck;
@@ -229,6 +231,7 @@ async function previewFromText(buildingId: string, text: string, fileName: strin
       from: e.from,
       to: e.to,
       difference: e.difference,
+      ...(e.night ? { night: e.night } : {}),
       warning: e.warning,
       current: { value, legacy },
       check,
@@ -330,6 +333,7 @@ export type EsoApproval = {
   from: number;
   to: number;
   difference: number;
+  night?: { from: number; to: number; difference: number };
 };
 
 /** Stores the approved lines' "Rodmuo iki" as the month's electricity meter reading. */
@@ -344,7 +348,7 @@ export async function applyEsoAction(
 
   const units = await prisma.unit.findMany({
     where: { buildingId, id: { in: items.map((i) => i.unitId) } },
-    select: { id: true, number: true, projectNumber: true, trackElectricity: true },
+    select: { id: true, number: true, projectNumber: true, trackElectricity: true, electricityTwoZone: true },
   });
   const unitById = new Map(units.map((u) => [u.id, u]));
 
@@ -389,6 +393,10 @@ export async function applyEsoAction(
     const existing = await prisma.meterReading.findUnique({
       where: { unitId_year_month: { unitId: unit.id, year, month } },
     });
+    // A day/night meter: the night zone goes to its own reading.
+    const night = item.night && Number.isFinite(item.night.to) && item.night.to >= 0 ? item.night : null;
+    if (night && !unit.electricityTwoZone) await prisma.unit.update({ where: { id: unit.id }, data: { electricityTwoZone: true } });
+    const nightData = night ? { electricityNight: night.to } : {};
     const values = {
       coldWater: existing?.coldWater ?? null,
       hotWater: existing?.hotWater ?? null,
@@ -401,19 +409,25 @@ export async function applyEsoAction(
     const prev = prevOf(year, month);
     const prevReading = await prisma.meterReading.findUnique({
       where: { unitId_year_month: { unitId: unit.id, year: prev.year, month: prev.month } },
-      select: { electricity: true, electricityLegacy: true },
+      select: { electricity: true, electricityLegacy: true, electricityNight: true },
     });
     if (!prevReading || prevReading.electricity === null || prevReading.electricityLegacy) {
+      const prevNight = night ? { electricityNight: night.from } : {};
       await prisma.meterReading.upsert({
         where: { unitId_year_month: { unitId: unit.id, year: prev.year, month: prev.month } },
-        create: { unitId: unit.id, year: prev.year, month: prev.month, electricity: item.from, electricityLegacy: false, status: "DRAFT" },
-        update: { electricity: item.from, electricityLegacy: false },
+        create: { unitId: unit.id, year: prev.year, month: prev.month, electricity: item.from, electricityLegacy: false, ...prevNight, status: "DRAFT" },
+        update: { electricity: item.from, electricityLegacy: false, ...prevNight },
+      });
+    } else if (night && prevReading.electricityNight === null) {
+      await prisma.meterReading.update({
+        where: { unitId_year_month: { unitId: unit.id, year: prev.year, month: prev.month } },
+        data: { electricityNight: night.from },
       });
     }
     await prisma.meterReading.upsert({
       where: { unitId_year_month: { unitId: unit.id, year, month } },
-      create: { unitId: unit.id, year, month, electricity: item.to, electricityLegacy: false, status },
-      update: { electricity: item.to, electricityLegacy: false, status },
+      create: { unitId: unit.id, year, month, electricity: item.to, electricityLegacy: false, ...nightData, status },
+      update: { electricity: item.to, electricityLegacy: false, ...nightData, status },
     });
     applied++;
 
@@ -424,7 +438,9 @@ export async function applyEsoAction(
     await logAction(
       { id: user.id, name: user.name, organizationId: user.organizationId },
       "reading.eso",
-      `ESO ${series ?? ""}: ${building.name}, ${unit.projectNumber ?? unit.number}, ${MONTHS_LT[month - 1].toLowerCase()} ${year}: Elektra ${before} → ${item.to} (nuo ${item.from}, iki ${item.to}, skirtumas ${item.difference})`,
+      `ESO ${series ?? ""}: ${building.name}, ${unit.projectNumber ?? unit.number}, ${MONTHS_LT[month - 1].toLowerCase()} ${year}: Elektra ${before} → ${item.to} (nuo ${item.from}, iki ${item.to}, skirtumas ${item.difference})${
+        night ? `; naktinis → ${night.to} (nuo ${night.from}, skirtumas ${night.difference})` : ""
+      }`,
       {
         entityType: "unit",
         entityId: unit.id,
@@ -432,7 +448,7 @@ export async function applyEsoAction(
           period: `${year}-${String(month).padStart(2, "0")}`,
           series,
           before: existing ? { electricity: existing.electricity, legacy: existing.electricityLegacy } : null,
-          after: { electricity: item.to, from: item.from, difference: item.difference },
+          after: { electricity: item.to, from: item.from, difference: item.difference, ...(night ? { night } : {}) },
         },
       }
     );

@@ -390,7 +390,15 @@ export async function computeInvoiceDrafts(
       if (r?.electricityLegacy) return r.electricity === null ? { qty: null, why: "nėra rodmens" } : { qty: round3(r.electricity) };
       return consumptionOf(unit, "electricity");
     };
-    const consumption = (field: CumulativeField): { qty: number | null; from?: number; to?: number; why?: string } => {
+    const consumption = (field: CumulativeField): { qty: number | null; from?: number; to?: number; why?: string; note?: string } => {
+      // A day/night meter: both together, the split shown on the line.
+      if (field === "electricity" && u.electricityTwoZone) {
+        const day = consumptionOf(u, "electricity");
+        const night = consumptionOf(u, "electricityNight");
+        if (day.qty === null) return { qty: null, why: `dieninis tarifas: ${day.why}` };
+        if (night.qty === null) return { qty: null, why: `naktinis tarifas: ${night.why}` };
+        return { qty: round3(day.qty + night.qty), note: `dieninis ${fmtReading(day.qty)} + naktinis ${fmtReading(night.qty)} kWh` };
+      }
       // A shared water meter: the owner gets its rounded share, the others the rest (no „nuo … iki“).
       if (field === "coldWater" || field === "hotWater") {
         const owner = u.waterShareOfUnitId ? unitById.get(u.waterShareOfUnitId) : u;
@@ -454,6 +462,7 @@ export async function computeInvoiceDrafts(
           if (c.from !== undefined && c.to !== undefined && (m.field === "coldWater" || m.field === "hotWater" || m.field === "heating" || m.field === "electricity")) {
             note = `nuo ${fmtReading(c.from)} iki ${fmtReading(c.to)}`;
           }
+          if (c.note) note = c.note;
           if (c.qty === null) issues.push({ tone: "warn", text: `Trūksta ${m.label} suvartojimo (${c.why})` });
           else if (c.qty < 0) issues.push({ tone: "err", text: `Anomalija: neigiamas ${m.label} suvartojimas (${c.qty})` });
         }

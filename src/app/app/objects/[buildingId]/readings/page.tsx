@@ -81,6 +81,8 @@ export default async function ReadingsPage({
       hotWater: toFieldString(reading?.hotWater),
       heating: toFieldString(reading?.heating),
       electricity: toFieldString(reading?.electricity),
+      electricityTwoZone: u.electricityTwoZone,
+      electricityNight: toFieldString(reading?.electricityNight),
       prefilled: {},
       previous: {},
       previousFrom: {},
@@ -88,7 +90,8 @@ export default async function ReadingsPage({
     };
     // An empty cumulative meter means "unchanged": show the last known value in grey.
     for (const f of CUMULATIVE_FIELDS) {
-      if (f === "electricity" && !u.trackElectricity) continue;
+      if ((f === "electricity" || f === "electricityNight") && !u.trackElectricity) continue;
+      if (f === "electricityNight" && !u.electricityTwoZone) continue;
       const v = last[f];
       if (v === undefined) continue;
       row.previous[f] = v;

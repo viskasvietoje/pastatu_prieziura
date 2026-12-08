@@ -257,6 +257,8 @@ model Unit {
   waterSharePercent  Int?
   /// Elektros suvartojimas = savo skaitliukas − šios patalpos skaitliukas (K-Picerija = kavinės T2 − K-BEK).
   electricityMinusUnitId String?
+  /// Elektros skaitliukas su dviem tarifais (dieninis ir naktinis).
+  electricityTwoZone Boolean @default(false)
     invoiceCompanyIds String[] @default([])
   meterOfUnitId String?
   meterOf       Unit?   @relation("ExtraMeters", fields: [meterOfUnitId], references: [id], onDelete: SetNull)
@@ -342,6 +344,8 @@ model MeterReading {
   electricity       Float?
   /// True for old values imported from Google Sheets: that month's consumption, not a meter reading.
   electricityLegacy Boolean @default(false)
+  /// Dviejų tarifų skaitliukas: naktinio tarifo parodymas (`electricity` — dieninio).
+  electricityNight  Float?
 
   status MeterReadingStatus @default(DRAFT)
 

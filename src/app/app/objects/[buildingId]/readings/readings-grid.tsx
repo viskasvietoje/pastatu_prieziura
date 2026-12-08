@@ -8,7 +8,7 @@ import { MonthWheelPicker } from "@/components/month-wheel-picker";
 import { SortIcon, SortUpIcon, SortDownIcon } from "@/components/icons";
 import { UnitReadingsDialog } from "./unit-readings-dialog";
 
-type FieldKey = "coldWater" | "hotWater" | "heating" | "electricity";
+type FieldKey = "coldWater" | "hotWater" | "heating" | "electricity" | "electricityNight";
 
 export type UnitRow = {
   id: string;
@@ -25,6 +25,9 @@ export type UnitRow = {
   hotWater: string;
   heating: string;
   electricity: string;
+  /** A day/night meter: `electricity` is the day reading, this the night one. */
+  electricityTwoZone?: boolean;
+  electricityNight: string;
   /** Fields showing last month's reading because nothing is saved for this month yet. */
   prefilled: Partial<Record<FieldKey, boolean>>;
   /** Last known meter readings: this month may not go below them. */
@@ -51,7 +54,11 @@ const rowState = (row: UnitRow): ReadingState =>
       coldWater: row.prefilled.coldWater ? "" : row.coldWater,
       hotWater: row.prefilled.hotWater ? "" : row.hotWater,
       heating: row.prefilled.heating ? "" : row.heating,
-      electricity: row.prefilled.electricity ? "" : row.electricity,
+      electricity:
+        (row.prefilled.electricity ? "" : row.electricity) === "" ||
+        (row.electricityTwoZone && (row.prefilled.electricityNight ? "" : row.electricityNight) === "")
+          ? ""
+          : row.electricity,
     },
     row.trackElectricity
   );
@@ -137,7 +144,9 @@ export function ReadingsGrid({
     const run = async () => {
       const row = unitsRef.current.find((u) => u.id === unitId);
       if (!row) return;
-      const problems = FIELDS.map((f) => fieldProblem(row, f.key)).filter((p) => p !== null);
+      const problems = [...FIELDS.map((f) => f.key), ...(row.electricityTwoZone ? (["electricityNight"] as const) : [])]
+        .map((k) => fieldProblem(row, k))
+        .filter((p) => p !== null);
       const blocking = problems.find((p) => p.hard || !isAdmin);
       if (blocking) {
         setSaveStatus((s) => ({ ...s, [unitId]: { state: "error", message: "Neišsaugota" } }));
@@ -152,6 +161,7 @@ export function ReadingsGrid({
           hotWater: row.prefilled.hotWater ? "" : row.hotWater,
           heating: row.prefilled.heating ? "" : row.heating,
           electricity: row.prefilled.electricity ? "" : row.electricity,
+          ...(row.electricityTwoZone ? { electricityNight: row.prefilled.electricityNight ? "" : row.electricityNight } : {}),
         },
       ]);
       if (result.error) {
@@ -425,9 +435,12 @@ export function ReadingsGrid({
               filtered.map((u) => {
                 const state = rowState(u);
                 const status = saveStatus[u.id];
+                const nightProblem = u.electricityTwoZone ? fieldProblem(u, "electricityNight") : null;
                 // Red while a value is invalid or the last save failed.
                 const hasError =
-                  FIELDS.some((f) => fieldProblem(u, f.key) !== null) || status?.state === "error";
+                  FIELDS.some((f) => fieldProblem(u, f.key) !== null) ||
+                  nightProblem !== null ||
+                  status?.state === "error";
                 return (
                   <tr
                     key={u.id}
@@ -456,6 +469,7 @@ export function ReadingsGrid({
                       const problem = fieldProblem(u, f.key);
                       return (
                         <td key={f.key} className="reading-cell">
+                          <span className={f.key === "electricity" && u.electricityTwoZone ? "zone-wrap" : "zone-plain"} data-zone="☀" title={f.key === "electricity" && u.electricityTwoZone ? "Dieninis tarifas" : undefined}>
                           <input
                             aria-label={`Butas ${u.number}, ${f.label}`}
                             aria-invalid={problem ? true : undefined}
@@ -492,6 +506,35 @@ export function ReadingsGrid({
                             onBlur={() => flush(u.id)}
                           />
                           {problem && <div className="field-error" role="alert">{problem.message}</div>}
+                          </span>
+                          {f.key === "electricity" && u.electricityTwoZone && (
+                            <span className="zone-wrap" data-zone="☾" title="Naktinis tarifas">
+                              <input
+                                aria-label={`Butas ${u.number}, elektra naktinis tarifas`}
+                                aria-invalid={nightProblem ? true : undefined}
+                                className={`reading reading-night${u.prefilled.electricityNight ? " prefilled" : ""}${nightProblem ? " invalid" : ""}`}
+                                type="number"
+                                min={0}
+                                step="any"
+                                value={u.electricityNight}
+                                placeholder={untracked ? "nesekama" : "–"}
+                                title={u.prefilled.electricityNight ? "Praeito mėnesio naktinio tarifo parodymas — pakoreguokite" : "Naktinis tarifas"}
+                                disabled={!canEdit || untracked}
+                                onFocus={(e) => {
+                                  if (u.prefilled.electricityNight) e.currentTarget.select();
+                                }}
+                                onMouseUp={(e) => {
+                                  if (u.prefilled.electricityNight) e.preventDefault();
+                                }}
+                                onChange={(e) => {
+                                  const typed = Boolean((e.nativeEvent as InputEvent).inputType);
+                                  setField(u.id, "electricityNight", u.prefilled.electricityNight && !typed ? u.electricityNight : e.target.value);
+                                }}
+                                onBlur={() => flush(u.id)}
+                              />
+                              {nightProblem && <div className="field-error" role="alert">{nightProblem.message}</div>}
+                            </span>
+                          )}
                         </td>
                       );
                     })}

@@ -145,7 +145,7 @@ function StatementCard({
     const result = await applyEsoAction(
       buildingId,
       statement.series ?? null,
-      items.map(({ unitId, year, month, from, to, difference }) => ({ unitId, year, month, from, to, difference }))
+      items.map(({ unitId, year, month, from, to, difference, night }) => ({ unitId, year, month, from, to, difference, ...(night ? { night } : {}) }))
     );
     setSaving(false);
     if (result.error) {
@@ -257,11 +257,18 @@ function StatementCard({
                     {r.meterNumber ?? "—"}
                     {r.systemMeter && <div className="eso-warn">Sistemoje: {r.systemMeter}</div>}
                   </td>
-                  <td className="num">{fmt(r.from)}</td>
+                  <td className="num">
+                    {fmt(r.from)}
+                    {r.night && <div className="muted small-note">N {fmt(r.night.from)}</div>}
+                  </td>
                   <td className="num">
                     <strong>{fmt(r.to)}</strong>
+                    {r.night && <div className="small-note">N {fmt(r.night.to)}</div>}
                   </td>
-                  <td className="num">{fmt(r.difference)}</td>
+                  <td className="num">
+                    {fmt(r.difference)}
+                    {r.night && <div className="muted small-note">N {fmt(r.night.difference)}</div>}
+                  </td>
                   <td className="num">
                     {fmt(r.current.value)}
                     {r.current.value !== null && (

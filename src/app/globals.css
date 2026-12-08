@@ -792,3 +792,8 @@ button.month-pop-year.on{background:#326ff0;color:#fff}
 .uf-companies{display:flex;align-items:center;flex-wrap:wrap;gap:6px 18px;padding:2px 0 8px 58px}
 .uf-check{display:inline-flex;align-items:center;gap:8px;font-weight:500;cursor:pointer}
 .uf-check input{width:16px;height:16px;margin:0}
+.zone-plain{display:contents}
+.zone-wrap{position:relative;display:block}
+.zone-wrap+.zone-wrap{margin-top:6px}
+.zone-wrap::before{content:attr(data-zone);position:absolute;left:-18px;top:9px;font-size:13px;line-height:1;color:#8075ce}
+.zone-wrap .reading{display:block}

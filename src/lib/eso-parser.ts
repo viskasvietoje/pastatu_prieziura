@@ -15,6 +15,8 @@ export type EsoEntry = {
   from: number;
   to: number;
   difference: number;
+  /** A day/night meter: the night zone (+WsumT2); the fields above are the day zone (T1). */
+  night?: { from: number; to: number; difference: number };
   /** Something about this block we couldn't read with confidence. */
   warning?: string;
 };
@@ -146,8 +148,17 @@ export function parseEsoText(text: string): EsoStatement {
       to,
       difference,
     };
+    // The night zone of a day/night meter: its first +WsumT2 line.
+    const j = lines.findIndex((l) => /\+WsumT2/.test(l));
+    if (j !== -1) {
+      const t2 = lines[j].trim().split(/\s{2,}/);
+      const at = t2.findIndex((t) => t.endsWith("+WsumT2"));
+      const nums = t2.slice(at + 1).filter((t) => NUMBER.test(t)).slice(0, 3).map(toNumber);
+      if (nums.length === 3) entry.night = { to: nums[0], from: nums[1], difference: nums[2] };
+    }
     const warnings: string[] = [];
-    if (/[+-]WsumT[2-9]/.test(part)) warnings.push("kelių laiko zonų skaitiklis — paimta tik T1 zona");
+    if (/[+-]WsumT[3-9]/.test(part) || (/\+WsumT2/.test(part) && !entry.night)) warnings.push("kelių laiko zonų skaitiklis — paimta tik T1 zona");
+    if (entry.night && Math.abs(entry.night.to - entry.night.from - entry.night.difference) > 0.001) warnings.push("naktinio tarifo „iki − nuo“ nesutampa su skirtumu");
     if (Math.abs(to - from - difference) > 0.001) warnings.push("„iki − nuo“ nesutampa su skirtumu (galimai keistas skaitiklis)");
     if (warnings.length) entry.warning = warnings.join("; ");
     entries.push(entry);
