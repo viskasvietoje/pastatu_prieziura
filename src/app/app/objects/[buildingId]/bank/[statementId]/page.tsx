@@ -118,6 +118,7 @@ export default async function BankStatementPage({ params }: { params: Promise<{ 
           .sort((a, b) => natural(a.label, b.label))}
         canManage={user.permissions.canImportBank}
         moveTo={moveTo}
+        recorded={recordedHere}
       />
     </>
   );

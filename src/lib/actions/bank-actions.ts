@@ -651,3 +651,37 @@ export async function moveStatementAction(
   for (const b of new Set([st.buildingId, buildingId])) revalidatePath(`/app/objects/${b}/bank`, "layout");
   return { success: true, buildingId: twin?.buildingId ?? buildingId, statementId: twin?.id ?? st.id };
 }
+
+/** Deletes an uploaded statement together with the payments recorded from it. */
+export async function deleteStatementAction(statementId: string): Promise<ActionResult & { buildingId?: string }> {
+  const user = await requireUser();
+  if (!user.permissions.canImportBank) return { error: "Neturite teisės kelti banko išrašų." };
+  const st = await prisma.bankStatement.findFirst({
+    where: { id: statementId, company: { organizationId: user.organizationId } },
+    include: { company: { select: { name: true } } },
+  });
+  if (!st || !canAccessBuilding(user, st.buildingId)) return { error: "Išrašas nerastas." };
+  const payments = await prisma.payment.findMany({
+    where: { bankStatementId: st.id },
+    select: { buildingId: true, amountMilli: true },
+  });
+  if (user.accessibleBuildingIds !== "all") {
+    const ids = user.accessibleBuildingIds;
+    if (payments.some((p) => !ids.includes(p.buildingId))) return { error: "Mokėjimai iš šio išrašo įrašyti ir objektams, prie kurių neturite prieigos." };
+  }
+  await prisma.$transaction([
+    prisma.payment.deleteMany({ where: { bankStatementId: st.id } }),
+    prisma.bankStatement.delete({ where: { id: st.id } }),
+  ]);
+  await logAction(
+    actorOf(user),
+    "bank.statement_delete",
+    `${st.company.name}: ištrintas banko išrašas „${st.fileName}“${payments.length ? ` ir iš jo įrašyti ${payments.length} mokėj. (${eur(payments.reduce((a, p) => a + p.amountMilli, 0))} €)` : ""}`,
+    { entityType: "bankStatement", entityId: st.id, details: { buildingId: st.buildingId } }
+  );
+  for (const b of new Set([st.buildingId, ...payments.map((p) => p.buildingId)])) {
+    revalidatePath(`/app/objects/${b}/bank`, "layout");
+    revalidatePath(`/app/objects/${b}/finance`);
+  }
+  return { success: true, buildingId: st.buildingId };
+}

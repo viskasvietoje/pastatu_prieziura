@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import {
   applyEsoAction,
+  assignEsoObjectAction,
   openEsoScanAction,
   saveEsoBillAction,
   type EsoScanInfo,
@@ -37,6 +38,8 @@ const eur = (milli: number | null | undefined) => (milli === null || milli === u
 /** The scan of an ESO statement in a dialog: which units' meters were read, and approving them. */
 export function EsoScanDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const [data, setData] = useState<(EsoPreview & { scan?: EsoScanInfo }) | null>(null);
+  // Bumped after an object is assigned: the scan is worked out again.
+  const [version, setVersion] = useState(0);
   useEffect(() => {
     let live = true;
     openEsoScanAction(id).then(
@@ -46,7 +49,7 @@ export function EsoScanDialog({ id, onClose }: { id: string; onClose: () => void
     return () => {
       live = false;
     };
-  }, [id]);
+  }, [id, version]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -60,6 +63,9 @@ export function EsoScanDialog({ id, onClose }: { id: string; onClose: () => void
           <div className="eso-loading muted">Skaitoma…</div>
         ) : (
           <StatementCard
+            key={version}
+            reloaded={version > 0}
+            onReload={() => setVersion((v) => v + 1)}
             buildingId={data.scan?.buildingId ?? ""}
             statement={{ ...data, fileName: data.fileName ?? data.scan?.fileName ?? "ESO išklotinė", id: 0 }}
             scan={data.scan}
@@ -76,17 +82,34 @@ function StatementCard({
   statement,
   scan,
   onClose,
+  onReload,
+  reloaded = false,
 }: {
   buildingId: string;
   statement: Statement;
   scan?: EsoScanInfo;
   onClose: () => void;
+  onReload?: () => void;
+  reloaded?: boolean;
 }) {
   const [rows, setRows] = useState<EsoRow[]>(statement.rows ?? []);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const [showUnmatched, setShowUnmatched] = useState(false);
+  const [showUnmatched, setShowUnmatched] = useState(reloaded);
+  const [assignTo, setAssignTo] = useState<Record<string, string>>({});
+  const [assigning, setAssigning] = useState<string | null>(null);
+  const candidates = statement.candidates ?? [];
+
+  async function assign(objectNr: string) {
+    const target = assignTo[objectNr];
+    if (!target) return;
+    setAssigning(objectNr);
+    const r = await assignEsoObjectAction(buildingId, objectNr, target);
+    setAssigning(null);
+    if (r.error) setMessage({ ok: false, text: r.error });
+    else onReload?.();
+  }
 
   const keyOf = (r: EsoRow) => `${r.unitId}|${r.year}|${r.month}`;
   const counts = rows.reduce(
@@ -281,6 +304,47 @@ function StatementCard({
                     {u.meterNumber ? ` · ${u.meterNumber}` : ""}
                     {u.to !== null ? ` · iki ${fmt(u.to)}, skirtumas ${fmt(u.difference)}` : " · rodmenų nerasta"}
                   </span>
+                  {onReload && candidates.length > 0 && (
+                    <span className="eso-assign">
+                      <select
+                        aria-label={`Kam priskirti objektą ${u.objectNr}`}
+                        value={assignTo[u.objectNr] ?? ""}
+                        onChange={(e) => setAssignTo((prev) => ({ ...prev, [u.objectNr]: e.target.value }))}
+                      >
+                        <option value="">Priskirti…</option>
+                        {candidates.some((c) => c.group === "unit") && (
+                          <optgroup label="Butai / patalpos">
+                            {candidates
+                              .filter((c) => c.group === "unit")
+                              .map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.label}
+                                </option>
+                              ))}
+                          </optgroup>
+                        )}
+                        {candidates.some((c) => c.group === "meter") && (
+                          <optgroup label="Bendri skaitliukai">
+                            {candidates
+                              .filter((c) => c.group === "meter")
+                              .map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.label}
+                                </option>
+                              ))}
+                          </optgroup>
+                        )}
+                      </select>
+                      <button
+                        type="button"
+                        className="btn small"
+                        disabled={!assignTo[u.objectNr] || assigning !== null}
+                        onClick={() => void assign(u.objectNr)}
+                      >
+                        {assigning === u.objectNr ? "Saugoma…" : "Priskirti"}
+                      </button>
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>

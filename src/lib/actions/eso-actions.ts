@@ -82,6 +82,8 @@ export type EsoPreview = {
   bill?: EsoBill | null;
   rows?: EsoRow[];
   unmatched?: EsoUnmatched[];
+  /** Where an unmatched object can be assigned: units and common meters this statement does not use yet. */
+  candidates?: Array<{ id: string; label: string; group: "unit" | "meter" }>;
 };
 
 async function requireAdminBuilding(buildingId: string) {
@@ -234,6 +236,20 @@ async function previewFromText(buildingId: string, text: string, fileName: strin
 
   rows.sort((a, b) => a.unitLabel.localeCompare(b.unitLabel, "lt", { numeric: true }));
 
+  const used = new Set(rows.map((r) => r.unitId));
+  const natural = (a: { label: string }, b: { label: string }) => a.label.localeCompare(b.label, "lt", { numeric: true });
+  const candidates: NonNullable<EsoPreview["candidates"]> = unmatched.length
+    ? [
+        ...units
+          .filter((u) => !used.has(u.id))
+          .map((u) => ({ id: u.id, label: `${u.projectNumber ?? u.number}${u.meterNumber ? ` (dabar ${u.meterNumber})` : ""}`, group: "unit" as const }))
+          .sort(natural),
+        ...(await prisma.commonMeter.findMany({ where: { buildingId, esoObjectNumber: null }, select: { id: true, name: true } }))
+          .map((m) => ({ id: `meter:${m.id}`, label: m.name, group: "meter" as const }))
+          .sort(natural),
+      ]
+    : [];
+
   // The bill: apartments are the statement lines matched to units, everything else
   // (stairwells, parking, construction supply) is common.
   let bill: EsoBill | null = null;
@@ -291,7 +307,7 @@ async function previewFromText(buildingId: string, text: string, fileName: strin
       }
     }
   }
-  return { fileName: file.name, series: statement.series, rows, unmatched, bill };
+  return { fileName: file.name, series: statement.series, rows, unmatched, candidates, bill };
 }
 
 export type EsoApproval = {
@@ -490,4 +506,37 @@ export async function saveEsoBillAction(
       `${invoiceNote} ` +
       price,
   };
+}
+
+/**
+ * Assigns an ESO object the statement did not recognise: to a unit (its
+ * „Skaitliuko nr.“ becomes the object number) or to a common meter.
+ */
+export async function assignEsoObjectAction(buildingId: string, objectNr: string, targetId: string): Promise<{ error?: string; success?: boolean }> {
+  const ctx = await requireAdminBuilding(buildingId);
+  if ("error" in ctx) return { error: ctx.error };
+  const { user, building } = ctx;
+  const nr = objectNr.trim();
+  if (!/^[\w-]{3,40}$/.test(nr)) return { error: "Neteisingas objekto numeris." };
+  const actor = { id: user.id, name: user.name, organizationId: user.organizationId };
+
+  if (targetId.startsWith("meter:")) {
+    const meter = await prisma.commonMeter.findFirst({ where: { id: targetId.slice(6), buildingId } });
+    if (!meter) return { error: "Skaitliukas nerastas." };
+    await prisma.commonMeter.update({ where: { id: meter.id }, data: { esoObjectNumber: nr } });
+    await logAction(actor, "eso.assign", `„${building.name}“: ESO objektas ${nr} → ${meter.name}`, { entityType: "commonMeter", entityId: meter.id });
+  } else {
+    const unit = await prisma.unit.findFirst({ where: { id: targetId, buildingId } });
+    if (!unit) return { error: "Butas nerastas." };
+    await prisma.unit.update({ where: { id: unit.id }, data: { meterNumber: nr } });
+    await logAction(
+      actor,
+      "eso.assign",
+      `„${building.name}“: ESO objektas ${nr} → ${unit.projectNumber ?? unit.number}${unit.meterNumber ? ` (buvo skaitliukas ${unit.meterNumber})` : ""}`,
+      { entityType: "unit", entityId: unit.id }
+    );
+  }
+  revalidatePath(`/app/objects/${buildingId}/suppliers`);
+  revalidatePath(`/app/objects/${buildingId}/rooms`);
+  return { success: true };
 }

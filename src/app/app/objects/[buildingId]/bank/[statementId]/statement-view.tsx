@@ -5,7 +5,13 @@ import { spacedPayer } from "@/lib/bank/payer-name";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { assignPaymentUnitAction, ignorePaymentAction, moveStatementAction, recordStatementRowAction } from "@/lib/actions/bank-actions";
+import {
+  assignPaymentUnitAction,
+  deleteStatementAction,
+  ignorePaymentAction,
+  moveStatementAction,
+  recordStatementRowAction,
+} from "@/lib/actions/bank-actions";
 
 const moneyFmt = new Intl.NumberFormat("lt-LT", { style: "currency", currency: "EUR" });
 const money = (milli: number) => moneyFmt.format(milli / 1000);
@@ -46,6 +52,7 @@ export function StatementView({
   units,
   canManage,
   moveTo = [],
+  recorded = 0,
 }: {
   buildingId: string;
   statement: {
@@ -67,6 +74,8 @@ export function StatementView({
   canManage: boolean;
   /** Other companies it can be moved to (none once payments were recorded from it). */
   moveTo?: Array<{ id: string; label: string }>;
+  /** Payments recorded from it (deleted with it). */
+  recorded?: number;
 }) {
   const router = useRouter();
   const [filter, setFilter] = useState<"all" | StatementLine["state"]>("all");
@@ -76,6 +85,21 @@ export function StatementView({
   const pdf = `/app/bank-statements/${s.id}/pdf`;
   const [moving, setMoving] = useState(false);
   const [moveId, setMoveId] = useState(moveTo[0]?.id ?? "");
+
+  function remove() {
+    const what = recorded
+      ? `\n\nKartu bus ištrinti ir ${recorded} iš jo įrašyti mokėjimai (jie dings iš butų finansų).`
+      : "";
+    if (!confirm(`Ištrinti banko išrašą „${s.fileName}“?${what}`)) return;
+    startTransition(async () => {
+      const r = await deleteStatementAction(s.id);
+      if (r.error) {
+        setNotice({ text: r.error, error: true });
+        return;
+      }
+      router.push(`/app/objects/${buildingId}/bank`);
+    });
+  }
 
   function move() {
     const target = moveTo.find((c) => c.id === moveId);
@@ -167,6 +191,11 @@ export function StatementView({
                 Atšaukti
               </button>
             </>
+          )}
+          {canManage && !moving && (
+            <button type="button" className="btn danger" disabled={pending} onClick={remove}>
+              Ištrinti išrašą
+            </button>
           )}
           {s.hasPdf && (
             <>
