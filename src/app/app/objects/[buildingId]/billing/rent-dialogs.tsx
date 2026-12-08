@@ -227,7 +227,7 @@ export function NumberingDialog({
   const names = [
     ...new Set(
       (rent ? [noVat, withVat] : util ? [util.seriesRented ?? "", util.seriesSold ?? ""] : (series ?? []).map((s) => s.series))
-        .map((x) => x.trim().toUpperCase())
+        .map((x) => x.trim())
         .filter(Boolean),
     ),
   ];
@@ -273,11 +273,11 @@ export function NumberingDialog({
               <div className="uf-grid uf-2">
                 <div className="auth-field">
                   <label htmlFor={`${id}-s0`}>Serija, 0 % PVM</label>
-                  <input id={`${id}-s0`} type="text" value={noVat} onChange={(e) => setNoVat(e.target.value.toUpperCase())} placeholder="nenustatyta" disabled={!canManage} />
+                  <input id={`${id}-s0`} type="text" value={noVat} onChange={(e) => setNoVat(e.target.value)} placeholder="nenustatyta" disabled={!canManage} />
                 </div>
                 <div className="auth-field">
                   <label htmlFor={`${id}-s21`}>Serija, 21 % PVM</label>
-                  <input id={`${id}-s21`} type="text" value={withVat} onChange={(e) => setWithVat(e.target.value.toUpperCase())} placeholder="nenustatyta" disabled={!canManage} />
+                  <input id={`${id}-s21`} type="text" value={withVat} onChange={(e) => setWithVat(e.target.value)} placeholder="nenustatyta" disabled={!canManage} />
                 </div>
               </div>
             )}
@@ -286,7 +286,7 @@ export function NumberingDialog({
                 <div className="uf-grid uf-4">
                   <div className="auth-field">
                     <label htmlFor={`${id}-sr`}>Serija, nuomojami</label>
-                    <input id={`${id}-sr`} type="text" value={util.seriesRented ?? ""} onChange={(e) => setUtil({ ...util, seriesRented: e.target.value.toUpperCase() })} placeholder="nenustatyta" disabled={!canManage} />
+                    <input id={`${id}-sr`} type="text" value={util.seriesRented ?? ""} onChange={(e) => setUtil({ ...util, seriesRented: e.target.value })} placeholder="nenustatyta" disabled={!canManage} />
                   </div>
                   <div className="auth-field">
                     <label htmlFor={`${id}-vr`}>PVM, nuomojami</label>
@@ -298,7 +298,7 @@ export function NumberingDialog({
                   </div>
                   <div className="auth-field">
                     <label htmlFor={`${id}-ss`}>Serija, parduoti</label>
-                    <input id={`${id}-ss`} type="text" value={util.seriesSold ?? ""} onChange={(e) => setUtil({ ...util, seriesSold: e.target.value.toUpperCase() })} placeholder="nenustatyta" disabled={!canManage} />
+                    <input id={`${id}-ss`} type="text" value={util.seriesSold ?? ""} onChange={(e) => setUtil({ ...util, seriesSold: e.target.value })} placeholder="nenustatyta" disabled={!canManage} />
                   </div>
                   <div className="auth-field">
                     <label htmlFor={`${id}-vs`}>PVM, parduoti</label>

@@ -82,7 +82,7 @@ export async function inlineImage(url: string | null): Promise<string | null> {
 }
 
 export function invoiceFileName(prefix: string | null, code: string, year: number, month: number) {
-  return `${prefix || "SF"} ${code} ${String(year % 100).padStart(2, "0")}.${String(month).padStart(2, "0")}.pdf`;
+  return `${prefix || "SF"} ${code} ${String(year % 100).padStart(2, "0")}.${String(month).padStart(2, "0")}.pdf`.replace(/[\\/:*?"<>|]+/g, "-");
 }
 
 export async function invoiceHtml(doc: InvoiceDocument): Promise<string> {

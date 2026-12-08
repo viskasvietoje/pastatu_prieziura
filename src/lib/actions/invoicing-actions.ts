@@ -264,12 +264,13 @@ export async function saveNumberingAction(
   const g = await guard({ ...t, year: 2000, month: 1 }, true);
   if ("error" in g) return g;
   const c = g.company;
-  const SERIES = /^[A-ZĄČĘĖĮŠŲŪŽ0-9]{1,12}$/;
+  // Any series as on the old invoices („KMN-NE47“, „SF/2026“), just not too long.
+  const SERIES = /^\S(.{0,38}\S)?$/;
   let names: string[];
   if (t.kind === "RENT") {
-    const a = (input.rentSeriesNoVat ?? "").trim().toUpperCase() || null;
-    const b = (input.rentSeriesVat ?? "").trim().toUpperCase() || null;
-    if ((a && !SERIES.test(a)) || (b && !SERIES.test(b))) return { error: "Serija — tik raidės ir skaičiai (iki 12)." };
+    const a = (input.rentSeriesNoVat ?? "").trim() || null;
+    const b = (input.rentSeriesVat ?? "").trim() || null;
+    if ((a && !SERIES.test(a)) || (b && !SERIES.test(b))) return { error: "Serija per ilga (iki 40 ženklų)." };
     const taken = [c.seriesRented, c.seriesSold].filter(Boolean);
     if ((a && taken.includes(a)) || (b && taken.includes(b))) return { error: "Ši serija jau naudojama komunalinėms sąskaitoms." };
     if (a && b && a === b) return { error: "Abi nuomos serijos turi skirtis." };
@@ -284,9 +285,9 @@ export async function saveNumberingAction(
     // Utilities series and VAT (for units rented out / sold), and whether the
     // company writes only for units ticked for it in their settings.
     const u = input.utilities;
-    const a = (u.seriesRented ?? "").trim().toUpperCase() || null;
-    const b = (u.seriesSold ?? "").trim().toUpperCase() || null;
-    if ((a && !SERIES.test(a)) || (b && !SERIES.test(b))) return { error: "Serija — tik raidės ir skaičiai (iki 12)." };
+    const a = (u.seriesRented ?? "").trim() || null;
+    const b = (u.seriesSold ?? "").trim() || null;
+    if ((a && !SERIES.test(a)) || (b && !SERIES.test(b))) return { error: "Serija per ilga (iki 40 ženklų)." };
     const rentTaken = [c.rentSeriesNoVat, c.rentSeriesVat].filter(Boolean);
     if ((a && rentTaken.includes(a)) || (b && rentTaken.includes(b))) return { error: "Ši serija jau naudojama nuomos sąskaitoms." };
     const vatOk = (v: number | null) => v === null || v === 0 || v === 21;
