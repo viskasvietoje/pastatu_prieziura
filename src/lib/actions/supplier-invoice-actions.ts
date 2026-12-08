@@ -8,6 +8,8 @@ import { logAction } from "@/lib/audit";
 import { b2Config, putObject } from "@/lib/storage/b2";
 import { NO_PDFTOTEXT, pdfToText } from "@/lib/pdf-text";
 import { parseSupplierPdfText, type ParsedSupplierPdf } from "@/lib/supplier-pdf";
+import { parseHeatAllocations } from "@/lib/heat-allocation";
+import { heatScanOf, type HeatScan } from "@/lib/heat-scan";
 import { parseEsoText } from "@/lib/eso-parser";
 import { storeEsoStatement } from "@/lib/eso-statements";
 import { ESO_TOLERANCE_MILLI, QUANTITY_UNIT, SUPPLIERS, supplierName, supplierPdfKey } from "@/lib/suppliers";
@@ -19,6 +21,8 @@ export type SupplierActionResult = {
   warning?: string;
   /** An ESO statement was kept: its scan (meters read) can be shown. */
   esoScanId?: string;
+  /** A Miesto gijos invoice with the flats' heat: to check and approve. */
+  heatScan?: HeatScan;
 };
 
 const ym = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
@@ -160,9 +164,13 @@ export async function uploadSupplierPdfAction(buildingId: string, fd: FormData):
     entityId: buildingId,
   });
   const note = await priceNote(buildingId, supplier, year, month);
+  // Miesto gijos: the flats' (premises') heat from the invoice's detail.
+  const blocks = supplier === "MIESTO_GIJOS" ? parseHeatAllocations(text) : [];
+  const heatScan = blocks.length ? await heatScanOf(buildingId, year, month, blocks) : undefined;
   revalidate(buildingId);
   return {
     esoScanId,
+    heatScan,
     success: `${existing ? "Pakeista" : "Įrašyta"} ${what}.${note}`,
     warning:
       [check.length ? `Išklotinė nesutampa su sąskaita — ${check.join("; ")}.` : "", "warning" in stored ? stored.warning : ""]

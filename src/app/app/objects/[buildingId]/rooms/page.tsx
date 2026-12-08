@@ -27,7 +27,7 @@ export default async function RoomsPage({
       occupants: {
         select: { id: true, fromYear: true, fromMonth: true, occupancyStatus: true, name: true, invoiceEmail: true },
       },
-      serviceLines: { where: { active: true }, select: { service: true } },
+      serviceLines: { where: { active: true }, select: { service: true, kind: true, priceMicro: true } },
       meterOf: { select: { number: true, projectNumber: true } },
     },
     orderBy: [{ floor: "asc" }, { number: "asc" }],
@@ -45,10 +45,23 @@ export default async function RoomsPage({
   // Services a unit can be ticked for (e.g. „Parkavimo vietos priežiūra“, water by meter): the companies' lines billed to units that have them.
   const optional = await prisma.companyService.findMany({
     where: { active: true, scope: "UNIT_LINE", company: buildingCompanies(user.organizationId, buildingId) },
-    select: { service: true, name: true },
+    select: { service: true, name: true, basis: true, priceMicro: true, company: { select: { utilitiesRentedOnly: true } } },
     orderBy: { sortOrder: "asc" },
   });
-  const optionalServices = [...new Map(optional.map((o) => [o.service, o])).values()];
+  const usualServices = new Set(optional.filter((o) => !o.company.utilitiesRentedOnly).map((o) => o.service as string));
+  const optionalServices = [
+    ...new Map(
+      optional.map((o) => [
+        o.service,
+        {
+          service: o.service as string,
+          name: o.name,
+          commercial: !usualServices.has(o.service),
+          unitPrice: o.service === "ADMINISTRATION" && o.basis === "AREA" && o.priceMicro === null,
+        },
+      ]),
+    ).values(),
+  ];
   // Who writes a unit's utilities invoice (ticks in the unit form).
   const invoiceCompanies = (
     await prisma.company.findMany({
@@ -64,6 +77,7 @@ export default async function RoomsPage({
     meterOfLabel: meterOf ? (meterOf.projectNumber ?? meterOf.number) : null,
     rentAmountMilli: rentOf.get(u.id) ?? null,
     services: serviceLines.map((l) => l.service as string),
+    adminPriceMicro: serviceLines.find((l) => l.service === "ADMINISTRATION" && l.kind === "INDIVIDUAL")?.priceMicro ?? null,
   }));
 
   return (

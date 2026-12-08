@@ -30,7 +30,7 @@ export function UnitFields({
   const [issue, setIssue] = useState(defaults?.issueInvoice ?? false);
   const [track, setTrack] = useState(defaults?.trackElectricity ?? false);
   const [status, setStatus] = useState<string>(defaults?.occupancyStatus ?? "VACANT");
-  const type = defaults?.type ?? "RESIDENTIAL";
+  const [type, setType] = useState<string>(defaults?.type ?? "RESIDENTIAL");
 
   return (
     <div className="unit-form">
@@ -56,11 +56,11 @@ export function UnitFields({
         </div>
         <div className="toggle-group uf-seg" role="radiogroup" aria-label="Tipas">
           <label className="toggle-bubble">
-            <input type="radio" name="type" value="RESIDENTIAL" defaultChecked={type === "RESIDENTIAL"} />
+            <input type="radio" name="type" value="RESIDENTIAL" defaultChecked={type === "RESIDENTIAL"} onChange={() => setType("RESIDENTIAL")} />
             Gyvenamoji
           </label>
           <label className="toggle-bubble">
-            <input type="radio" name="type" value="COMMERCIAL" defaultChecked={type === "COMMERCIAL"} />
+            <input type="radio" name="type" value="COMMERCIAL" defaultChecked={type === "COMMERCIAL"} onChange={() => setType("COMMERCIAL")} />
             Komercinė
           </label>
         </div>
@@ -156,7 +156,10 @@ export function UnitFields({
             <input id={`${id}-meterNumber`} name="meterNumber" type="text" defaultValue={defaults?.meterNumber ?? ""} />
           </div>
         </div>
-        {optionalServices.map((o) => (
+        {optionalServices
+          // Premises-only lines (UAB E47): for commercial units, or a unit that already has them.
+          .filter((o) => !o.commercial || type === "COMMERCIAL" || defaults?.services?.includes(o.service))
+          .map((o) => (
           <div className="uf-switch-row" key={o.service}>
             <input type="hidden" name="optionalService" value={o.service} />
             <label className="vat-toggle">
@@ -170,6 +173,18 @@ export function UnitFields({
               <span className="switch" aria-hidden />
               {o.service === "PARKING" ? "Parkavimo vieta" : o.name}
             </label>
+            {o.unitPrice && (
+              <div className="uf-inline">
+                <label htmlFor={`${id}-adminPrice`}>kaina, €/m²</label>
+                <input
+                  id={`${id}-adminPrice`}
+                  name="adminPrice"
+                  type="text"
+                  inputMode="decimal"
+                  defaultValue={defaults?.adminPriceMicro == null ? "" : String(defaults.adminPriceMicro / 1e6).replace(".", ",")}
+                />
+              </div>
+            )}
           </div>
         ))}
       </section>

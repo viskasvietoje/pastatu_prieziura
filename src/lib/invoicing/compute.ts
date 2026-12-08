@@ -154,6 +154,8 @@ const METERED: Partial<Record<BillingService, { field: CumulativeField; tariff: 
   HOT_WATER: { field: "hotWater", tariff: "hotWaterMicro", decimals: 2, label: "karšto vandens" },
   COLD_WATER: { field: "coldWater", tariff: "coldWaterMicro", decimals: 2, label: "šalto vandens" },
   HEATING: { field: "heating", tariff: "heatingMicro", decimals: 3, label: "šildymo" },
+  // Heat for hot water: the hot water m³ × the line's factor (51 kWh/m³), at the heat price.
+  HOT_WATER_HEAT: { field: "hotWater", tariff: "heatingMicro", decimals: 4, label: "karšto vandens šilumos" },
 };
 
 /** The month's tariff column a service is priced from (when it has no fixed price). */
@@ -162,6 +164,7 @@ export const TARIFF_COLUMN: Partial<Record<BillingService, TariffColumn>> = {
   HOT_WATER: "hotWaterMicro",
   COLD_WATER: "coldWaterMicro",
   HEATING: "heatingMicro",
+  HOT_WATER_HEAT: "heatingMicro",
   METER_FEE: "meterFeeMicro",
   COMMON_ELECTRICITY: "commonElectricityMicro",
   COMMON_HEATING: "commonHeatingMicro",
@@ -174,6 +177,7 @@ export type TariffColumn =
   | "meterFeeMicro"
   | "commonElectricityMicro"
   | "commonHeatingMicro";
+const TARIFF_COLUMNS: TariffColumn[] = ["electricityMicro", "hotWaterMicro", "coldWaterMicro", "heatingMicro", "meterFeeMicro", "commonElectricityMicro", "commonHeatingMicro"];
 
 /** One invoice line to work out: how much (basis) and at what price (fixed, else the month's tariff). */
 type LineSpec = {
@@ -185,6 +189,12 @@ type LineSpec = {
   priceMicro: number | null;
   decimals: number;
   individual: boolean;
+  /** Quantity = consumption × factor (hot water m³ × 51 kWh). */
+  factor?: number | null;
+  /** Another tariff column for the price (hot water at the cold water price). */
+  priceTariff?: TariffColumn | null;
+  /** Quantity from the Miesto gijos invoice (HeatAllocation). */
+  fromHeatInvoice?: boolean;
 };
 type UnitLine = Pick<UnitServiceLine, "service" | "kind" | "name" | "unitLabel" | "quantity" | "priceMicro">;
 
@@ -211,6 +221,9 @@ function catalogueSpecs(catalogue: CompanyService[], u: { serviceLines: UnitLine
       priceMicro: cs.priceMicro ?? (own?.kind === "INDIVIDUAL" ? own.priceMicro : null),
       decimals: cs.priceDecimals,
       individual: false,
+      factor: cs.factor,
+      priceTariff: TARIFF_COLUMNS.includes(cs.priceTariff as TariffColumn) ? (cs.priceTariff as TariffColumn) : null,
+      fromHeatInvoice: cs.fromHeatInvoice,
     });
   }
   if (catalogue.some((cs) => cs.scope !== "ALL")) {
@@ -276,10 +289,21 @@ export async function computeInvoiceDrafts(
     buildingFinance(buildingId, company.id, new Date(), "UTILITIES"),
   ]);
   const ym = `${year}-${String(month).padStart(2, "0")}`;
-  // A company writing utilities only for ticked units (UAB E47) uses
-  // the services and extra lines of the building's main company, when it has none of its own.
-  let priceSource = company.id;
-  if (company.utilitiesRentedOnly && (await prisma.companyService.count({ where: { companyId: company.id, active: true } })) === 0) {
+  // A company writing utilities only for ticked units (UAB E47) uses the services
+  // and extra lines of the building's main company for flats; its own catalogue
+  // (if any) is for commercial premises.
+  const lookup = (companyId: string) =>
+    Promise.all([
+      prisma.companyService.findMany({ where: { companyId, active: true }, orderBy: { sortOrder: "asc" } }),
+      // Extra lines for this month (Tarifai → „+“), after the company's own.
+      prisma.extraCharge.findMany({
+        where: { buildingId, companyId, fromMonth: { lte: ym }, toMonth: { gte: ym } },
+        orderBy: { createdAt: "asc" },
+      }),
+    ]);
+  const [ownCatalogue, ownExtras] = await lookup(company.id);
+  let borrowed: Awaited<ReturnType<typeof lookup>> | null = null;
+  if (company.utilitiesRentedOnly) {
     const main = await prisma.company.findFirst({
       where: {
         id: { not: company.id },
@@ -292,19 +316,10 @@ export async function computeInvoiceDrafts(
       orderBy: [{ buildingId: { sort: "desc", nulls: "last" } }, { sortOrder: "asc" }],
       select: { id: true },
     });
-    if (main) priceSource = main.id;
+    if (main) borrowed = await lookup(main.id);
   }
-  const [catalogue, extras] = await Promise.all([
-    prisma.companyService.findMany({
-      where: { companyId: priceSource, active: true },
-      orderBy: { sortOrder: "asc" },
-    }),
-    // Extra lines for this month (Tarifai → „+“), after the company's own.
-    prisma.extraCharge.findMany({
-      where: { buildingId, companyId: priceSource, fromMonth: { lte: ym }, toMonth: { gte: ym } },
-      orderBy: { createdAt: "asc" },
-    }),
-  ]);
+  const pricesOf = (u: { type: string }): Awaited<ReturnType<typeof lookup>> =>
+    borrowed && (u.type !== "COMMERCIAL" || ownCatalogue.length === 0) ? borrowed : [ownCatalogue, ownExtras];
 
   // „Sąskaitą rašo“ ticks in the unit settings: who writes the unit's utilities
   // invoice. With nothing ticked, the usual companies (not „only ticked units“ ones).
@@ -338,6 +353,9 @@ export async function computeInvoiceDrafts(
     ],
     year,
     month
+  );
+  const heatOf = new Map(
+    (await prisma.heatAllocation.findMany({ where: { unitId: { in: invoiced.map((u) => u.id) }, year, month } })).map((a) => [a.unitId, a]),
   );
   const existingByUnit = new Map<string, (typeof existingInvoices)[number]>();
   for (const inv of existingInvoices) if (!existingByUnit.has(inv.unitId)) existingByUnit.set(inv.unitId, inv);
@@ -390,14 +408,15 @@ export async function computeInvoiceDrafts(
       if (r?.electricityLegacy) return r.electricity === null ? { qty: null, why: "nėra rodmens" } : { qty: round3(r.electricity) };
       return consumptionOf(unit, "electricity");
     };
-    const consumption = (field: CumulativeField): { qty: number | null; from?: number; to?: number; why?: string; note?: string } => {
+    const consumption = (field: CumulativeField): { qty: number | null; from?: number; to?: number; why?: string } => {
       // A day/night meter: both together, the split shown on the line.
       if (field === "electricity" && u.electricityTwoZone) {
         const day = consumptionOf(u, "electricity");
         const night = consumptionOf(u, "electricityNight");
         if (day.qty === null) return { qty: null, why: `dieninis tarifas: ${day.why}` };
         if (night.qty === null) return { qty: null, why: `naktinis tarifas: ${night.why}` };
-        return { qty: round3(day.qty + night.qty), note: `dieninis ${fmtReading(day.qty)} + naktinis ${fmtReading(night.qty)} kWh` };
+        // The invoice shows just the total, without „nuo … iki“.
+        return { qty: round3(day.qty + night.qty) };
       }
       // A shared water meter: the owner gets its rounded share, the others the rest (no „nuo … iki“).
       if (field === "coldWater" || field === "hotWater") {
@@ -431,6 +450,7 @@ export async function computeInvoiceDrafts(
       return { qty: round3(cur - before), from: before, to: cur };
     };
 
+    const [catalogue, extras] = pricesOf(u);
     const specs = catalogue.length ? catalogueSpecs(catalogue, u) : unitLineSpecs(u.serviceLines);
     const section = sectionOf(u.projectNumber);
     for (const x of extras) {
@@ -452,17 +472,22 @@ export async function computeInvoiceDrafts(
     for (const sp of specs) {
       let qty: number | null = null;
       let note: string | null = null;
-      if (sp.basis === "CONSUMPTION") {
+      if (sp.fromHeatInvoice) {
+        // From the Miesto gijos invoice's detail for this unit.
+        const a = heatOf.get(u.id);
+        const v = !a ? null : sp.service === "HEATING" ? a.heatingKwh : sp.service === "COMMON_HEATING" ? a.commonKwh : sp.service === "HOT_WATER_HEAT" ? a.hotWaterHeatKwh : null;
+        qty = v === null || v === undefined ? null : round3(v * (sp.factor ?? 1));
+        if (qty === null) issues.push({ tone: "warn", text: `„${sp.name}“: nėra ${ym} Miesto gijų sąskaitos kiekio (Tiekėjai → įkelti sąskaitą)` });
+      } else if (sp.basis === "CONSUMPTION") {
         const m = METERED[sp.service];
         if (!m) {
           issues.push({ tone: "warn", text: `„${sp.name}“: nežinomas skaičiavimas — nurodykite kiekį ir kainą` });
         } else {
           const c = consumption(m.field);
-          qty = c.qty;
-          if (c.from !== undefined && c.to !== undefined && (m.field === "coldWater" || m.field === "hotWater" || m.field === "heating" || m.field === "electricity")) {
+          qty = c.qty === null || !sp.factor ? c.qty : round3(c.qty * sp.factor);
+          if (c.from !== undefined && c.to !== undefined && !sp.factor && (m.field === "coldWater" || m.field === "hotWater" || m.field === "heating" || m.field === "electricity")) {
             note = `nuo ${fmtReading(c.from)} iki ${fmtReading(c.to)}`;
           }
-          if (c.note) note = c.note;
           if (c.qty === null) issues.push({ tone: "warn", text: `Trūksta ${m.label} suvartojimo (${c.why})` });
           else if (c.qty < 0) issues.push({ tone: "err", text: `Anomalija: neigiamas ${m.label} suvartojimas (${c.qty})` });
         }
@@ -472,7 +497,7 @@ export async function computeInvoiceDrafts(
       } else {
         qty = sp.quantity ?? 1;
       }
-      const col = TARIFF_COLUMN[sp.service];
+      const col = sp.priceTariff ?? TARIFF_COLUMN[sp.service];
       const price = sp.priceMicro ?? (col ? (tariff?.[col] ?? null) : null);
       if (!price) {
         issues.push({

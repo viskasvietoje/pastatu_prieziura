@@ -157,6 +157,20 @@ async function saveOptionalServices(unitId: string, buildingId: string, organiza
       log.push(`${cs.name}: ne`);
     }
   }
+  // „Administravimo paslaugos“ priced per unit: the unit's own €/m².
+  const adminPrice = formData.get("adminPrice");
+  if (adminPrice !== null && ticked.has("ADMINISTRATION")) {
+    const text = String(adminPrice).trim().replace(/\s/g, "").replace(",", ".");
+    const price = text === "" ? null : Number(text);
+    if (price === null || (Number.isFinite(price) && price >= 0)) {
+      const priceMicro = price === null ? null : Math.round(price * 1e6);
+      const line = await prisma.unitServiceLine.findFirst({ where: { unitId, service: "ADMINISTRATION" }, select: { id: true, priceMicro: true } });
+      if (line && line.priceMicro !== priceMicro) {
+        await prisma.unitServiceLine.update({ where: { id: line.id }, data: { kind: "INDIVIDUAL", priceMicro } });
+        log.push(`Administravimo kaina: ${price === null ? "—" : `${String(price).replace(".", ",")} €/m²`}`);
+      }
+    }
+  }
   return log.length ? log.join("; ") : null;
 }
 

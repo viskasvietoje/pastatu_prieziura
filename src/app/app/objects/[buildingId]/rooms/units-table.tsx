@@ -36,12 +36,19 @@ export type UnitRow = {
   rentAmountMilli?: number | null;
   /** Services the unit has in its settings (BillingService). */
   services?: string[];
+  /** The unit's own price of „Administravimo paslaugos“ (micro-EUR per m²). */
+  adminPriceMicro?: number | null;
   /** Companies ticked to write the unit's utilities invoice (empty — the usual ones). */
   invoiceCompanyIds?: string[];
 };
 
 /** A company line a unit can be ticked for (scope UNIT_LINE, not metered). */
-export type OptionalService = { service: string; name: string };
+/**
+ * A company line a unit can be ticked for. `commercial`: only in the catalogue of a
+ * company writing for ticked units (UAB E47 premises): shown for commercial units.
+ * `unitPrice`: priced per unit (Administravimo kaina, €/m²).
+ */
+export type OptionalService = { service: string; name: string; commercial?: boolean; unitPrice?: boolean };
 
 /** A company that can write utilities invoices here; `usual` ones write for units with nothing ticked. */
 export type InvoiceCompany = { id: string; name: string; usual: boolean };

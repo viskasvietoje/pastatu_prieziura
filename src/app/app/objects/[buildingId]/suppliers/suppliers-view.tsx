@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { EsoScanDialog } from "@/components/eso-scan";
+import { HeatScanDialog } from "@/components/heat-scan";
+import type { HeatScan } from "@/lib/heat-scan";
 import { useActionState, useEffect, useMemo, useState } from "react";
 import type { Supplier } from "@prisma/client";
 import { CloseIcon } from "@/components/icons";
@@ -67,6 +69,7 @@ export function SuppliersView({
 }) {
   const router = useRouter();
   const [scanIds, setScanIds] = useState<string[]>([]);
+  const [heatScans, setHeatScans] = useState<HeatScan[]>([]);
   const current = keyOf(lastMonth.year, lastMonth.month) + 1;
   const first = invoices.length ? Math.min(...invoices.map((i) => keyOf(i.year, i.month))) : current - 12;
   const options = useMemo(() => presets(current, first), [current, first]);
@@ -120,6 +123,8 @@ export function SuppliersView({
         results.push(res);
         // An ESO statement: show what its meters read.
         if (res.esoScanId) setScanIds((ids) => [...ids, res.esoScanId!]);
+        // Miesto gijos: the premises' heat to check and approve.
+        if (res.heatScan) setHeatScans((xs) => [...xs, res.heatScan!]);
       } catch {
         results.push({ error: `${file.name}: nepavyko įkelti.` });
       }
@@ -280,6 +285,9 @@ export function SuppliersView({
             setEditing(null);
           }}
         />
+      )}
+      {scanIds.length === 0 && heatScans.length > 0 && (
+        <HeatScanDialog key={`${heatScans.length}-${heatScans[0].year}-${heatScans[0].month}`} buildingId={buildingId} scan={heatScans[0]} onClose={() => setHeatScans((xs) => xs.slice(1))} />
       )}
       {scanIds.length > 0 && <EsoScanDialog key={scanIds[0]} id={scanIds[0]} onClose={() => setScanIds((ids) => ids.slice(1))} />}
     </>

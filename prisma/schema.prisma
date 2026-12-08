@@ -266,6 +266,7 @@ model Unit {
 
   createdAt DateTime @default(now())
 
+  heatAllocations   HeatAllocation[]
   readings          MeterReading[]
   serviceLines      UnitServiceLine[]
   invoices          Invoice[]
@@ -412,6 +413,7 @@ enum BillingService {
   COMMON_ELECTRICITY // Elektra bendroms reikmėms
   COMMON_HEATING // Šildymas bendroms reikmėms
   PARKING // Parkavimo vietos priežiūra
+  HOT_WATER_HEAT // Priskirtas šilumos kiekis karštam vandeniui ruošti
   OTHER
 }
 
@@ -788,6 +790,12 @@ model CompanyService {
   priceMicro Int?
   /// Kiek skaitmenų po kablelio rodoma kaina sąskaitoje.
   priceDecimals Int @default(2)
+  /// Kiekis = suvartojimas × koeficientas (karštas vanduo m³ × 51 kWh).
+  factor     Float?
+  /// Kitas mėnesio tarifų stulpelis kainai (pvz. „coldWaterMicro“ karštam vandeniui).
+  priceTariff String?
+  /// Kiekis iš Miesto gijų sąskaitos (HeatAllocation), ne iš rodmenų.
+  fromHeatInvoice Boolean @default(false)
   updatedAt  DateTime       @updatedAt
 
   @@unique([companyId, service])
@@ -864,4 +872,25 @@ model Passkey {
   lastUsedAt   DateTime?
 
   @@index([userId])
+}
+
+/// Miesto gijų sąskaitos detalizacija: buto (patalpos) šilumos kiekiai už mėnesį, priskirti pagal unikalų nr.
+model HeatAllocation {
+  id              String   @id @default(cuid())
+  unitId          String
+  unit            Unit     @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  year            Int
+  month           Int
+  /// Butui (patalpoms) šildyti suvartotas šilumos kiekis, kWh.
+  heatingKwh      Float?
+  /// Priskirtas šilumos kiekis karštam vandeniui paruošti, kWh.
+  hotWaterHeatKwh Float?
+  /// Priskirtas šilumos kiekis pastato bendrosioms reikmėms, kWh.
+  commonKwh       Float?
+  /// Šilumos nuostoliai, kWh.
+  lossesKwh       Float?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([unitId, year, month])
 }
