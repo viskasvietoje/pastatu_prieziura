@@ -183,7 +183,19 @@ export type WaterRow = { code: string; year: number; month: number; coldWater: n
  *
  * Months go from the newest (left) to the oldest (right).
  */
-export function parseWaterHistorySheet(rows: string[][]): {
+/** „Ūkio prekės“ → "ukioprekes": names compared without case, accents, spaces or signs. */
+export const foldName = (v: string) =>
+  v
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+
+export function parseWaterHistorySheet(
+  rows: string[][],
+  /** Rows named by a word instead of a flat code (commercial premises): folded name → unit code. */
+  names: Record<string, string> = {},
+): {
   readings: WaterRow[];
   periods: string[];
   skipped: string[];
@@ -261,6 +273,12 @@ export function parseWaterHistorySheet(rows: string[][]): {
       const m = c === codeCol || codeCol === -1 ? clean(v).match(CODE_RE) : null;
       if (m) code = `${m[1].toUpperCase()}-${m[2].padStart(2, "0")}`;
       else if (v && !label && /\p{L}/u.test(v) && (c === codeCol || codeCol === -1 || !CODE_RE.test(clean(v)))) label = v;
+    }
+    if (!code) {
+      for (let c = 0; c < markerCol && !code; c++) {
+        const hit = names[foldName(cell(rows, r, c))];
+        if (hit) code = hit;
+      }
     }
     if (second) code = code ?? blockCode;
     else blockCode = code;

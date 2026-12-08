@@ -252,7 +252,12 @@ model Unit {
   /// Ne butas, o kito buto papildomi skaitliukai (sujungti butai, pvz. D2-32 prie D2-31):
   /// rodmenys pildomi kaip įprasta, vanduo skaičiuojamas to buto sąskaitoje.
   /// Kurios įmonės rašo komunalinių sąskaitą (tuščia — įprastos, t. y. ne „tik pažymėtiems“).
-  invoiceCompanyIds String[] @default([])
+/// Bendras vandens skaitliukas: vanduo iš šios patalpos skaitliuko (K-BEK ← K-Picerija), šiai tenka nurodyti procentai.
+  waterShareOfUnitId String?
+  waterSharePercent  Int?
+  /// Elektros suvartojimas = savo skaitliukas − šios patalpos skaitliukas (K-Picerija = kavinės T2 − K-BEK).
+  electricityMinusUnitId String?
+    invoiceCompanyIds String[] @default([])
   meterOfUnitId String?
   meterOf       Unit?   @relation("ExtraMeters", fields: [meterOfUnitId], references: [id], onDelete: SetNull)
   extraMeters   Unit[]  @relation("ExtraMeters")

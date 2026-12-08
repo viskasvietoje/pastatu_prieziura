@@ -320,8 +320,22 @@ export async function computeInvoiceDrafts(
     if (!x.meterOfUnitId) continue;
     extraMetersOf.set(x.meterOfUnitId, [...(extraMetersOf.get(x.meterOfUnitId) ?? []), x]);
   }
+  // Shared meters: K-BEK takes a share of K-Picerija's water; K-Picerija's
+  // electricity is its meter minus K-BEK's.
+  const unitById = new Map(units.map((x) => [x.id, x]));
+  const sharersOf = new Map<string, typeof units>();
+  for (const x of units) {
+    if (!x.waterShareOfUnitId || !x.waterSharePercent) continue;
+    sharersOf.set(x.waterShareOfUnitId, [...(sharersOf.get(x.waterShareOfUnitId) ?? []), x]);
+  }
   const known = await lastKnownValues(
-    [...invoiced.map((u) => u.id), ...units.filter((x) => x.meterOfUnitId).map((x) => x.id)],
+    [
+      ...new Set([
+        ...invoiced.map((u) => u.id),
+        ...units.filter((x) => x.meterOfUnitId).map((x) => x.id),
+        ...units.flatMap((x) => [x.waterShareOfUnitId, x.electricityMinusUnitId]).filter((x): x is string => !!x),
+      ]),
+    ],
     year,
     month
   );
@@ -370,7 +384,35 @@ export async function computeInvoiceDrafts(
     };
     const extraMeters = extraMetersOf.get(u.id) ?? [];
     const prev = known.get(u.id) ?? {};
+    // Electricity of one unit: old sheet values are the month's kWh, not a meter reading.
+    const electricityOf = (unit: typeof u): { qty: number | null; from?: number; to?: number; why?: string } => {
+      const r = readingOf(unit);
+      if (r?.electricityLegacy) return r.electricity === null ? { qty: null, why: "nėra rodmens" } : { qty: round3(r.electricity) };
+      return consumptionOf(unit, "electricity");
+    };
     const consumption = (field: CumulativeField): { qty: number | null; from?: number; to?: number; why?: string } => {
+      // A shared water meter: the owner gets its rounded share, the others the rest (no „nuo … iki“).
+      if (field === "coldWater" || field === "hotWater") {
+        const owner = u.waterShareOfUnitId ? unitById.get(u.waterShareOfUnitId) : u;
+        const sharers = owner ? sharersOf.get(owner.id) : undefined;
+        if (owner && sharers?.length) {
+          const all = consumptionOf(owner, field);
+          if (all.qty === null) return { qty: null, why: `${owner.projectNumber ?? owner.number}: ${all.why}` };
+          const taken = sharers.reduce((sum, x) => sum + (x.waterSharePercent ?? 0), 0);
+          const ownerQty = Math.round((all.qty * (100 - taken)) / 100);
+          if (owner.id === u.id) return { qty: ownerQty };
+          return { qty: sharers.length === 1 ? round3(all.qty - ownerQty) : Math.round((all.qty * (u.waterSharePercent ?? 0)) / 100) };
+        }
+      }
+      // A meter behind which another unit has its own: this unit's kWh less the other's.
+      if (field === "electricity" && u.electricityMinusUnitId) {
+        const other = unitById.get(u.electricityMinusUnitId);
+        const mine = electricityOf(u);
+        const theirs = other ? electricityOf(other) : { qty: null, why: "patalpa nerasta" };
+        if (mine.qty === null) return { qty: null, why: mine.why };
+        if (theirs.qty === null) return { qty: null, why: `${other?.projectNumber ?? other?.number ?? "—"}: ${theirs.why}` };
+        return { qty: round3(mine.qty - theirs.qty) };
+      }
       if (field === "electricity" && reading?.electricityLegacy) {
         return reading.electricity === null ? { qty: null, why: "nėra rodmens" } : { qty: round3(reading.electricity) };
       }

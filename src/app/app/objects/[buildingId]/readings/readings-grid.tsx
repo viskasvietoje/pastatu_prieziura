@@ -19,6 +19,8 @@ export type UnitRow = {
   trackElectricity: boolean;
   /** Extra meters of this (merged) unit: billed on its invoice. */
   meterOfLabel?: string | null;
+  /** How a shared meter is counted on the invoice. */
+  meterNote?: string | null;
   coldWater: string;
   hotWater: string;
   heating: string;
@@ -445,6 +447,7 @@ export function ReadingsGrid({
                         {unitLabel(u)}
                       </button>
                       <div className="muted">{u.meterOfLabel ? `${u.meterOfLabel} skaitliukai` : `${u.area.toFixed(1)} m²`}</div>
+                      {u.meterNote && <div className="muted">{u.meterNote}</div>}
                     </td>
                     {FIELDS.map((f) => {
                       const untracked = f.key === "electricity" && !u.trackElectricity;

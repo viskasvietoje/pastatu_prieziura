@@ -6,6 +6,13 @@
  *     --sheet 1Reg5tBmPi9ZzyKj-W7oq147aPcYtIBHkEbWisXlx2vc [--tab "Senas Rimo Failas  2021 - 2024"] \
  *     [--from 2025-01] [--overwrite] [--apply] [--unit C2-41,E4-03]
  *     [--alias D3-42=D3-41] [--extra-meters D2-32=D2-31]
+ *     [--name "Kirpykla=K-Kirpykla,Pica+bek=K-Picerija"] [--readings-only "Biliardas=K-Biliardas"]
+ *     [--share "K-BEK=K-Picerija:25"]
+ *
+ * --name: commercial premises named by a word in the sheet („Kirpykla“), matched
+ * without case/accents. --readings-only: the same, and the premises are created if
+ * missing as readings only (no invoice; shown in Rodmenys). --share: K-BEK has no
+ * meter of its own and gets 25 % of K-Picerija's water (K-Picerija the rest).
  *
  * --alias: the sheet's unit is another unit in the app (merged flat, its meters
  * belong to D3-41). --extra-meters: a merged flat whose second set of meters is
@@ -24,7 +31,7 @@
 import { readFileSync } from "node:fs";
 import { GoogleAuth } from "google-auth-library";
 import { PrismaClient } from "@prisma/client";
-import { parseWaterHistorySheet } from "../src/lib/sheet-readings-parser";
+import { foldName, parseWaterHistorySheet } from "../src/lib/sheet-readings-parser";
 
 const arg = (name: string) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -72,7 +79,14 @@ async function main() {
   const currentKey = now.getFullYear() * 12 + now.getMonth();
 
   const { tab, values } = json ? { tab: json, values: JSON.parse(readFileSync(json, "utf8")) as string[][] } : await readTab(sheetId!, arg("tab"));
-  const parsed = parseWaterHistorySheet(values);
+  const norm = (k: string) => k.normalize("NFD").replace(/\p{M}/gu, "").trim().toUpperCase().replace(/\s+/g, "-");
+  const rawPairs = (name: string) =>
+    (arg(name) ?? "")
+      .split(",")
+      .map((p) => p.split("=").map((x) => x.trim()))
+      .filter((p): p is [string, string] => p.length === 2 && !!p[0] && !!p[1]);
+  const named = [...rawPairs("name"), ...rawPairs("readings-only")];
+  const parsed = parseWaterHistorySheet(values, Object.fromEntries(named.map(([label, unit]) => [foldName(label), norm(unit)])));
   console.log(`Lapas „${tab}“: ${parsed.periods.length} mėnesiai (${parsed.periods.at(-1) ?? "—"} … ${parsed.periods[0] ?? "—"})`);
   if (parsed.skipped.length) console.log(`Praleista (ne butai): ${parsed.skipped.join(", ")}`);
 
@@ -82,7 +96,6 @@ async function main() {
     if (buildings.length !== 1) throw new Error(`Rasta ${buildings.length} objektų pavadinimu „${buildingName}“ — reikia lygiai vieno.`);
     const building = buildings[0];
     const units = await prisma.unit.findMany({ where: { buildingId: building.id }, select: { id: true, number: true, projectNumber: true } });
-    const norm = (k: string) => k.trim().toUpperCase().replace(/\s+/g, "-");
     const pairs = (name: string) =>
       (arg(name) ?? "")
         .split(",")
@@ -121,6 +134,37 @@ async function main() {
         units.push(created);
         unitBy.set(code, created.id);
       }
+    }
+    // Premises kept for readings only (no invoice), created if missing.
+    for (const [, target] of rawPairs("readings-only")) {
+      const code = norm(target);
+      if (unitBy.has(code)) continue;
+      console.log(`${target}: bus sukurta patalpa tik rodmenims (sąskaita nerašoma).`);
+      if (!apply) {
+        unitBy.set(code, `new:${code}`);
+        continue;
+      }
+      const created = await prisma.unit.create({
+        data: { buildingId: building.id, number: target, projectNumber: target, floor: 1, area: 0, type: "COMMERCIAL", issueInvoice: false, trackElectricity: false },
+        select: { id: true, number: true, projectNumber: true },
+      });
+      units.push(created);
+      unitBy.set(code, created.id);
+    }
+    for (const [label, target] of named) {
+      if (!unitBy.has(norm(target))) throw new Error(`--name: patalpa ${target} nerasta.`);
+      const hits = parsed.trace.filter((t) => t.code === norm(target)).length;
+      console.log(`„${label}“ lape → ${target}${hits ? "" : " (LAPE NERASTA)"}`);
+    }
+    // A unit without its own water meter: a share of another one's.
+    for (const p of (arg("share") ?? "").split(",").map((x) => x.trim()).filter(Boolean)) {
+      const m = /^(.+)=(.+):(\d{1,2})$/.exec(p);
+      if (!m) throw new Error(`--share: „${p}“ — pvz. K-BEK=K-Picerija:25`);
+      const who = unitBy.get(norm(m[1]));
+      const of = unitBy.get(norm(m[2]));
+      if (!who || !of) throw new Error(`--share: patalpa ${!who ? m[1] : m[2]} nerasta.`);
+      console.log(`${m[1].trim()}: vanduo ${m[3]} % iš ${m[2].trim()} skaitliuko, ${m[2].trim()} — ${100 - Number(m[3])} %.`);
+      if (apply) await prisma.unit.update({ where: { id: who }, data: { waterShareOfUnitId: of, waterSharePercent: Number(m[3]) } });
     }
     // The sheet's unit is another one in the app.
     for (const [code, target] of pairs("alias")) {

@@ -47,6 +47,16 @@ export default async function ReadingsPage({
     include: { readings: { where: { year, month } }, meterOf: { select: { number: true, projectNumber: true } } },
     orderBy: [{ floor: "asc" }, { number: "asc" }],
   });
+  // Shared meters (K-BEK, K-Picerija): how the invoice counts them.
+  const labelOf = new Map(units.map((u) => [u.id, u.projectNumber ?? u.number]));
+  const meterNote = (u: (typeof units)[number]) =>
+    [
+      u.waterShareOfUnitId ? `vanduo: ${u.waterSharePercent} % iš ${labelOf.get(u.waterShareOfUnitId) ?? "—"}` : null,
+      units.some((x) => x.waterShareOfUnitId === u.id) ? `vanduo dalijamas su ${units.filter((x) => x.waterShareOfUnitId === u.id).map((x) => labelOf.get(x.id)).join(", ")}` : null,
+      u.electricityMinusUnitId ? `elektra − ${labelOf.get(u.electricityMinusUnitId) ?? "—"}` : null,
+    ]
+      .filter(Boolean)
+      .join("; ") || null;
   const known = await lastKnownValues(
     units.map((u) => u.id),
     year,
@@ -66,6 +76,7 @@ export default async function ReadingsPage({
       area: u.area,
       trackElectricity: u.trackElectricity,
       meterOfLabel: u.meterOf ? (u.meterOf.projectNumber ?? u.meterOf.number) : null,
+      meterNote: meterNote(u),
       coldWater: toFieldString(reading?.coldWater),
       hotWater: toFieldString(reading?.hotWater),
       heating: toFieldString(reading?.heating),
