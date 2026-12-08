@@ -42,6 +42,8 @@ export type EsoUnmatched = {
   difference: number | null;
   /** Recognised unit / meter of an object whose readings could not be read. */
   knownAs?: string;
+  /** That unit, when its electricity is still tracked (it can be switched off from here). */
+  knownUnitId?: string;
 };
 
 /** The month's ESO bill, for the electricity price (Tarifai). Amounts with VAT. */
@@ -142,7 +144,7 @@ async function previewFromText(buildingId: string, text: string, fileName: strin
 
   const units = await prisma.unit.findMany({
     where: { buildingId },
-    select: { id: true, number: true, projectNumber: true, meterNumber: true },
+    select: { id: true, number: true, projectNumber: true, meterNumber: true, trackElectricity: true },
   });
   const byProject = new Map(units.filter((u) => u.projectNumber).map((u) => [u.projectNumber!.toUpperCase(), u]));
   const byMeter = new Map(units.filter((u) => u.meterNumber).map((u) => [meterKey(u.meterNumber!), u]));
@@ -235,8 +237,10 @@ async function previewFromText(buildingId: string, text: string, fileName: strin
   for (const u of statement.unreadable) {
     const unit = byMeter.get(meterKey(u.objectNr));
     const meter = !unit ? meterByObject.get(u.objectNr) : undefined;
+    // A unit whose electricity is not tracked (the owner pays ESO directly): nothing to do.
+    if (unit && !unit.trackElectricity) continue;
     const knownAs = unit ? (unit.projectNumber ?? unit.number) : meter?.name;
-    unmatched.push({ ...u, meterNumber: null, to: null, difference: null, ...(knownAs ? { knownAs } : {}) });
+    unmatched.push({ ...u, meterNumber: null, to: null, difference: null, ...(knownAs ? { knownAs } : {}), ...(unit ? { knownUnitId: unit.id } : {}) });
   }
 
   rows.sort((a, b) => a.unitLabel.localeCompare(b.unitLabel, "lt", { numeric: true }));
@@ -547,5 +551,25 @@ export async function assignEsoObjectAction(buildingId: string, objectNr: string
   }
   revalidatePath(`/app/objects/${buildingId}/suppliers`);
   revalidatePath(`/app/objects/${buildingId}/rooms`);
+  return { success: true };
+}
+
+/** „Elektra nesekama“: the owner signed with ESO directly, no more readings for this unit. */
+export async function stopTrackingElectricityAction(buildingId: string, unitId: string): Promise<{ error?: string; success?: boolean }> {
+  const ctx = await requireAdminBuilding(buildingId);
+  if ("error" in ctx) return { error: ctx.error };
+  const { user, building } = ctx;
+  if (!user.permissions.canManageUnits) return { error: "Neturite teisės keisti patalpų nustatymų." };
+  const unit = await prisma.unit.findFirst({ where: { id: unitId, buildingId } });
+  if (!unit) return { error: "Butas nerastas." };
+  await prisma.unit.update({ where: { id: unit.id }, data: { trackElectricity: false } });
+  await logAction(
+    { id: user.id, name: user.name, organizationId: user.organizationId },
+    "unit.update",
+    `Patalpa ${unit.projectNumber ?? unit.number} („${building.name}"): elektra nebesekama (ESO išklotinėje rodmenų nėra)`,
+    { entityType: "unit", entityId: unit.id }
+  );
+  revalidatePath(`/app/objects/${buildingId}/rooms`);
+  revalidatePath(`/app/objects/${buildingId}/readings`);
   return { success: true };
 }

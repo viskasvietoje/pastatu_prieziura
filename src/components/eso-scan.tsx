@@ -5,6 +5,7 @@ import {
   applyEsoAction,
   assignEsoObjectAction,
   openEsoScanAction,
+  stopTrackingElectricityAction,
   saveEsoBillAction,
   type EsoScanInfo,
   type EsoBill,
@@ -100,6 +101,15 @@ function StatementCard({
   const [assignTo, setAssignTo] = useState<Record<string, string>>({});
   const [assigning, setAssigning] = useState<string | null>(null);
   const candidates = statement.candidates ?? [];
+
+  async function stopTracking(unitId: string, label: string) {
+    if (!confirm(`${label}: elektros nebesekti? Rodmenų iš ESO šiam butui nebereikės (pvz., savininkas sutartį su ESO sudarė pats). Vėl įjungti galima buto kortelėje („Elektra sekama“).`)) return;
+    setAssigning(unitId);
+    const r = await stopTrackingElectricityAction(buildingId, unitId);
+    setAssigning(null);
+    if (r.error) setMessage({ ok: false, text: r.error });
+    else onReload?.();
+  }
 
   async function assign(objectNr: string) {
     const target = assignTo[objectNr];
@@ -307,7 +317,20 @@ function StatementCard({
                   {u.knownAs && (
                     <span className="eso-known">
                       {" "}
-                      → atpažinta: <strong>{u.knownAs}</strong>, bet išklotinėje nėra šio objekto rodmenų (įveskite ranka)
+                      → atpažinta: <strong>{u.knownAs}</strong>, bet išklotinėje nėra šio objekto rodmenų
+                    </span>
+                  )}
+                  {u.knownUnitId && onReload && (
+                    <span className="eso-assign">
+                      <button
+                        type="button"
+                        className="btn small"
+                        disabled={assigning !== null}
+                        title="Savininkas sutartį su ESO sudarė pats – rodmenų nebebus"
+                        onClick={() => void stopTracking(u.knownUnitId!, u.knownAs!)}
+                      >
+                        {assigning === u.knownUnitId ? "Saugoma…" : "Elektros nebesekti"}
+                      </button>
                     </span>
                   )}
                   {onReload && candidates.length > 0 && !u.knownAs && (
