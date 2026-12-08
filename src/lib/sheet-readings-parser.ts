@@ -187,6 +187,8 @@ export function parseWaterHistorySheet(rows: string[][]): {
   readings: WaterRow[];
   periods: string[];
   skipped: string[];
+  /** Every K.V./Š.V. row: its sheet row number, the unit it went to, the cells left of the marker. */
+  trace: Array<{ row: number; code: string | null; cells: string[] }>;
 } {
   const DATE_RE = /^(\d{2})\.(\d{1,2})$/;
   const isIki = (c: number) => [0, 1].some((r) => cell(rows, r, c).toUpperCase() === "IKI");
@@ -225,6 +227,15 @@ export function parseWaterHistorySheet(rows: string[][]): {
   };
   const byUnit = new Map<string, WaterRow>();
   const skipped = new Set<string>();
+  const trace: Array<{ row: number; code: string | null; cells: string[] }> = [];
+  // The column that holds the unit codes (J in C, B in D): other cells left of
+  // the marker (floor labels like „C2 4“) must not be taken for a unit.
+  const perCol = new Map<number, number>();
+  for (let r = 2; r < rows.length; r++) {
+    const mc = (rows[r] ?? []).slice(0, 20).findIndex((v) => marker(String(v ?? "")));
+    for (let c = 0; c < mc; c++) if (CODE_RE.test(clean(cell(rows, r, c)))) perCol.set(c, (perCol.get(c) ?? 0) + 1);
+  }
+  const codeCol = [...perCol.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? -1;
   let lastMarkerRow = -1;
   let lastWasFirst = false;
   let blockCode: string | null = null;
@@ -247,12 +258,13 @@ export function parseWaterHistorySheet(rows: string[][]): {
     let label = "";
     for (let c = 0; c < markerCol && !code; c++) {
       const v = cell(rows, r, c);
-      const m = clean(v).match(CODE_RE);
+      const m = c === codeCol || codeCol === -1 ? clean(v).match(CODE_RE) : null;
       if (m) code = `${m[1].toUpperCase()}-${m[2].padStart(2, "0")}`;
-      else if (v && !label && /\p{L}/u.test(v)) label = v;
+      else if (v && !label && /\p{L}/u.test(v) && (c === codeCol || codeCol === -1 || !CODE_RE.test(clean(v)))) label = v;
     }
     if (second) code = code ?? blockCode;
     else blockCode = code;
+    trace.push({ row: r + 1, code, cells: Array.from({ length: markerCol + 1 }, (_, c) => cell(rows, r, c)) });
     if (!code) {
       if (!second && label) skipped.add(`${label} (eil. ${r + 1})`);
       continue;
@@ -271,5 +283,6 @@ export function parseWaterHistorySheet(rows: string[][]): {
     readings: [...byUnit.values()],
     periods: found.map((f) => `${f.year}-${String(f.month).padStart(2, "0")}`),
     skipped: [...skipped],
+    trace,
   };
 }

@@ -4,7 +4,7 @@
  *
  *   npm run import:water -- --building "Fontanų Namai" \
  *     --sheet 1Reg5tBmPi9ZzyKj-W7oq147aPcYtIBHkEbWisXlx2vc [--tab "Senas Rimo Failas  2021 - 2024"] \
- *     [--from 2025-01] [--overwrite] [--apply] [--unit C2-41]
+ *     [--from 2025-01] [--overwrite] [--apply] [--unit C2-41,E4-03]
  *
  * Without --apply nothing is written. Readings already in the app are kept
  * (a different value is listed) unless --overwrite. Months after the current
@@ -130,18 +130,31 @@ async function main() {
       writes.push({ unitId, year: r.year, month: r.month, data, create: !e });
     }
 
-    const one = arg("unit")?.toUpperCase().replace(/\s+/g, "-");
-    if (one) {
+    const wanted = (arg("unit") ?? "")
+      .split(",")
+      .map((u) => u.trim().toUpperCase().replace(/\s+/g, "-"))
+      .filter(Boolean);
+    const colName = (i: number) => String.fromCharCode(65 + i);
+    const squash = (v: string) => v.toUpperCase().replace(/[^A-Z0-9А-Я]/g, "");
+    for (const one of wanted) {
       const id = unitBy.get(one);
       const mine = rows.filter((r) => r.code === one).sort((a, b) => a.year * 12 + a.month - (b.year * 12 + b.month));
       console.log(`\n${one}: ${id ? "sistemoje yra" : "SISTEMOJE NERASTAS"}, lape ${mine.length} mėn.`);
-      console.log("  mėnuo     | lape šaltas / karštas | sistemoje šaltas / karštas");
+      // Which sheet rows went to this unit, and rows that look like it but went elsewhere.
+      const look = squash(one);
+      const hits = parsed.trace.filter((t) => t.code === one || t.cells.some((c) => squash(c).includes(look)));
+      for (const t of hits) {
+        const cells = t.cells.map((c, i) => (c ? `${colName(i)}=${JSON.stringify(c)}` : "")).filter(Boolean).join(" ");
+        console.log(`  lapo eil. ${t.row} → ${t.code ?? "neatpažinta"}: ${cells}`);
+      }
+      if (!hits.length) console.log("  lape nerasta eilutės su šiuo kodu");
+      if (mine.length) console.log("  mėnuo     | lape šaltas / karštas | sistemoje šaltas / karštas");
       for (const r of mine) {
         const e = id ? existing.get(`${id}|${r.year}|${r.month}`) : undefined;
         console.log(`  ${ym(r.year * 12 + r.month - 1)}   | ${String(r.coldWater ?? "—").padStart(7)} / ${String(r.hotWater ?? "—").padEnd(7)}     | ${String(e?.coldWater ?? "—").padStart(7)} / ${e?.hotWater ?? "—"}`);
       }
-      console.log("");
     }
+    if (wanted.length) console.log("");
     console.log(`Butų: ${new Set(rows.map((r) => r.code)).size}, laikotarpis ${Number.isFinite(minKey) ? `${ym(minKey)} – ${ym(maxKey)}` : "—"}`);
     console.log(`Nauji mėnesio įrašai: ${created}, papildyti esami: ${filled}, jau tokie pat: ${same} reikšmių`);
     if (unknown.size) console.log(`Nerasti objekte butai (${unknown.size}): ${[...unknown].sort().join(", ")}`);
