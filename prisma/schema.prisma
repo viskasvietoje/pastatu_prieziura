@@ -247,6 +247,12 @@ model Unit {
   /// Apartment.id komunalinių sąskaitų sistemoje (importui ir palyginimui).
   legacyApartmentId Int?
 
+  /// Ne butas, o kito buto papildomi skaitliukai (sujungti butai, pvz. D2-32 prie D2-31):
+  /// rodmenys pildomi kaip įprasta, vanduo skaičiuojamas to buto sąskaitoje.
+  meterOfUnitId String?
+  meterOf       Unit?   @relation("ExtraMeters", fields: [meterOfUnitId], references: [id], onDelete: SetNull)
+  extraMeters   Unit[]  @relation("ExtraMeters")
+
   createdAt DateTime @default(now())
 
   readings          MeterReading[]

@@ -286,9 +286,15 @@ export async function computeInvoiceDrafts(
     }),
   ]);
 
-  const invoiced = units.filter((u) => invoicedFor(u, year, month)).sort((a, b) => natural(a.projectNumber ?? a.number, b.projectNumber ?? b.number));
+  const invoiced = units.filter((u) => !u.meterOfUnitId && invoicedFor(u, year, month)).sort((a, b) => natural(a.projectNumber ?? a.number, b.projectNumber ?? b.number));
+  // Extra meters of merged units (D2-32 with D2-31): their water goes on the main unit's invoice.
+  const extraMetersOf = new Map<string, typeof units>();
+  for (const x of units) {
+    if (!x.meterOfUnitId) continue;
+    extraMetersOf.set(x.meterOfUnitId, [...(extraMetersOf.get(x.meterOfUnitId) ?? []), x]);
+  }
   const known = await lastKnownValues(
-    invoiced.map((u) => u.id),
+    [...invoiced.map((u) => u.id), ...units.filter((x) => x.meterOfUnitId).map((x) => x.id)],
     year,
     month
   );
@@ -324,7 +330,17 @@ export async function computeInvoiceDrafts(
     if (!payerName) issues.push({ tone: "warn", text: "Nenurodytas savininkas / nuomininkas" });
 
     // Consumption = this month's reading − the last one before it.
-    const reading = u.readings[0];
+    const readingOf = (unit: typeof u) => unit.readings[0];
+    const reading = readingOf(u);
+    const consumptionOf = (unit: typeof u, field: CumulativeField): { qty: number | null; from?: number; to?: number; why?: string } => {
+      const r = readingOf(unit);
+      const cur = r?.[field] ?? null;
+      if (cur === null) return { qty: null, why: "nėra šio mėnesio rodmens" };
+      const before = (known.get(unit.id) ?? {})[field];
+      if (before === undefined) return { qty: null, why: "nėra ankstesnio rodmens" };
+      return { qty: round3(cur - before), from: before, to: cur };
+    };
+    const extraMeters = extraMetersOf.get(u.id) ?? [];
     const prev = known.get(u.id) ?? {};
     const consumption = (field: CumulativeField): { qty: number | null; from?: number; to?: number; why?: string } => {
       if (field === "electricity" && reading?.electricityLegacy) {
@@ -390,6 +406,31 @@ export async function computeInvoiceDrafts(
       if (sum === null || (qty !== null && qty < 0)) total = null;
       else if (total !== null) total += sum;
       lines.push({ name: sp.name, unitLabel: sp.unitLabel, service: sp.service, quantity: qty, priceMicro: price, sumMilli: sum, priceDecimals: sp.decimals, note });
+
+      // The same water service once more for each extra meter of a merged unit.
+      const field = sp.basis === "CONSUMPTION" ? METERED[sp.service]?.field : undefined;
+      if (field === "coldWater" || field === "hotWater") {
+        for (const x of extraMeters) {
+          const label = x.projectNumber ?? x.number;
+          const c = consumptionOf(x, field);
+          if (c.qty === null) issues.push({ tone: "warn", text: `Trūksta ${label} skaitliuko ${METERED[sp.service]!.label} suvartojimo (${c.why})` });
+          else if (c.qty < 0) issues.push({ tone: "err", text: `Anomalija: neigiamas ${label} skaitliuko ${METERED[sp.service]!.label} suvartojimas (${c.qty})` });
+          const xSum = c.qty !== null && price ? cents((c.qty * price) / 1000) : null;
+          if (xSum === null || (c.qty !== null && c.qty < 0)) total = null;
+          else if (total !== null) total += xSum;
+          lines.push({
+            name: `${sp.name} (${label} skaitliukas)`,
+            unitLabel: sp.unitLabel,
+            service: sp.service,
+            quantity: c.qty,
+            priceMicro: price,
+            sumMilli: xSum,
+            priceDecimals: sp.decimals,
+            note: c.from !== undefined && c.to !== undefined ? `nuo ${fmtReading(c.from)} iki ${fmtReading(c.to)}` : null,
+          });
+          if (readingOf(x)?.status === "DRAFT") issues.push({ tone: "warn", text: `${label} skaitliukų rodmenys dar nepateikti / nepatvirtinti` });
+        }
+      }
     }
     if (specs.length === 0) {
       total = null;

@@ -443,6 +443,11 @@ docker compose exec app npm run import:water -- --building "Fontanų Namai" --sh
 ```
 Pirmas – C korpusas, antras – D. Patikrinus pridėti `--apply`.
 
+Sujungti butai (D lape): `--alias D3-42=D3-41` — D3-42 skaitliukai priklauso D3-41;
+`--extra-meters D2-32=D2-31` — D2-32 sukuriamas kaip D2-31 papildomi skaitliukai
+(Rodmenyse pildomi, D2-31 sąskaitoje atskiros vandens eilutės). `--unit C2-41` parodo
+buto lapo eilutes ir mėnesius greta sistemos.
+
 ## Banko išrašai ir mokėjimai
 
 Finansuose, pasirinkus įmonę, **„Banko išrašas“** įkelia banko išrašą (PDF).

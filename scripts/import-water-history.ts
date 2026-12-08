@@ -5,6 +5,12 @@
  *   npm run import:water -- --building "Fontanų Namai" \
  *     --sheet 1Reg5tBmPi9ZzyKj-W7oq147aPcYtIBHkEbWisXlx2vc [--tab "Senas Rimo Failas  2021 - 2024"] \
  *     [--from 2025-01] [--overwrite] [--apply] [--unit C2-41,E4-03]
+ *     [--alias D3-42=D3-41] [--extra-meters D2-32=D2-31]
+ *
+ * --alias: the sheet's unit is another unit in the app (merged flat, its meters
+ * belong to D3-41). --extra-meters: a merged flat whose second set of meters is
+ * kept as „D2-32 skaitliukai“ of D2-31 (created if missing; not a flat of its own,
+ * its water is billed on D2-31's invoice).
  *
  * Without --apply nothing is written. Readings already in the app are kept
  * (a different value is listed) unless --overwrite. Months after the current
@@ -76,14 +82,61 @@ async function main() {
     if (buildings.length !== 1) throw new Error(`Rasta ${buildings.length} objektų pavadinimu „${buildingName}“ — reikia lygiai vieno.`);
     const building = buildings[0];
     const units = await prisma.unit.findMany({ where: { buildingId: building.id }, select: { id: true, number: true, projectNumber: true } });
+    const norm = (k: string) => k.trim().toUpperCase().replace(/\s+/g, "-");
+    const pairs = (name: string) =>
+      (arg(name) ?? "")
+        .split(",")
+        .map((p) => p.split("=").map(norm))
+        .filter((p): p is [string, string] => p.length === 2 && !!p[0] && !!p[1]);
     const unitBy = new Map<string, string>();
-    for (const u of units) {
-      for (const k of [u.projectNumber, u.number]) if (k) unitBy.set(k.toUpperCase().replace(/\s+/g, "-"), u.id);
+    const index = () => {
+      for (const u of units) for (const k of [u.projectNumber, u.number]) if (k) unitBy.set(norm(k), u.id);
+    };
+    index();
+
+    // Extra meters of a merged flat: a meter-only unit attached to the flat.
+    for (const [code, main] of pairs("extra-meters")) {
+      const mainId = unitBy.get(main);
+      if (!mainId) throw new Error(`--extra-meters: butas ${main} nerastas.`);
+      const id = unitBy.get(code);
+      const current = id ? await prisma.unit.findUnique({ where: { id }, select: { meterOfUnitId: true } }) : null;
+      if (current?.meterOfUnitId === mainId) {
+        console.log(`${code}: jau ${main} skaitliukai.`);
+        continue;
+      }
+      console.log(`${code}: ${id ? "bus pažymėti" : "bus sukurti"} kaip ${main} skaitliukai (vanduo skaičiuojamas ${main} sąskaitoje).`);
+      if (!apply) {
+        if (!id) unitBy.set(code, `new:${code}`);
+        continue;
+      }
+      if (id) {
+        await prisma.unit.update({ where: { id }, data: { meterOfUnitId: mainId, issueInvoice: false } });
+      } else {
+        const m = units.find((u) => u.id === mainId)!;
+        const mainUnit = await prisma.unit.findUniqueOrThrow({ where: { id: m.id }, select: { floor: true } });
+        const created = await prisma.unit.create({
+          data: { buildingId: building.id, number: code, projectNumber: code, floor: mainUnit.floor, area: 0, issueInvoice: false, trackElectricity: false, meterOfUnitId: mainId },
+          select: { id: true, number: true, projectNumber: true },
+        });
+        units.push(created);
+        unitBy.set(code, created.id);
+      }
+    }
+    // The sheet's unit is another one in the app.
+    for (const [code, target] of pairs("alias")) {
+      const id = unitBy.get(target);
+      if (!id) throw new Error(`--alias: butas ${target} nerastas.`);
+      unitBy.set(code, id);
+      console.log(`${code} lape → ${target} sistemoje.`);
     }
 
+    // With --alias D3-42=D3-41 the flat's readings come from D3-42's meters only.
+    const aliasTargets = new Set(pairs("alias").map(([, target]) => target));
+    const dropped = parsed.readings.filter((r) => aliasTargets.has(r.code) && (r.coldWater !== null || r.hotWater !== null)).length;
+    if (dropped) console.log(`Praleisti lapo ${[...aliasTargets].join(", ")} eilučių rodmenys (${dropped} mėn.): naudojami sujungto buto skaitliukai.`);
     const rows = parsed.readings.filter((r) => {
       const k = r.year * 12 + r.month - 1;
-      return k >= fromKey && k <= currentKey;
+      return k >= fromKey && k <= currentKey && !aliasTargets.has(r.code);
     });
     const unknown = new Set<string>();
     const existing = new Map(

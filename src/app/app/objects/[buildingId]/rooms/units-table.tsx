@@ -8,6 +8,8 @@ import type { OccupantRow } from "./occupants-section";
 
 export type UnitRow = {
   id: string;
+  /** Extra meters of this (merged) unit. */
+  meterOfLabel?: string | null;
   number: string;
   projectNumber: string | null;
   floor: number;
@@ -162,6 +164,7 @@ export function UnitsTable({
                 <td>{u.projectNumber ?? <span className="muted">—</span>}</td>
                 <td>
                   <strong>{u.number}</strong>
+                  {u.meterOfLabel && <div className="muted">{u.meterOfLabel} skaitliukai</div>}
                 </td>
                 <td>{TYPE_LABEL[u.type]}</td>
                 <td>{u.floor}</td>

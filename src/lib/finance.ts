@@ -104,7 +104,8 @@ export async function buildingFinance(
 ) {
   const [units, invoices, payments, adjustments] = await Promise.all([
     prisma.unit.findMany({
-      where: { buildingId },
+      // Extra meters of a merged unit are not an account of their own.
+      where: { buildingId, meterOfUnitId: null },
       select: {
         id: true,
         number: true,

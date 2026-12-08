@@ -27,6 +27,7 @@ export default async function RoomsPage({
         select: { id: true, fromYear: true, fromMonth: true, occupancyStatus: true, name: true, invoiceEmail: true },
       },
       serviceLines: { where: { active: true }, select: { service: true } },
+      meterOf: { select: { number: true, projectNumber: true } },
     },
     orderBy: [{ floor: "asc" }, { number: "asc" }],
   });
@@ -47,8 +48,9 @@ export default async function RoomsPage({
     orderBy: { sortOrder: "asc" },
   });
   const optionalServices = [...new Map(optional.map((o) => [o.service, o])).values()];
-  const rows = units.map(({ serviceLines, ...u }) => ({
+  const rows = units.map(({ serviceLines, meterOf, ...u }) => ({
     ...u,
+    meterOfLabel: meterOf ? (meterOf.projectNumber ?? meterOf.number) : null,
     rentAmountMilli: rentOf.get(u.id) ?? null,
     services: serviceLines.map((l) => l.service as string),
   }));

@@ -44,7 +44,7 @@ export default async function ReadingsPage({
 
   const units = await prisma.unit.findMany({
     where: { buildingId },
-    include: { readings: { where: { year, month } } },
+    include: { readings: { where: { year, month } }, meterOf: { select: { number: true, projectNumber: true } } },
     orderBy: [{ floor: "asc" }, { number: "asc" }],
   });
   const known = await lastKnownValues(
@@ -65,6 +65,7 @@ export default async function ReadingsPage({
       floor: u.floor,
       area: u.area,
       trackElectricity: u.trackElectricity,
+      meterOfLabel: u.meterOf ? (u.meterOf.projectNumber ?? u.meterOf.number) : null,
       coldWater: toFieldString(reading?.coldWater),
       hotWater: toFieldString(reading?.hotWater),
       heating: toFieldString(reading?.heating),
