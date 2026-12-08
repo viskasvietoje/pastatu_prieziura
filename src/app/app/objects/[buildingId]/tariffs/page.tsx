@@ -148,7 +148,7 @@ export default async function TariffsPage({
           orderBy: [{ toMonth: "desc" }, { createdAt: "desc" }],
         })
       : Promise.resolve([]),
-    prisma.unit.findMany({ where: { buildingId }, select: { id: true, projectNumber: true, number: true } }),
+    prisma.unit.findMany({ where: { buildingId, meterOfUnitId: null }, select: { id: true, projectNumber: true, number: true } }),
   ]);
   const extras: ExtraLine[] = extraRows.map((x) => ({
     id: x.id,

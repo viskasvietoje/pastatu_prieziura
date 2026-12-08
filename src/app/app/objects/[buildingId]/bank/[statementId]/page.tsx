@@ -37,7 +37,7 @@ export default async function BankStatementPage({ params }: { params: Promise<{ 
       },
     }),
     prisma.unit.findMany({
-      where: { buildingId },
+      where: { buildingId, meterOfUnitId: null },
       select: { id: true, projectNumber: true, number: true, ownerName: true },
     }),
   ]);

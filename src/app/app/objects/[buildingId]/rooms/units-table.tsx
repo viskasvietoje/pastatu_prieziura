@@ -115,10 +115,14 @@ export function UnitsTable({
   const [editingId, setEditingId] = useState<string | null>(null);
   const editingUnit = units.find((u) => u.id === editingId) ?? null;
 
-  const sorted = useMemo(
-    () => [...units].sort((a, b) => compare(sortValue(a, sortKey), sortValue(b, sortKey), sortDir)),
-    [units, sortKey, sortDir]
-  );
+  const [query, setQuery] = useState("");
+  const sorted = useMemo(() => {
+    const q = query.trim().toLowerCase().replace(/[\s-]+/g, "");
+    const norm = (v: string | null | undefined) => v?.toLowerCase().replace(/[\s-]+/g, "") ?? "";
+    return units
+      .filter((u) => !q || [u.number, u.projectNumber, u.ownerName, u.meterNumber].some((v) => norm(v).includes(q)))
+      .sort((a, b) => compare(sortValue(a, sortKey), sortValue(b, sortKey), sortDir));
+  }, [units, sortKey, sortDir, query]);
 
   function toggleSort(key: SortKey) {
     if (key === sortKey) {
@@ -131,6 +135,18 @@ export function UnitsTable({
 
   return (
     <>
+      <div className="filters">
+        <div className="field">
+          <label htmlFor="units-search">Paieška</label>
+          <input
+            id="units-search"
+            type="search"
+            placeholder="Buto nr., savininkas arba skaitliukas"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+      </div>
       <div className="scroll">
         <table className="units-cards">
           <thead>

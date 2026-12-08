@@ -21,7 +21,8 @@ export default async function RoomsPage({
 
   await syncCurrentOccupants({ buildingId });
   const units = await prisma.unit.findMany({
-    where: { buildingId },
+    // Extra meters of a merged flat (D2-32) are only in Rodmenys.
+    where: { buildingId, meterOfUnitId: null },
     include: {
       occupants: {
         select: { id: true, fromYear: true, fromMonth: true, occupancyStatus: true, name: true, invoiceEmail: true },

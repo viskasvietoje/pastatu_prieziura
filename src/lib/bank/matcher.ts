@@ -48,7 +48,7 @@ export async function loadPayerMatcher(organizationId: string, buildingIds: "all
   const building = { organizationId, ...(buildingIds === "all" ? {} : { id: { in: buildingIds } }) };
   const [units, aliases] = await Promise.all([
     prisma.unit.findMany({
-      where: { building },
+      where: { building, meterOfUnitId: null },
       select: {
         id: true,
         buildingId: true,

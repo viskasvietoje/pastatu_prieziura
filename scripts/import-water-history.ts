@@ -191,11 +191,13 @@ async function main() {
     const squash = (v: string) => v.toUpperCase().replace(/[^A-Z0-9А-Я]/g, "");
     for (const one of wanted) {
       const id = unitBy.get(one);
-      const mine = rows.filter((r) => r.code === one).sort((a, b) => a.year * 12 + a.month - (b.year * 12 + b.month));
+      // With --alias the flat's rows come under the other code (D3-42 → D3-41).
+      const sameUnit = (code: string | null) => code === one || (!!id && !!code && unitBy.get(code) === id);
+      const mine = rows.filter((r) => sameUnit(r.code)).sort((a, b) => a.year * 12 + a.month - (b.year * 12 + b.month));
       console.log(`\n${one}: ${id ? "sistemoje yra" : "SISTEMOJE NERASTAS"}, lape ${mine.length} mėn.`);
       // Which sheet rows went to this unit, and rows that look like it but went elsewhere.
       const look = squash(one);
-      const hits = parsed.trace.filter((t) => t.code === one || t.cells.some((c) => squash(c).includes(look)));
+      const hits = parsed.trace.filter((t) => sameUnit(t.code) || t.cells.some((c) => squash(c).includes(look)));
       for (const t of hits) {
         const cells = t.cells.map((c, i) => (c ? `${colName(i)}=${JSON.stringify(c)}` : "")).filter(Boolean).join(" ");
         console.log(`  lapo eil. ${t.row} → ${t.code ?? "neatpažinta"}: ${cells}`);

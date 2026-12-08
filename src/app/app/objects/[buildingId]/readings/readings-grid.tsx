@@ -231,9 +231,13 @@ export function ReadingsGrid({
     setSort((s) => (s.key === key ? { key, dir: s.dir === 1 ? -1 : 1 } : { key, dir: 1 }));
   }
 
+  const [query, setQuery] = useState("");
   const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase().replace(/[\s-]+/g, "");
     const rows = units.filter(
       (u) =>
+        (!q ||
+          [u.number, u.projectNumber, u.meterOfLabel].some((v) => v?.toLowerCase().replace(/[\s-]+/g, "").includes(q))) &&
         (statusFilter === "all" || rowState(u) === statusFilter) &&
         (sectionFilter === "all" || sectionOf(u) === sectionFilter)
     );
@@ -246,7 +250,7 @@ export function ReadingsGrid({
       }
       return naturalCompare(unitLabel(a), unitLabel(b)) * sort.dir;
     });
-  }, [units, statusFilter, sectionFilter, sort, stateSnapshot]);
+  }, [units, statusFilter, sectionFilter, sort, stateSnapshot, query]);
 
   const sections = useMemo(
     () => [...new Set(units.map(sectionOf).filter((x): x is string => x !== null))].sort(naturalCompare),
@@ -353,6 +357,16 @@ export function ReadingsGrid({
             years={years}
             isLocked={isLocked}
             onChange={(y, m) => navigate({ year: String(y), month: String(m) })}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="readings-search">Paieška</label>
+          <input
+            id="readings-search"
+            type="search"
+            placeholder="Buto nr."
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
           />
         </div>
         {sections.length > 0 && (

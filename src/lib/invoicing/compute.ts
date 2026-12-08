@@ -286,7 +286,21 @@ export async function computeInvoiceDrafts(
     }),
   ]);
 
-  const invoiced = units.filter((u) => !u.meterOfUnitId && invoicedFor(u, year, month)).sort((a, b) => natural(a.projectNumber ?? a.number, b.projectNumber ?? b.number));
+  // Units rented out by a rent-only company (UAB E47): its rent invoice is the only one.
+  const rentOnly = await prisma.rentAgreement.findMany({
+    where: {
+      buildingId,
+      active: true,
+      companyId: { not: company.id },
+      company: { rentEnabled: true, seriesRented: null, seriesSold: null },
+      OR: [{ fromMonth: null }, { fromMonth: { lte: ym } }],
+      AND: [{ OR: [{ toMonth: null }, { toMonth: { gte: ym } }] }],
+    },
+    select: { unitId: true },
+  });
+  const takenOver = new Set(rentOnly.map((a) => a.unitId));
+  const writtenHere = new Set(existingInvoices.map((i) => i.unitId));
+  const invoiced = units.filter((u) => !u.meterOfUnitId && invoicedFor(u, year, month) && (!takenOver.has(u.id) || writtenHere.has(u.id))).sort((a, b) => natural(a.projectNumber ?? a.number, b.projectNumber ?? b.number));
   // Extra meters of merged units (D2-32 with D2-31): their water goes on the main unit's invoice.
   const extraMetersOf = new Map<string, typeof units>();
   for (const x of units) {
