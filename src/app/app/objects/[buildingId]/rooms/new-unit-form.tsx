@@ -5,16 +5,18 @@ import { createUnitAction } from "@/lib/actions/unit-actions";
 import type { ActionResult } from "@/lib/actions/building-actions";
 import { CloseIcon, PlusIcon } from "@/components/icons";
 import { UnitFields } from "./unit-fields";
-import type { OptionalService } from "./units-table";
+import type { InvoiceCompany, OptionalService } from "./units-table";
 
 export function NewUnitForm({
   buildingId,
   rentEnabled = false,
   optionalServices = [],
+  invoiceCompanies = [],
 }: {
   buildingId: string;
   rentEnabled?: boolean;
   optionalServices?: OptionalService[];
+  invoiceCompanies?: InvoiceCompany[];
 }) {
   const [open, setOpen] = useState(false);
   const [state, formAction, pending] = useActionState<ActionResult, FormData>(
@@ -54,7 +56,7 @@ export function NewUnitForm({
 
             <form action={formAction}>
               <input type="hidden" name="buildingId" value={buildingId} />
-              <UnitFields rentEnabled={rentEnabled} optionalServices={optionalServices} />
+              <UnitFields rentEnabled={rentEnabled} optionalServices={optionalServices} invoiceCompanies={invoiceCompanies} />
 
               <div className="uf-actions">
                 <button type="button" className="btn" onClick={() => setOpen(false)}>

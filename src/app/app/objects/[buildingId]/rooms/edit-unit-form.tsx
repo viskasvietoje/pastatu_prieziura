@@ -7,17 +7,19 @@ import type { ActionResult } from "@/lib/actions/building-actions";
 import { CloseIcon, TrashIcon } from "@/components/icons";
 import { UnitFields } from "./unit-fields";
 import { OccupantsSection } from "./occupants-section";
-import type { OptionalService, UnitRow } from "./units-table";
+import type { InvoiceCompany, OptionalService, UnitRow } from "./units-table";
 
 export function EditUnitForm({
   unit,
   onClose,
   rentEnabled = false,
   optionalServices = [],
+  invoiceCompanies = [],
 }: {
   unit: UnitRow;
   rentEnabled?: boolean;
   optionalServices?: OptionalService[];
+  invoiceCompanies?: InvoiceCompany[];
   buildingId: string;
   onClose: () => void;
 }) {
@@ -68,7 +70,7 @@ export function EditUnitForm({
         {(state.error || deleteError) && <div className="auth-error">{state.error ?? deleteError}</div>}
 
         <form action={formAction}>
-          <UnitFields defaults={unit} rentEnabled={rentEnabled} optionalServices={optionalServices} />
+          <UnitFields defaults={unit} rentEnabled={rentEnabled} optionalServices={optionalServices} invoiceCompanies={invoiceCompanies} />
 
           <div className="uf-actions">
             <button type="button" className="btn danger" style={{ marginRight: "auto" }} onClick={() => void remove()} disabled={deleting}>

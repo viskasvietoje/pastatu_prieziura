@@ -236,13 +236,20 @@ export async function saveRentTermsAction(
 export type SeriesInfo = { series: string; written: number | null; carried: number | null };
 
 /** The company's series with their last numbers (the „Numeracija“ dialog). */
-export async function numberingAction(t: { buildingId: string; companyId: string; kind: InvoiceKind }): Promise<{ error?: string; series?: SeriesInfo[]; rentSeriesNoVat?: string | null; rentSeriesVat?: string | null }> {
+export type UtilitiesSetup = { seriesRented: string | null; seriesSold: string | null; vatRented: number | null; vatSold: number | null; onlyTicked: boolean };
+
+export async function numberingAction(t: { buildingId: string; companyId: string; kind: InvoiceKind }): Promise<{ error?: string; series?: SeriesInfo[]; rentSeriesNoVat?: string | null; rentSeriesVat?: string | null; utilities?: UtilitiesSetup }> {
   const g = await guard({ ...t, year: 2000, month: 1 }, false);
   if ("error" in g) return g;
   const c = g.company;
   const names = (t.kind === "RENT" ? [c.rentSeriesNoVat, c.rentSeriesVat] : [c.seriesRented, c.seriesSold]).filter((x): x is string => !!x);
   const series = await Promise.all([...new Set(names)].map(async (n) => ({ series: n, ...(await lastNumber(c.id, n)) })));
-  return { series, rentSeriesNoVat: c.rentSeriesNoVat, rentSeriesVat: c.rentSeriesVat };
+  return {
+    series,
+    rentSeriesNoVat: c.rentSeriesNoVat,
+    rentSeriesVat: c.rentSeriesVat,
+    utilities: { seriesRented: c.seriesRented, seriesSold: c.seriesSold, vatRented: c.vatRented, vatSold: c.vatSold, onlyTicked: c.utilitiesRentedOnly },
+  };
 }
 
 /**
@@ -252,7 +259,7 @@ export async function numberingAction(t: { buildingId: string; companyId: string
  */
 export async function saveNumberingAction(
   t: { buildingId: string; companyId: string; kind: InvoiceKind },
-  input: { last: Record<string, number | null>; rentSeriesNoVat?: string | null; rentSeriesVat?: string | null },
+  input: { last: Record<string, number | null>; rentSeriesNoVat?: string | null; rentSeriesVat?: string | null; utilities?: UtilitiesSetup },
 ): Promise<{ error?: string }> {
   const g = await guard({ ...t, year: 2000, month: 1 }, true);
   if ("error" in g) return g;
@@ -273,6 +280,27 @@ export async function saveNumberingAction(
     }
     await prisma.company.update({ where: { id: c.id }, data: { rentSeriesNoVat: a, rentSeriesVat: b } });
     names = [a, b].filter((x): x is string => !!x);
+  } else if (input.utilities) {
+    // Utilities series and VAT (for units rented out / sold), and whether the
+    // company writes only for units ticked for it in their settings.
+    const u = input.utilities;
+    const a = (u.seriesRented ?? "").trim().toUpperCase() || null;
+    const b = (u.seriesSold ?? "").trim().toUpperCase() || null;
+    if ((a && !SERIES.test(a)) || (b && !SERIES.test(b))) return { error: "Serija — tik raidės ir skaičiai (iki 12)." };
+    const rentTaken = [c.rentSeriesNoVat, c.rentSeriesVat].filter(Boolean);
+    if ((a && rentTaken.includes(a)) || (b && rentTaken.includes(b))) return { error: "Ši serija jau naudojama nuomos sąskaitoms." };
+    const vatOk = (v: number | null) => v === null || v === 0 || v === 21;
+    if (!vatOk(u.vatRented) || !vatOk(u.vatSold)) return { error: "PVM — 0 arba 21 %." };
+    if ((a && u.vatRented === null) || (b && u.vatSold === null)) return { error: "Nurodykite serijos PVM." };
+    for (const [old, now] of [[c.seriesRented, a], [c.seriesSold, b]] as const) {
+      if (old && old !== now && (await prisma.invoice.count({ where: { companyId: c.id, series: old } })) > 0)
+        return { error: `Serija ${old} jau turi sąskaitų — jos pakeisti negalima.` };
+    }
+    await prisma.company.update({
+      where: { id: c.id },
+      data: { seriesRented: a, seriesSold: b, vatRented: a ? u.vatRented : null, vatSold: b ? u.vatSold : null, utilitiesRentedOnly: u.onlyTicked },
+    });
+    names = [...new Set([a, b].filter((x): x is string => !!x))];
   } else {
     names = [c.seriesRented, c.seriesSold].filter((x): x is string => !!x);
   }
@@ -296,7 +324,11 @@ export async function saveNumberingAction(
   await logAction(
     actorOf(g.user),
     "invoice.numbering",
-    `${c.name}${t.kind === "RENT" ? " (nuoma)" : ""}: numeracija — ${changes.join(", ") || "serijos pakeistos"}${t.kind === "RENT" ? ` (0 % PVM: ${input.rentSeriesNoVat || "—"}, 21 % PVM: ${input.rentSeriesVat || "—"})` : ""}`,
+    `${c.name}${t.kind === "RENT" ? " (nuoma)" : ""}: numeracija — ${changes.join(", ") || "serijos pakeistos"}${t.kind === "RENT" ? ` (0 % PVM: ${input.rentSeriesNoVat || "—"}, 21 % PVM: ${input.rentSeriesVat || "—"})` : ""}${
+      input.utilities
+        ? ` (nuomojami: ${input.utilities.seriesRented || "—"} ${input.utilities.vatRented ?? "—"} %, parduoti: ${input.utilities.seriesSold || "—"} ${input.utilities.vatSold ?? "—"} %${input.utilities.onlyTicked ? ", tik pažymėtiems butams" : ""})`
+        : ""
+    }`,
     { entityType: "building", entityId: t.buildingId },
   );
   refresh(t.buildingId);

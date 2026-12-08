@@ -107,6 +107,7 @@ export type CompanyForInvoices = {
   vatRented: number | null;
   vatSold: number | null;
   rentEnabled: boolean;
+  utilitiesRentedOnly: boolean;
   rentSeriesNoVat: string | null;
   rentSeriesVat: string | null;
 };
@@ -128,6 +129,7 @@ export const COMPANY_INVOICE_FIELDS = {
   vatRented: true,
   vatSold: true,
   rentEnabled: true,
+  utilitiesRentedOnly: true,
   rentSeriesNoVat: true,
   rentSeriesVat: true,
 } as const;
@@ -274,33 +276,44 @@ export async function computeInvoiceDrafts(
     buildingFinance(buildingId, company.id, new Date(), "UTILITIES"),
   ]);
   const ym = `${year}-${String(month).padStart(2, "0")}`;
+  // A company writing utilities only for ticked units (UAB E47) uses
+  // the services and extra lines of the building's main company, when it has none of its own.
+  let priceSource = company.id;
+  if (company.utilitiesRentedOnly && (await prisma.companyService.count({ where: { companyId: company.id, active: true } })) === 0) {
+    const main = await prisma.company.findFirst({
+      where: {
+        id: { not: company.id },
+        utilitiesRentedOnly: false,
+        OR: [{ seriesRented: { not: null } }, { seriesSold: { not: null } }],
+        services: { some: { active: true } },
+        organization: { buildings: { some: { id: buildingId } } },
+        AND: [{ OR: [{ buildingId: null }, { buildingId }] }],
+      },
+      orderBy: [{ buildingId: { sort: "desc", nulls: "last" } }, { sortOrder: "asc" }],
+      select: { id: true },
+    });
+    if (main) priceSource = main.id;
+  }
   const [catalogue, extras] = await Promise.all([
     prisma.companyService.findMany({
-      where: { companyId: company.id, active: true },
+      where: { companyId: priceSource, active: true },
       orderBy: { sortOrder: "asc" },
     }),
     // Extra lines for this month (Tarifai → „+“), after the company's own.
     prisma.extraCharge.findMany({
-      where: { buildingId, companyId: company.id, fromMonth: { lte: ym }, toMonth: { gte: ym } },
+      where: { buildingId, companyId: priceSource, fromMonth: { lte: ym }, toMonth: { gte: ym } },
       orderBy: { createdAt: "asc" },
     }),
   ]);
 
-  // Units rented out by a rent-only company (UAB E47): its rent invoice is the only one.
-  const rentOnly = await prisma.rentAgreement.findMany({
-    where: {
-      buildingId,
-      active: true,
-      companyId: { not: company.id },
-      company: { rentEnabled: true, seriesRented: null, seriesSold: null },
-      OR: [{ fromMonth: null }, { fromMonth: { lte: ym } }],
-      AND: [{ OR: [{ toMonth: null }, { toMonth: { gte: ym } }] }],
-    },
-    select: { unitId: true },
-  });
-  const takenOver = new Set(rentOnly.map((a) => a.unitId));
+  // „Sąskaitą rašo“ ticks in the unit settings: who writes the unit's utilities
+  // invoice. With nothing ticked, the usual companies (not „only ticked units“ ones).
   const writtenHere = new Set(existingInvoices.map((i) => i.unitId));
-  const invoiced = units.filter((u) => !u.meterOfUnitId && invoicedFor(u, year, month) && (!takenOver.has(u.id) || writtenHere.has(u.id))).sort((a, b) => natural(a.projectNumber ?? a.number, b.projectNumber ?? b.number));
+  const writesFor = (u: { id: string; invoiceCompanyIds: string[] }) =>
+    writtenHere.has(u.id) || (u.invoiceCompanyIds.length ? u.invoiceCompanyIds.includes(company.id) : !company.utilitiesRentedOnly);
+  const invoiced = units
+    .filter((u) => !u.meterOfUnitId && invoicedFor(u, year, month) && writesFor(u))
+    .sort((a, b) => natural(a.projectNumber ?? a.number, b.projectNumber ?? b.number));
   // Extra meters of merged units (D2-32 with D2-31): their water goes on the main unit's invoice.
   const extraMetersOf = new Map<string, typeof units>();
   for (const x of units) {
@@ -324,8 +337,9 @@ export async function computeInvoiceDrafts(
     if (status === "VACANT") continue; // „Parduodamas“ — sąskaitos nerašomos
 
     const issues: InvoiceIssue[] = [];
-    const series = status === "RENTED" ? company.seriesRented : company.seriesSold;
-    const vatRate = status === "RENTED" ? company.vatRented : company.vatSold;
+    // A company writing only ticked units' utilities may have one series for all of them.
+    const series = (status === "RENTED" ? company.seriesRented : company.seriesSold) ?? (company.utilitiesRentedOnly ? (company.seriesRented ?? company.seriesSold) : null);
+    const vatRate = (status === "RENTED" ? company.vatRented : company.vatSold) ?? (company.utilitiesRentedOnly ? (company.vatRented ?? company.vatSold) : null);
     if (!series || vatRate === null) {
       issues.push({ tone: "err", text: `${company.name}: ${status === "RENTED" ? "nuomojamiems" : "parduotiems"} butams serija / PVM nenustatyti` });
     }

@@ -199,6 +199,13 @@ export function BillingView({
           markedLabel="išsiųsta"
           onChange={(p) => go({ period: p })}
         />
+        {!companyConfigured && companyId && canManage && (
+          <div className="finance-actions">
+            <button type="button" className="btn" onClick={() => setNumbering(true)} title="Serijos ir nuo kurio numerio tęsiama">
+              Numeracija
+            </button>
+          </div>
+        )}
         {companyConfigured && (
           <div className="finance-actions">
             <button type="button" className="btn" onClick={() => setNumbering(true)} title="Serijos ir nuo kurio numerio tęsiama">
@@ -228,7 +235,7 @@ export function BillingView({
         )}
       </div>
 
-      {!companyConfigured && <div className="panel billing-empty">Šiai įmonei sąskaitų serijos dar nenustatytos — sąskaitos čia neišrašomos.</div>}
+      {!companyConfigured && <div className="panel billing-empty">Šiai įmonei sąskaitų serijos dar nenustatytos — nustatykite jas mygtuku „Numeracija“.</div>}
       {companyConfigured && !emailReady && (
         <div className="billing-banner warn">
           El. pašto siuntimas nesukonfigūruotas ({emailHint}). Sąskaitas galima išrašyti, bet ne išsiųsti.

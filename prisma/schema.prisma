@@ -58,6 +58,8 @@ model Company {
   vatSold        Int?
   /// Rašomos ir nuomos sąskaitos (Sąskaitos → „Nuoma“); serijos: 0 % ir 21 % PVM.
   rentEnabled    Boolean      @default(false)
+  /// Komunalines rašo tik butams, kuriuos pati nuomoja (UAB E47); kitos įmonės tų butų nebeįtraukia.
+  utilitiesRentedOnly Boolean @default(false)
   rentSeriesNoVat String?
   rentSeriesVat  String?
   seriesStarts   InvoiceSeriesStart[]
@@ -249,6 +251,8 @@ model Unit {
 
   /// Ne butas, o kito buto papildomi skaitliukai (sujungti butai, pvz. D2-32 prie D2-31):
   /// rodmenys pildomi kaip įprasta, vanduo skaičiuojamas to buto sąskaitoje.
+  /// Kurios įmonės rašo komunalinių sąskaitą (tuščia — įprastos, t. y. ne „tik pažymėtiems“).
+  invoiceCompanyIds String[] @default([])
   meterOfUnitId String?
   meterOf       Unit?   @relation("ExtraMeters", fields: [meterOfUnitId], references: [id], onDelete: SetNull)
   extraMeters   Unit[]  @relation("ExtraMeters")

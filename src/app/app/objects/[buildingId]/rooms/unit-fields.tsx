@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { monthInputValue } from "@/lib/unit-invoicing";
 import { StatusPicker } from "@/components/status-picker";
 import { OwnerFields } from "@/components/owner-fields";
-import type { OptionalService, UnitRow } from "./units-table";
+import type { InvoiceCompany, OptionalService, UnitRow } from "./units-table";
 
 /**
  * The full set of unit fields, shared by the create and edit forms so the
@@ -16,10 +16,13 @@ export function UnitFields({
   defaults,
   rentEnabled = false,
   optionalServices = [],
+  invoiceCompanies = [],
 }: {
   defaults?: Partial<UnitRow>;
   /** Company lines the unit can be ticked for (e.g. a parking space). */
   optionalServices?: OptionalService[];
+  /** Companies writing utilities here: ticks for who writes this unit's invoice. */
+  invoiceCompanies?: InvoiceCompany[];
   /** The organisation writes rent invoices: a rented unit gets a „Nuomos kaina“ field. */
   rentEnabled?: boolean;
 }) {
@@ -127,6 +130,21 @@ export function UnitFields({
             </div>
           )}
         </div>
+        {issue && invoiceCompanies.length > 1 && (
+          <div className="uf-companies">
+            <span className="muted">Sąskaitą rašo:</span>
+            {invoiceCompanies.map((c) => {
+              const ticked = defaults?.invoiceCompanyIds?.length ? defaults.invoiceCompanyIds.includes(c.id) : c.usual;
+              return (
+                <label key={c.id} className="uf-check">
+                  <input type="hidden" name="invoiceCompanyShown" value={c.id} />
+                  <input type="checkbox" name="invoiceCompany" value={c.id} defaultChecked={ticked} />
+                  {c.name}
+                </label>
+              );
+            })}
+          </div>
+        )}
         <div className="uf-switch-row">
           <label className="vat-toggle" title="Rodmenys privalomi kiekvieną mėnesį">
             <input name="trackElectricity" type="checkbox" role="switch" checked={track} onChange={(e) => setTrack(e.target.checked)} />

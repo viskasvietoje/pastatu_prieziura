@@ -160,6 +160,28 @@ async function saveOptionalServices(unitId: string, buildingId: string, organiza
   return log.length ? log.join("; ") : null;
 }
 
+/**
+ * „Sąskaitą rašo“ ticks: which companies write the unit's utilities invoice.
+ * Ticking just the usual ones (or none) is stored as empty. Returns a log fragment.
+ */
+async function saveInvoiceCompanies(unitId: string, buildingId: string, organizationId: string, formData: FormData): Promise<string | null> {
+  const shown = formData.getAll("invoiceCompanyShown").map(String);
+  if (shown.length === 0) return null;
+  const companies = await prisma.company.findMany({
+    where: { id: { in: shown }, organizationId, OR: [{ buildingId: null }, { buildingId }] },
+    select: { id: true, name: true, utilitiesRentedOnly: true },
+  });
+  const ticked = new Set(formData.getAll("invoiceCompany").map(String));
+  const chosen = companies.filter((c) => ticked.has(c.id));
+  const usual = companies.filter((c) => !c.utilitiesRentedOnly);
+  const same = chosen.length === usual.length && chosen.every((c) => !c.utilitiesRentedOnly);
+  const ids = chosen.length === 0 || same ? [] : chosen.map((c) => c.id);
+  const before = (await prisma.unit.findUnique({ where: { id: unitId }, select: { invoiceCompanyIds: true } }))?.invoiceCompanyIds ?? [];
+  if (before.length === ids.length && before.every((x) => ids.includes(x))) return null;
+  await prisma.unit.update({ where: { id: unitId }, data: { invoiceCompanyIds: ids } });
+  return `Sąskaitą rašo: ${(ids.length ? chosen : usual).map((c) => c.name).join(", ")}`;
+}
+
 const STATUS_LT: Record<string, string> = { VACANT: "Laisvas", RENTED: "Nuoma", SOLD: "Parduotas" };
 const OWNER_TYPE_LT: Record<string, string> = { INDIVIDUAL: "Fizinis asmuo", COMPANY: "Juridinis asmuo" };
 const TYPE_LT: Record<string, string> = { RESIDENTIAL: "Gyvenamoji", COMMERCIAL: "Komercinė" };
@@ -241,10 +263,11 @@ export async function createUnitAction(
   });
   const rentLog = await saveUnitRent(user.organizationId, createdUnit, fields, rentPrice);
   const servicesLog = await saveOptionalServices(createdUnit.id, buildingId, user.organizationId, formData);
+  const companiesLog = await saveInvoiceCompanies(createdUnit.id, buildingId, user.organizationId, formData);
   await logAction(
     actorOf(user),
     "unit.create",
-    `Sukurta patalpa ${fields.projectNumber ?? fields.number} objekte „${building.name}": ${[unitDiff({}, fields), rentLog, servicesLog].filter(Boolean).join("; ")}`,
+    `Sukurta patalpa ${fields.projectNumber ?? fields.number} objekte „${building.name}": ${[unitDiff({}, fields), rentLog, servicesLog, companiesLog].filter(Boolean).join("; ")}`,
     { entityType: "unit", entityId: createdUnit.id }
   );
 
@@ -310,7 +333,8 @@ export async function updateUnitAction(
   }
   const rentLog = await saveUnitRent(user.organizationId, { ...unit, type: fields.type }, fields, rentPrice);
   const servicesLog = await saveOptionalServices(unitId, unit.buildingId, user.organizationId, formData);
-  const changes = [unitDiff(unit, fields), rentLog, servicesLog].filter(Boolean).join("; ");
+  const companiesLog = await saveInvoiceCompanies(unitId, unit.buildingId, user.organizationId, formData);
+  const changes = [unitDiff(unit, fields), rentLog, servicesLog, companiesLog].filter(Boolean).join("; ");
   if (changes) {
     await logAction(
       actorOf(user),

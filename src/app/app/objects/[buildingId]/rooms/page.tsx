@@ -49,6 +49,16 @@ export default async function RoomsPage({
     orderBy: { sortOrder: "asc" },
   });
   const optionalServices = [...new Map(optional.map((o) => [o.service, o])).values()];
+  // Who writes a unit's utilities invoice (ticks in the unit form).
+  const invoiceCompanies = (
+    await prisma.company.findMany({
+      where: buildingCompanies(user.organizationId, buildingId),
+      select: { id: true, name: true, seriesRented: true, seriesSold: true, utilitiesRentedOnly: true },
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    })
+  )
+    .filter((c) => c.utilitiesRentedOnly || c.seriesRented || c.seriesSold)
+    .map((c) => ({ id: c.id, name: c.name, usual: !c.utilitiesRentedOnly }));
   const rows = units.map(({ serviceLines, meterOf, ...u }) => ({
     ...u,
     meterOfLabel: meterOf ? (meterOf.projectNumber ?? meterOf.number) : null,
@@ -65,7 +75,7 @@ export default async function RoomsPage({
         actions={
           <>
             <span className="muted">{units.length} patalpos</span>
-            {user.permissions.canManageUnits && <NewUnitForm buildingId={buildingId} rentEnabled={!!rentCompany} optionalServices={optionalServices} />}
+            {user.permissions.canManageUnits && <NewUnitForm buildingId={buildingId} rentEnabled={!!rentCompany} optionalServices={optionalServices} invoiceCompanies={invoiceCompanies} />}
           </>
         }
       />
@@ -76,7 +86,7 @@ export default async function RoomsPage({
             Šiame objekte dar nėra pridėtų patalpų.
           </div>
         ) : (
-          <UnitsTable units={rows} buildingId={buildingId} canManageUnits={user.permissions.canManageUnits} rentEnabled={!!rentCompany} optionalServices={optionalServices} />
+          <UnitsTable units={rows} buildingId={buildingId} canManageUnits={user.permissions.canManageUnits} rentEnabled={!!rentCompany} optionalServices={optionalServices} invoiceCompanies={invoiceCompanies} />
         )}
 
         <div className="foot" style={{ borderTop: 0, paddingInline: 0 }}>

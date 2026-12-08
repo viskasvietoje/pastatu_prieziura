@@ -3,7 +3,7 @@
 import { useEffect, useId, useState, useTransition } from "react";
 import { CloseIcon } from "@/components/icons";
 import type { InvoiceKind, RentTerms } from "@/lib/invoicing/compute";
-import { numberingAction, saveNumberingAction, saveRentTermsAction, type SeriesInfo } from "@/lib/actions/invoicing-actions";
+import { numberingAction, saveNumberingAction, saveRentTermsAction, type SeriesInfo, type UtilitiesSetup } from "@/lib/actions/invoicing-actions";
 
 const parseEur = (v: string) => {
   const n = Number(v.replace(/\s/g, "").replace(",", "."));
@@ -207,6 +207,7 @@ export function NumberingDialog({
   const [last, setLast] = useState<Record<string, string>>({});
   const [noVat, setNoVat] = useState("");
   const [withVat, setWithVat] = useState("");
+  const [util, setUtil] = useState<UtilitiesSetup | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const rent = kind === "RENT";
@@ -218,11 +219,18 @@ export function NumberingDialog({
       setLast(Object.fromEntries((r.series ?? []).map((s) => [s.series, s.carried === null ? "" : String(s.carried)])));
       setNoVat(r.rentSeriesNoVat ?? "");
       setWithVat(r.rentSeriesVat ?? "");
+      setUtil(r.utilities ?? null);
     });
   }, [buildingId, companyId, kind]);
 
   // Rent series typed now but not saved yet also get a number field.
-  const names = rent ? [...new Set([noVat, withVat].map((x) => x.trim().toUpperCase()).filter(Boolean))] : (series ?? []).map((s) => s.series);
+  const names = [
+    ...new Set(
+      (rent ? [noVat, withVat] : util ? [util.seriesRented ?? "", util.seriesSold ?? ""] : (series ?? []).map((s) => s.series))
+        .map((x) => x.trim().toUpperCase())
+        .filter(Boolean),
+    ),
+  ];
   const info = (n: string) => series?.find((s) => s.series === n) ?? { series: n, written: null, carried: null };
   const next = (n: string) => {
     const typed = last[n]?.trim() ? Number(last[n]) : null;
@@ -239,7 +247,7 @@ export function NumberingDialog({
       out[n] = v ? Number(v) : null;
     }
     startTransition(async () => {
-      const r = await saveNumberingAction({ buildingId, companyId, kind }, rent ? { last: out, rentSeriesNoVat: noVat, rentSeriesVat: withVat } : { last: out });
+      const r = await saveNumberingAction({ buildingId, companyId, kind }, rent ? { last: out, rentSeriesNoVat: noVat, rentSeriesVat: withVat } : { last: out, utilities: util ?? undefined });
       if (r.error) setError(r.error);
       else onSaved();
     });
@@ -272,6 +280,40 @@ export function NumberingDialog({
                   <input id={`${id}-s21`} type="text" value={withVat} onChange={(e) => setWithVat(e.target.value.toUpperCase())} placeholder="nenustatyta" disabled={!canManage} />
                 </div>
               </div>
+            )}
+            {!rent && util && (
+              <>
+                <div className="uf-grid uf-4">
+                  <div className="auth-field">
+                    <label htmlFor={`${id}-sr`}>Serija, nuomojami</label>
+                    <input id={`${id}-sr`} type="text" value={util.seriesRented ?? ""} onChange={(e) => setUtil({ ...util, seriesRented: e.target.value.toUpperCase() })} placeholder="nenustatyta" disabled={!canManage} />
+                  </div>
+                  <div className="auth-field">
+                    <label htmlFor={`${id}-vr`}>PVM, nuomojami</label>
+                    <select id={`${id}-vr`} value={util.vatRented ?? ""} onChange={(e) => setUtil({ ...util, vatRented: e.target.value === "" ? null : Number(e.target.value) })} disabled={!canManage}>
+                      <option value="">—</option>
+                      <option value="0">0 %</option>
+                      <option value="21">21 %</option>
+                    </select>
+                  </div>
+                  <div className="auth-field">
+                    <label htmlFor={`${id}-ss`}>Serija, parduoti</label>
+                    <input id={`${id}-ss`} type="text" value={util.seriesSold ?? ""} onChange={(e) => setUtil({ ...util, seriesSold: e.target.value.toUpperCase() })} placeholder="nenustatyta" disabled={!canManage} />
+                  </div>
+                  <div className="auth-field">
+                    <label htmlFor={`${id}-vs`}>PVM, parduoti</label>
+                    <select id={`${id}-vs`} value={util.vatSold ?? ""} onChange={(e) => setUtil({ ...util, vatSold: e.target.value === "" ? null : Number(e.target.value) })} disabled={!canManage}>
+                      <option value="">—</option>
+                      <option value="0">0 %</option>
+                      <option value="21">21 %</option>
+                    </select>
+                  </div>
+                </div>
+                <label className="uf-check">
+                  <input type="checkbox" checked={util.onlyTicked} onChange={(e) => setUtil({ ...util, onlyTicked: e.target.checked })} disabled={!canManage} />
+                  Rašo tik butams, kuriems ši įmonė pažymėta („Patalpos“ → „Sąskaitą rašo“)
+                </label>
+              </>
             )}
             {names.length === 0 && <p className="muted small-note">Serijų dar nėra.</p>}
             {names.length > 0 && (
