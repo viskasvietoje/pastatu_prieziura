@@ -42,9 +42,9 @@ export default async function RoomsPage({
     ? await prisma.rentAgreement.findMany({ where: { buildingId, companyId: rentCompany.id }, select: { unitId: true, amountMilli: true } })
     : [];
   const rentOf = new Map(rents.map((r) => [r.unitId, r.amountMilli]));
-  // Services a unit can be ticked for (e.g. „Parkavimo vietos priežiūra“): the companies' lines billed to units that have them.
+  // Services a unit can be ticked for (e.g. „Parkavimo vietos priežiūra“, water by meter): the companies' lines billed to units that have them.
   const optional = await prisma.companyService.findMany({
-    where: { active: true, scope: "UNIT_LINE", basis: { not: "CONSUMPTION" }, company: buildingCompanies(user.organizationId, buildingId) },
+    where: { active: true, scope: "UNIT_LINE", company: buildingCompanies(user.organizationId, buildingId) },
     select: { service: true, name: true },
     orderBy: { sortOrder: "asc" },
   });

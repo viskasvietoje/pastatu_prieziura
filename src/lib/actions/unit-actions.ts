@@ -140,7 +140,10 @@ async function saveOptionalServices(unitId: string, buildingId: string, organiza
   for (const cs of [...new Map(catalogue.map((c) => [c.service, c])).values()]) {
     if (ticked.has(cs.service) && !have.has(cs.service)) {
       await prisma.unitServiceLine.create({
-        data: { unitId, service: cs.service, name: cs.name, unitLabel: cs.unitLabel, kind: "INDIVIDUAL", quantity: 1, sortOrder: cs.sortOrder },
+        data:
+          cs.basis === "CONSUMPTION"
+            ? { unitId, service: cs.service, name: cs.name, unitLabel: cs.unitLabel, kind: "COMMON", sortOrder: cs.sortOrder }
+            : { unitId, service: cs.service, name: cs.name, unitLabel: cs.unitLabel, kind: "INDIVIDUAL", quantity: 1, sortOrder: cs.sortOrder },
       });
       log.push(`${cs.name}: taip`);
     } else if (!ticked.has(cs.service) && have.has(cs.service)) {
