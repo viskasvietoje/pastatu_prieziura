@@ -40,6 +40,8 @@ export type EsoUnmatched = {
   meterNumber: string | null;
   to: number | null;
   difference: number | null;
+  /** Recognised unit / meter of an object whose readings could not be read. */
+  knownAs?: string;
 };
 
 /** The month's ESO bill, for the electricity price (Tarifai). Amounts with VAT. */
@@ -231,12 +233,19 @@ async function previewFromText(buildingId: string, text: string, fileName: strin
     });
   }
   for (const u of statement.unreadable) {
-    unmatched.push({ ...u, meterNumber: null, to: null, difference: null });
+    const unit = byMeter.get(meterKey(u.objectNr));
+    const meter = !unit ? meterByObject.get(u.objectNr) : undefined;
+    const knownAs = unit ? (unit.projectNumber ?? unit.number) : meter?.name;
+    unmatched.push({ ...u, meterNumber: null, to: null, difference: null, ...(knownAs ? { knownAs } : {}) });
   }
 
   rows.sort((a, b) => a.unitLabel.localeCompare(b.unitLabel, "lt", { numeric: true }));
 
   const used = new Set(rows.map((r) => r.unitId));
+  for (const u of statement.unreadable) {
+    const unit = byMeter.get(meterKey(u.objectNr));
+    if (unit) used.add(unit.id);
+  }
   const natural = (a: { label: string }, b: { label: string }) => a.label.localeCompare(b.label, "lt", { numeric: true });
   const candidates: NonNullable<EsoPreview["candidates"]> = unmatched.length
     ? [

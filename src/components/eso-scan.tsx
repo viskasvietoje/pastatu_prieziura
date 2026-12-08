@@ -290,8 +290,8 @@ function StatementCard({
       {statement.unmatched && statement.unmatched.length > 0 && (
         <div className="eso-unmatched">
           <button type="button" className="link-btn" onClick={() => setShowUnmatched((v) => !v)}>
-            {showUnmatched ? "▾" : "▸"} Nepriskirti objektai ({statement.unmatched.length}) — laiptinės, įvadai ar
-            butai, kurių nėra šiame objekte
+            {showUnmatched ? "▾" : "▸"} Nepriskirti objektai ir be rodmenų ({statement.unmatched.length}) — laiptinės,
+            įvadai, butai, kurių nėra šiame objekte
           </button>
           {showUnmatched && (
             <ul>
@@ -304,7 +304,13 @@ function StatementCard({
                     {u.meterNumber ? ` · ${u.meterNumber}` : ""}
                     {u.to !== null ? ` · iki ${fmt(u.to)}, skirtumas ${fmt(u.difference)}` : " · rodmenų nerasta"}
                   </span>
-                  {onReload && candidates.length > 0 && (
+                  {u.knownAs && (
+                    <span className="eso-known">
+                      {" "}
+                      → atpažinta: <strong>{u.knownAs}</strong>, bet išklotinėje nėra šio objekto rodmenų (įveskite ranka)
+                    </span>
+                  )}
+                  {onReload && candidates.length > 0 && !u.knownAs && (
                     <span className="eso-assign">
                       <select
                         aria-label={`Kam priskirti objektą ${u.objectNr}`}
