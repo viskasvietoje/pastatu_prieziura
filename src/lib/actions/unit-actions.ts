@@ -61,7 +61,25 @@ function parseUnitFields(formData: FormData) {
     trackElectricity: formData.get("trackElectricity") === "on",
     issueInvoice: formData.get("issueInvoice") === "on",
     ...invoicePeriod(formData),
+    ...emailFields(formData),
   } as const;
+}
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** The invoice e-mail and its copies (BCC), when the form has them. */
+function emailFields(formData: FormData): { invoiceEmail?: string | null; bccEmails?: string[] } {
+  if (!formData.get("emailsShown")) return {};
+  const split = (v: FormDataEntryValue | null) => String(v ?? "").split(/[,;\s]+/).filter(Boolean);
+  const invoiceEmail = split(formData.get("invoiceEmail")).join(", ") || null;
+  const bccEmails = [...new Set(formData.getAll("bccEmail").flatMap(split))];
+  return { invoiceEmail, bccEmails };
+}
+
+/** An e-mail that does not look like one (for the form's error), or null. */
+function badEmail(fields: { invoiceEmail?: string | null; bccEmails?: string[] }): string | null {
+  const all = [...(fields.invoiceEmail ?? "").split(", ").filter(Boolean), ...(fields.bccEmails ?? [])];
+  return all.find((e) => !EMAIL.test(e)) ?? null;
 }
 
 /** „Nuomos kaina“ from the unit form: undefined = no field / left empty, null = invalid. */
@@ -215,6 +233,12 @@ function unitDiff(before: Partial<Record<keyof UnitFields, unknown>>, after: Uni
     { label: "Savininko tipas", from: OWNER_TYPE_LT[String(before.ownerType)], to: OWNER_TYPE_LT[after.ownerType] },
     { label: "Įmonės kodas", from: before.ownerCompanyCode, to: after.ownerCompanyCode },
     { label: "PVM kodas", from: before.ownerVatCode, to: after.ownerVatCode },
+    { label: "El. paštas", from: before.invoiceEmail, to: after.invoiceEmail },
+    {
+      label: "Kopija (BCC)",
+      from: before.bccEmails === undefined ? undefined : (before.bccEmails as string[]).join(", ") || null,
+      to: after.bccEmails === undefined ? undefined : after.bccEmails.join(", ") || null,
+    },
     { label: "Registro nr.", from: before.registryNumber, to: after.registryNumber },
     { label: "Unikalus nr.", from: before.uniqueNumber, to: after.uniqueNumber },
     { label: "Skaitliuko nr.", from: before.meterNumber, to: after.meterNumber },
@@ -263,6 +287,8 @@ export async function createUnitAction(
   }
   const periodError = invoicePeriodError(fields);
   if (periodError) return { error: periodError };
+  const wrongEmail = badEmail(fields);
+  if (wrongEmail) return { error: `Neteisingas el. pašto adresas: ${wrongEmail}` };
   if (rentPrice === null) return { error: "Neteisinga nuomos kaina." };
 
   const existing = await prisma.unit.findUnique({
@@ -316,6 +342,8 @@ export async function updateUnitAction(
   }
   const periodError = invoicePeriodError(fields);
   if (periodError) return { error: periodError };
+  const wrongEmail = badEmail(fields);
+  if (wrongEmail) return { error: `Neteisingas el. pašto adresas: ${wrongEmail}` };
   if (rentPrice === null) return { error: "Neteisinga nuomos kaina." };
 
   const clash = await prisma.unit.findUnique({
@@ -342,6 +370,7 @@ export async function updateUnitAction(
         ownerType: fields.ownerType,
         companyCode: fields.ownerCompanyCode,
         vatCode: fields.ownerVatCode,
+        ...(fields.invoiceEmail !== undefined ? { invoiceEmail: fields.invoiceEmail, bccEmails: fields.bccEmails ?? [] } : {}),
       },
     });
   }

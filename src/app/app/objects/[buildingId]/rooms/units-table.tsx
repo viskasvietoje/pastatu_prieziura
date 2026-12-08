@@ -31,6 +31,8 @@ export type UnitRow = {
   registryNumber: string | null;
   uniqueNumber: string | null;
   invoiceEmail: string | null;
+  /** Copies (BCC) of the unit's invoices. */
+  bccEmails?: string[];
   occupants: OccupantRow[];
   /** Monthly rent without VAT (rent terms of the rent-invoicing company), if set. */
   rentAmountMilli?: number | null;

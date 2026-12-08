@@ -93,6 +93,7 @@ export function UnitFields({
             ownerVatCode: defaults?.ownerVatCode,
           }}
         />
+        <EmailFields invoiceEmail={defaults?.invoiceEmail ?? null} bccEmails={defaults?.bccEmails ?? []} />
       </section>
 
       <section>
@@ -202,6 +203,78 @@ export function UnitFields({
           </div>
         </div>
       </section>
+    </div>
+  );
+}
+
+/** Where the unit's invoices are e-mailed: the recipient and any copies (BCC). */
+function EmailFields({ invoiceEmail, bccEmails }: { invoiceEmail: string | null; bccEmails: string[] }) {
+  const id = useId();
+  const [main, setMain] = useState(invoiceEmail ?? "");
+  // Each copy with a key of its own, so removing one keeps the others' inputs.
+  const [copies, setCopies] = useState(() => bccEmails.map((e, i) => ({ key: i, value: e })));
+  const [next, setNext] = useState(bccEmails.length);
+
+  return (
+    <div className="uf-emails">
+      <input type="hidden" name="emailsShown" value="1" />
+      <div className="auth-field">
+        <label htmlFor={`${id}-email`}>El. paštas sąskaitoms</label>
+        <div className="uf-email-row">
+          <input
+            id={`${id}-email`}
+            name="invoiceEmail"
+            type="text"
+            inputMode="email"
+            autoComplete="off"
+            placeholder="vardas@pastas.lt"
+            value={main}
+            onChange={(e) => setMain(e.target.value)}
+          />
+          {main && (
+            <button type="button" className="link-btn uf-email-del" aria-label="Ištrinti el. paštą" title="Ištrinti" onClick={() => setMain("")}>
+              ×
+            </button>
+          )}
+        </div>
+      </div>
+      {copies.map((c, i) => (
+        <div className="auth-field" key={c.key}>
+          <label htmlFor={`${id}-bcc-${c.key}`}>Kopija (BCC)</label>
+          <div className="uf-email-row">
+            <input
+              id={`${id}-bcc-${c.key}`}
+              name="bccEmail"
+              type="text"
+              inputMode="email"
+              autoComplete="off"
+              placeholder="vardas@pastas.lt"
+              value={c.value}
+              autoFocus={c.key >= bccEmails.length && i === copies.length - 1}
+              onChange={(e) => setCopies((xs) => xs.map((x) => (x.key === c.key ? { ...x, value: e.target.value } : x)))}
+            />
+            <button
+              type="button"
+              className="link-btn uf-email-del"
+              aria-label="Ištrinti kopiją"
+              title="Ištrinti"
+              onClick={() => setCopies((xs) => xs.filter((x) => x.key !== c.key))}
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      ))}
+      <button
+        type="button"
+        className="btn small uf-email-add"
+        onClick={() => {
+          setCopies((xs) => [...xs, { key: next, value: "" }]);
+          setNext((n) => n + 1);
+        }}
+      >
+        + Kopija (BCC)
+      </button>
     </div>
   );
 }

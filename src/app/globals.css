@@ -501,6 +501,12 @@ input.reading.legacy{color:#9a6d0b;background:#fffaf0;border-style:dashed}
 .uf-owner .uf-seg{flex-wrap:nowrap;padding-bottom:3px}
 .unit-form .company-fields{gap:12px}
 .unit-form .uf-rent{max-width:260px}
+.uf-emails{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.uf-emails .auth-field{width:100%;max-width:420px;margin:0}
+.uf-email-row{display:flex;align-items:center;gap:6px}
+.uf-email-row input{flex:1;min-width:0}
+.uf-email-del{font-size:20px;line-height:1;padding:0 6px;color:#8a94a3}
+.uf-email-del:hover{color:#c0392b}
 .uf-switch-row{display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap;min-height:38px}
 .uf-switch-row .vat-toggle{min-width:160px}
 .uf-inline{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
