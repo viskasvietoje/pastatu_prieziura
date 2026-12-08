@@ -135,10 +135,16 @@ async function saveOptionalServices(unitId: string, buildingId: string, organiza
     },
     orderBy: { sortOrder: "asc" },
   });
-  const have = new Set((await prisma.unitServiceLine.findMany({ where: { unitId }, select: { service: true } })).map((l) => l.service));
+  const lines = await prisma.unitServiceLine.findMany({ where: { unitId }, select: { service: true, active: true } });
+  // A line switched off (e.g. imported as inactive) counts as not ticked; ticking it turns it back on.
+  const have = new Set(lines.filter((l) => l.active).map((l) => l.service));
+  const inactive = new Set(lines.filter((l) => !l.active).map((l) => l.service));
   const log: string[] = [];
   for (const cs of [...new Map(catalogue.map((c) => [c.service, c])).values()]) {
-    if (ticked.has(cs.service) && !have.has(cs.service)) {
+    if (ticked.has(cs.service) && !have.has(cs.service) && inactive.has(cs.service)) {
+      await prisma.unitServiceLine.updateMany({ where: { unitId, service: cs.service }, data: { active: true } });
+      log.push(`${cs.name}: taip`);
+    } else if (ticked.has(cs.service) && !have.has(cs.service)) {
       await prisma.unitServiceLine.create({
         data:
           cs.basis === "CONSUMPTION"
