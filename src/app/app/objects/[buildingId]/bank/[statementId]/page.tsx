@@ -42,6 +42,21 @@ export default async function BankStatementPage({ params }: { params: Promise<{ 
     }),
   ]);
   const byKey = new Map(payments.map((p) => [p.dedupeKey!, p]));
+  // Uploaded under the wrong tab: other companies it can still be moved to.
+  const recordedHere = await prisma.payment.count({ where: { bankStatementId: st.id } });
+  const moveTo = recordedHere
+    ? []
+    : (
+        await prisma.company.findMany({
+          where: {
+            organizationId: user.organizationId,
+            id: { not: st.companyId },
+            ...(user.accessibleBuildingIds === "all" ? {} : { OR: [{ buildingId: null }, { buildingId: { in: user.accessibleBuildingIds } }] }),
+          },
+          select: { id: true, name: true, building: { select: { name: true } } },
+          orderBy: [{ name: "asc" }],
+        })
+      ).map((c) => ({ id: c.id, label: c.building ? `${c.name} (${c.building.name})` : c.name }));
   const otherIds = [...new Set(payments.map((p) => p.bankStatementId).filter((x): x is string => !!x && x !== st.id))];
   const others = await prisma.bankStatement.findMany({ where: { id: { in: otherIds } }, select: { id: true, fileName: true } });
 
@@ -102,6 +117,7 @@ export default async function BankStatementPage({ params }: { params: Promise<{ 
           .map((u) => ({ id: u.id, label: `${unitLabel(u)}${u.ownerName ? ` — ${u.ownerName}` : ""}` }))
           .sort((a, b) => natural(a.label, b.label))}
         canManage={user.permissions.canImportBank}
+        moveTo={moveTo}
       />
     </>
   );

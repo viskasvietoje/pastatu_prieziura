@@ -5,7 +5,7 @@ import { spacedPayer } from "@/lib/bank/payer-name";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { assignPaymentUnitAction, ignorePaymentAction, recordStatementRowAction } from "@/lib/actions/bank-actions";
+import { assignPaymentUnitAction, ignorePaymentAction, moveStatementAction, recordStatementRowAction } from "@/lib/actions/bank-actions";
 
 const moneyFmt = new Intl.NumberFormat("lt-LT", { style: "currency", currency: "EUR" });
 const money = (milli: number) => moneyFmt.format(milli / 1000);
@@ -45,6 +45,7 @@ export function StatementView({
   lines,
   units,
   canManage,
+  moveTo = [],
 }: {
   buildingId: string;
   statement: {
@@ -64,6 +65,8 @@ export function StatementView({
   lines: StatementLine[];
   units: Array<{ id: string; label: string }>;
   canManage: boolean;
+  /** Other companies it can be moved to (none once payments were recorded from it). */
+  moveTo?: Array<{ id: string; label: string }>;
 }) {
   const router = useRouter();
   const [filter, setFilter] = useState<"all" | StatementLine["state"]>("all");
@@ -71,6 +74,21 @@ export function StatementView({
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [pending, startTransition] = useTransition();
   const pdf = `/app/bank-statements/${s.id}/pdf`;
+  const [moving, setMoving] = useState(false);
+  const [moveId, setMoveId] = useState(moveTo[0]?.id ?? "");
+
+  function move() {
+    const target = moveTo.find((c) => c.id === moveId);
+    if (!target || !confirm(`Perkelti išrašą „${s.fileName}“ į ${target.label}?`)) return;
+    startTransition(async () => {
+      const r = await moveStatementAction(s.id, target.id);
+      if (r.error) {
+        setNotice({ text: r.error, error: true });
+        return;
+      }
+      router.push(`/app/objects/${r.buildingId}/bank/${r.statementId}`);
+    });
+  }
 
   const count = (st: StatementLine["state"]) => lines.filter((l) => l.state === st).length;
   const sum = (st: StatementLine["state"][]) => lines.filter((l) => st.includes(l.state)).reduce((a, l) => a + l.amountMilli, 0);
@@ -127,16 +145,40 @@ export function StatementView({
             {s.dateFrom ? ` · ${statementPeriod(s.dateFrom, s.dateTo)}` : ""} · įkėlė {s.uploadedByName} {dateTime(s.createdAt)}
           </div>
         </div>
-        {s.hasPdf && (
-          <div className="finance-actions">
-            <a className="btn" href={`${pdf}?download=1`}>
-              Atsisiųsti originalą
-            </a>
-            <a className="btn" href={pdf} target="_blank" rel="noreferrer">
-              Naujame lange
-            </a>
-          </div>
-        )}
+        <div className="finance-actions">
+          {canManage && moveTo.length > 0 && !moving && (
+            <button type="button" className="btn" onClick={() => setMoving(true)} title="Įkeltas ne prie tos įmonės">
+              Perkelti į kitą įmonę
+            </button>
+          )}
+          {moving && (
+            <>
+              <select className="btn" value={moveId} onChange={(e) => setMoveId(e.target.value)} aria-label="Į kurią įmonę">
+                {moveTo.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+              <button type="button" className="btn primary" disabled={pending} onClick={move}>
+                Perkelti
+              </button>
+              <button type="button" className="btn" onClick={() => setMoving(false)}>
+                Atšaukti
+              </button>
+            </>
+          )}
+          {s.hasPdf && (
+            <>
+              <a className="btn" href={`${pdf}?download=1`}>
+                Atsisiųsti originalą
+              </a>
+              <a className="btn" href={pdf} target="_blank" rel="noreferrer">
+                Naujame lange
+              </a>
+            </>
+          )}
+        </div>
       </div>
 
       <div className="metrics">

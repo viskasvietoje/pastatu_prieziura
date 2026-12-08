@@ -590,3 +590,64 @@ export async function recordStatementRowAction(statementId: string, key: string,
   }
   return { success: true };
 }
+
+/**
+ * Moves a statement uploaded under the wrong company (tab) to another one.
+ * Only before any of its lines were recorded as payments.
+ */
+export async function moveStatementAction(
+  statementId: string,
+  companyId: string
+): Promise<ActionResult & { buildingId?: string; statementId?: string }> {
+  const user = await requireUser();
+  if (!user.permissions.canImportBank) return { error: "Neturite teisės kelti banko išrašų." };
+  const st = await prisma.bankStatement.findFirst({
+    where: { id: statementId, company: { organizationId: user.organizationId } },
+    include: { company: { select: { name: true } } },
+  });
+  if (!st || !canAccessBuilding(user, st.buildingId)) return { error: "Išrašas nerastas." };
+  const target = await prisma.company.findFirst({ where: { id: companyId, organizationId: user.organizationId } });
+  if (!target) return { error: "Įmonė nerasta." };
+  const buildingId = target.buildingId ?? st.buildingId;
+  if (!canAccessBuilding(user, buildingId)) return { error: "Neturite prieigos prie šios įmonės objekto." };
+  if (target.id === st.companyId) return { success: true, buildingId: st.buildingId, statementId };
+  if (await prisma.payment.count({ where: { bankStatementId: st.id } })) {
+    return { error: "Iš šio išrašo jau įrašyti mokėjimai — jo perkelti negalima." };
+  }
+
+  const group = await companyGroup(user.organizationId, target);
+  const moved = ((st.rows as unknown as StatementRow[]) ?? []).map((r) => ({
+    ...r,
+    key: r.key.replace(/^bank:[^:]+:/, `bank:${group.canonicalId}:`),
+    chosen: false,
+    unitId: null,
+  }));
+  // "Already recorded" is now about the new company's payments.
+  const recorded = new Set(
+    (await prisma.payment.findMany({ where: { dedupeKey: { in: moved.map((r) => r.key) } }, select: { dedupeKey: true } })).map((p) => p.dedupeKey)
+  );
+  const rows = moved.map((r) => ({
+    ...r,
+    status: recorded.has(r.key) ? ("duplicate" as const) : r.status === "duplicate" ? ("new" as const) : r.status,
+  }));
+  const twin = await prisma.bankStatement.findUnique({
+    where: { companyId_fileHash: { companyId: target.id, fileHash: st.fileHash } },
+    select: { id: true, buildingId: true },
+  });
+  if (twin) {
+    await prisma.bankStatement.delete({ where: { id: st.id } });
+  } else {
+    await prisma.bankStatement.update({
+      where: { id: st.id },
+      data: { companyId: target.id, buildingId, rows: rows as unknown as Prisma.InputJsonValue, inserted: 0 },
+    });
+  }
+  await logAction(
+    actorOf(user),
+    "bank.statement_move",
+    `Banko išrašas „${st.fileName}“ perkeltas: ${st.company.name} → ${target.name}${twin ? " (ten jau buvo įkeltas)" : ""}`,
+    { entityType: "bankStatement", entityId: twin?.id ?? st.id }
+  );
+  for (const b of new Set([st.buildingId, buildingId])) revalidatePath(`/app/objects/${b}/bank`, "layout");
+  return { success: true, buildingId: twin?.buildingId ?? buildingId, statementId: twin?.id ?? st.id };
+}
