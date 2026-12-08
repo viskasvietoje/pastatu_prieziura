@@ -4,11 +4,13 @@
  *
  *   npm run import:water -- --building "Fontanų Namai" \
  *     --sheet 1Reg5tBmPi9ZzyKj-W7oq147aPcYtIBHkEbWisXlx2vc [--tab "Senas Rimo Failas  2021 - 2024"] \
- *     [--from 2025-01] [--overwrite] [--apply]
+ *     [--from 2025-01] [--overwrite] [--apply] [--unit C2-41]
  *
  * Without --apply nothing is written. Readings already in the app are kept
  * (a different value is listed) unless --overwrite. Months after the current
  * one are never imported. Offline test: --json <file with the tab's values>.
+ * Run again without --apply to check: everything equal shows as „jau tokie pat“,
+ * differences are listed. --unit C2-41 prints that unit's months side by side.
  *
  * Auth: a Google service account the sheet is shared with. Key file path from
  * GOOGLE_APPLICATION_CREDENTIALS (default /app/secrets/google-service-account.json).
@@ -128,6 +130,18 @@ async function main() {
       writes.push({ unitId, year: r.year, month: r.month, data, create: !e });
     }
 
+    const one = arg("unit")?.toUpperCase().replace(/\s+/g, "-");
+    if (one) {
+      const id = unitBy.get(one);
+      const mine = rows.filter((r) => r.code === one).sort((a, b) => a.year * 12 + a.month - (b.year * 12 + b.month));
+      console.log(`\n${one}: ${id ? "sistemoje yra" : "SISTEMOJE NERASTAS"}, lape ${mine.length} mėn.`);
+      console.log("  mėnuo     | lape šaltas / karštas | sistemoje šaltas / karštas");
+      for (const r of mine) {
+        const e = id ? existing.get(`${id}|${r.year}|${r.month}`) : undefined;
+        console.log(`  ${ym(r.year * 12 + r.month - 1)}   | ${String(r.coldWater ?? "—").padStart(7)} / ${String(r.hotWater ?? "—").padEnd(7)}     | ${String(e?.coldWater ?? "—").padStart(7)} / ${e?.hotWater ?? "—"}`);
+      }
+      console.log("");
+    }
     console.log(`Butų: ${new Set(rows.map((r) => r.code)).size}, laikotarpis ${Number.isFinite(minKey) ? `${ym(minKey)} – ${ym(maxKey)}` : "—"}`);
     console.log(`Nauji mėnesio įrašai: ${created}, papildyti esami: ${filled}, jau tokie pat: ${same} reikšmių`);
     if (unknown.size) console.log(`Nerasti objekte butai (${unknown.size}): ${[...unknown].sort().join(", ")}`);

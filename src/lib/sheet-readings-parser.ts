@@ -216,12 +216,18 @@ export function parseWaterHistorySheet(rows: string[][]): {
   }
 
   const CODE_RE = /^([A-Za-z]\d)[\s-]*(\d{1,2})$/;
+  // Cyrillic look-alikes typed in a Russian layout („С2 41“), invisible characters.
+  const CYR: Record<string, string> = { А: "A", В: "B", С: "C", Е: "E", Н: "H", К: "K", М: "M", О: "O", Р: "P", Т: "T", Х: "X", а: "a", с: "c", е: "e", о: "o", р: "p", х: "x" };
+  const clean = (v: string) => v.replace(/[\u200b-\u200d\ufeff]/g, "").replace(/[АВСЕНКМОРТХасеорх]/g, (ch) => CYR[ch]).trim();
   const marker = (raw: string) => {
     const l = raw.toUpperCase().replace(/[\s.]/g, "");
     return l === "KV" ? "hot" : l === "ŠV" || l === "SV" ? "cold" : null;
   };
   const byUnit = new Map<string, WaterRow>();
   const skipped = new Set<string>();
+  let lastMarkerRow = -1;
+  let lastWasFirst = false;
+  let blockCode: string | null = null;
   for (let r = 2; r < rows.length; r++) {
     let markerCol = -1;
     let kind: "hot" | "cold" | null = null;
@@ -233,22 +239,22 @@ export function parseWaterHistorySheet(rows: string[][]): {
       }
     }
     if (!kind) continue;
-    // The unit's merged cell holds its value in the block's first row.
+    // A unit is a 2-row block; its merged cell holds the code in the block's first row.
+    const second: boolean = lastMarkerRow === r - 1 && lastWasFirst;
+    lastMarkerRow = r;
+    lastWasFirst = !second;
     let code: string | null = null;
     let label = "";
-    for (const rr of [r, r - 1]) {
-      for (let c = 0; c < markerCol && !code; c++) {
-        const v = cell(rows, rr, c);
-        const m = v.match(CODE_RE);
-        if (m) code = `${m[1].toUpperCase()}-${m[2].padStart(2, "0")}`;
-        else if (v && !label && /[A-Za-zĄČĘĖĮŠŲŪŽąčęėįšųūž]{3,}/.test(v)) label = v;
-      }
-      if (code) break;
-      if (rr === r && marker(cell(rows, r - 1, markerCol))) continue;
-      break;
+    for (let c = 0; c < markerCol && !code; c++) {
+      const v = cell(rows, r, c);
+      const m = clean(v).match(CODE_RE);
+      if (m) code = `${m[1].toUpperCase()}-${m[2].padStart(2, "0")}`;
+      else if (v && !label && /\p{L}/u.test(v)) label = v;
     }
+    if (second) code = code ?? blockCode;
+    else blockCode = code;
     if (!code) {
-      if (label && !marker(cell(rows, r - 1, markerCol))) skipped.add(label);
+      if (!second && label) skipped.add(`${label} (eil. ${r + 1})`);
       continue;
     }
     for (const p of found) {
