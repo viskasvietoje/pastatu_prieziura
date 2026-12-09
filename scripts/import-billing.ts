@@ -129,6 +129,8 @@ export function serviceOf(name: string): BillingService {
   if (n.includes("šalt") || n.includes("salt")) return "COLD_WATER";
   if (n.includes("skaitikl") || n.includes("skaitlik")) return "METER_FEE";
   if (n.includes("šild") || n.includes("sild")) return "HEATING";
+  if (n.includes("administr")) return "ADMINISTRATION";
+  if (n.includes("parkavim")) return "PARKING";
   return "OTHER";
 }
 

@@ -158,8 +158,8 @@ export function UnitFields({
           </div>
         </div>
         {optionalServices
-          // Premises-only lines (UAB E47): for commercial units, or a unit that already has them.
-          .filter((o) => !o.commercial || type === "COMMERCIAL" || defaults?.services?.includes(o.service))
+          // Premises-only lines (UAB E47): for commercial units only.
+          .filter((o) => !o.commercial || type === "COMMERCIAL")
           .map((o) => (
           <div className="uf-switch-row" key={o.service}>
             <input type="hidden" name="optionalService" value={o.service} />
