@@ -197,7 +197,7 @@ ${doc.watermark ? `<div class="wm">${esc(doc.watermark)}</div>` : ""}
   ${totalRow("Viso", money(doc.totalMilli))}
   ${totalRow(doc.vatRate === null ? "PVM" : `PVM ${doc.vatRate}%`, money(doc.vatMilli))}
   ${totalRow("Bendra suma", money(doc.grandTotalMilli))}
-  ${totalRow(doc.openingBalanceMilli !== null && doc.openingBalanceMilli < 0 ? "Permoka" : "Pradinė skola", money(doc.openingBalanceMilli))}
+  ${totalRow(doc.openingBalanceMilli !== null && doc.openingBalanceMilli < 0 ? "Permoka" : "Skola", money(doc.openingBalanceMilli))}
   ${totalRow("Viso mokėti", money(doc.payableMilli), true)}
 </div>
 <div class="due">Sąskaitos apmokėjimo terminas &nbsp; ${esc(doc.dueDate)}</div>
