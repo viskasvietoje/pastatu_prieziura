@@ -803,3 +803,14 @@ button.month-pop-year.on{background:#326ff0;color:#fff}
 .zone-wrap+.zone-wrap{margin-top:6px}
 .zone-wrap::before{content:attr(data-zone);position:absolute;left:-18px;top:9px;font-size:13px;line-height:1;color:#8075ce}
 .zone-wrap .reading{display:block}
+
+/* Bank line split among units */
+.split-editor{display:flex;flex-direction:column;gap:6px;margin-top:6px;padding:8px;border:1px solid #e3e8ef;border-radius:8px;background:#fafbfd}
+.split-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.split-row select{flex:1;min-width:180px;max-width:320px}
+.split-row input{width:100px;text-align:right}
+.split-row .link-btn{font-size:18px;line-height:1;padding:0 4px}
+.split-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.split-left{color:#b07a00;font-weight:600}
+.sl-parts div+div{margin-top:2px}
+.split-hint{color:#b07a00}

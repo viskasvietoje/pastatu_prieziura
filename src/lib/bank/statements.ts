@@ -52,3 +52,6 @@ export async function statementsForBuilding(buildingId: string, companyId: strin
   });
 }
 export type StatementSummary = Awaited<ReturnType<typeof statementsForBuilding>>[number];
+
+/** A bank line split among units: its payments' keys are „<key>“ (the first), „<key>#2“, „<key>#3“… */
+export const baseKeyOf = (key: string) => key.replace(/#\d+$/, "");

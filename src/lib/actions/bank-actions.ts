@@ -11,7 +11,7 @@ import type { ActionResult } from "@/lib/actions/building-actions";
 import { createHash } from "crypto";
 import { storeFile } from "@/lib/storage/invoice-pdf";
 import { b2Config } from "@/lib/storage/b2";
-import { statementPdfKey } from "@/lib/bank/statements";
+import { baseKeyOf, statementPdfKey } from "@/lib/bank/statements";
 import { companyGroup, groupBuildings, type CompanyGroup } from "@/lib/bank/company-group";
 import type { Prisma } from "@prisma/client";
 
@@ -684,4 +684,84 @@ export async function deleteStatementAction(statementId: string): Promise<Action
     revalidatePath(`/app/objects/${b}/finance`);
   }
   return { success: true, buildingId: st.buildingId };
+}
+
+/**
+ * Splits one bank line among several units (an owner paying for two flats in
+ * one transfer). The line's payments are replaced by one per part; the amounts
+ * must add up to the line's. One part — the line goes back to one unit.
+ */
+export async function splitPaymentAction(paymentId: string, parts: Array<{ unitId: string; amountMilli: number }>): Promise<ActionResult> {
+  const g = await paymentForUser(paymentId);
+  if ("error" in g) return g;
+  const { user, payment } = g;
+  if (!payment.dedupeKey || !payment.bankStatementId) return { error: "Padalinti galima tik mokėjimą iš banko išrašo." };
+  const base = baseKeyOf(payment.dedupeKey);
+  const current = await prisma.payment.findMany({
+    where: { OR: [{ dedupeKey: base }, { dedupeKey: { startsWith: `${base}#` } }] },
+    orderBy: { dedupeKey: "asc" },
+  });
+  const total = current.reduce((a, p) => a + p.amountMilli, 0);
+  if (parts.length === 0 || parts.length > 10) return { error: "Nurodykite butus." };
+  if (parts.some((p) => !Number.isInteger(p.amountMilli) || p.amountMilli <= 0)) return { error: "Kiekvienam butui įrašykite sumą, didesnę už 0." };
+  if (parts.reduce((a, p) => a + p.amountMilli, 0) !== total) return { error: `Dalių suma turi būti lygi mokėjimui: ${eur(total)} €.` };
+  if (new Set(parts.map((p) => p.unitId)).size !== parts.length) return { error: "Tas pats butas pasirinktas kelis kartus." };
+  const group = await companyGroup(user.organizationId, payment.company);
+  const units = await prisma.unit.findMany({
+    where: { id: { in: parts.map((p) => p.unitId) }, building: groupScope(user, group) },
+    select: { id: true, buildingId: true, projectNumber: true, number: true },
+  });
+  const unitById = new Map(units.map((u) => [u.id, u]));
+  if (parts.some((p) => !unitById.has(p.unitId))) return { error: "Pasirinktas butas nerastas." };
+  for (const u of units) if (!group.companyFor(u.buildingId)) return { error: `${payment.company.name} objekte, kuriame yra ${u.projectNumber ?? u.number}, sąskaitų nerašo.` };
+
+  const first = current.find((p) => p.dedupeKey === base) ?? current[0];
+  await prisma.$transaction([
+    prisma.payment.deleteMany({ where: { id: { in: current.filter((p) => p.id !== first.id).map((p) => p.id) } } }),
+    ...parts.map((part, i) => {
+      const unit = unitById.get(part.unitId)!;
+      const data = {
+        unitId: unit.id,
+        buildingId: unit.buildingId,
+        companyId: group.companyFor(unit.buildingId)!,
+        amountMilli: part.amountMilli,
+        occupantId: null,
+        ignored: false,
+        invoiceId: null,
+      };
+      return i === 0
+        ? prisma.payment.update({ where: { id: first.id }, data: { ...data, dedupeKey: base } })
+        : prisma.payment.create({
+            data: {
+              ...data,
+              date: first.date,
+              payer: first.payer,
+              purpose: first.purpose,
+              source: first.source,
+              kind: first.kind,
+              verified: first.verified,
+              note: first.note,
+              bankStatementId: first.bankStatementId,
+              dedupeKey: `${base}#${i + 1}`,
+            },
+          });
+    }),
+  ]);
+  const label = (id: string) => {
+    const u = unitById.get(id)!;
+    return u.projectNumber ?? u.number;
+  };
+  await logAction(
+    actorOf(user),
+    "payment.split",
+    `${payment.company.name}: mokėjimas ${isoOf(first.date)} ${eur(total)} €${first.payer ? ` (${first.payer})` : ""} ${
+      parts.length === 1 ? `→ ${label(parts[0].unitId)}` : `padalintas: ${parts.map((p) => `${label(p.unitId)} ${eur(p.amountMilli)} €`).join(", ")}`
+    }`,
+    { entityType: "payment", entityId: first.id }
+  );
+  for (const b of new Set([...current.map((p) => p.buildingId), ...units.map((u) => u.buildingId)])) {
+    revalidatePath(`/app/objects/${b}/finance`);
+    revalidatePath(`/app/objects/${b}/bank`, "layout");
+  }
+  return { success: true };
 }

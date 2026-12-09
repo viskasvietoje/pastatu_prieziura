@@ -4,6 +4,7 @@ import { requireBuilding } from "@/lib/building-guard";
 import { prisma } from "@/lib/prisma";
 import { BuildingHeader } from "@/components/building-header";
 import { loadPayerMatcher } from "@/lib/bank/matcher";
+import { baseKeyOf } from "@/lib/bank/statements";
 import type { StatementRow } from "@/lib/actions/bank-actions";
 import { StatementView, type StatementLine } from "./statement-view";
 
@@ -25,10 +26,14 @@ export default async function BankStatementPage({ params }: { params: Promise<{ 
 
   const [payments, units] = await Promise.all([
     prisma.payment.findMany({
-      where: { dedupeKey: { in: rows.map((r) => r.key) } },
+      // A line split among units has a payment per part („<key>#2“…), made from this statement.
+      where: { OR: [{ dedupeKey: { in: rows.map((r) => r.key) } }, { bankStatementId: st.id }] },
+      orderBy: { dedupeKey: "asc" },
       select: {
         id: true,
         dedupeKey: true,
+        amountMilli: true,
+        unitId: true,
         ignored: true,
         bankStatementId: true,
         buildingId: true,
@@ -41,7 +46,21 @@ export default async function BankStatementPage({ params }: { params: Promise<{ 
       select: { id: true, projectNumber: true, number: true, ownerName: true },
     }),
   ]);
-  const byKey = new Map(payments.map((p) => [p.dedupeKey!, p]));
+  const byKey = new Map(payments.filter((p) => p.dedupeKey && baseKeyOf(p.dedupeKey) === p.dedupeKey).map((p) => [p.dedupeKey!, p]));
+  const partsOf = new Map<string, typeof payments>();
+  for (const p of payments) {
+    if (!p.dedupeKey) continue;
+    const k = baseKeyOf(p.dedupeKey);
+    partsOf.set(k, [...(partsOf.get(k) ?? []), p]);
+  }
+  // For splitting: each unit's last invoice (an owner of two flats often pays both).
+  const lastInvoices = await prisma.invoice.findMany({
+    where: { buildingId, kind: "UTILITIES", unitId: { in: units.map((u) => u.id) } },
+    orderBy: [{ year: "desc" }, { month: "desc" }],
+    distinct: ["unitId"],
+    select: { unitId: true, grandTotalMilli: true, payableMilli: true },
+  });
+  const lastOf = new Map(lastInvoices.map((i) => [i.unitId, i]));
   // Uploaded under the wrong tab: other companies it can still be moved to.
   const recordedHere = await prisma.payment.count({ where: { bankStatementId: st.id } });
   const moveTo = recordedHere
@@ -72,8 +91,9 @@ export default async function BankStatementPage({ params }: { params: Promise<{ 
 
   const lines: StatementLine[] = rows.map((r) => {
     const p = byKey.get(r.key);
+    const parts = (partsOf.get(r.key) ?? []).filter((x) => x.bankStatementId === st.id);
     let state: StatementLine["state"];
-    if (p && p.bankStatementId === st.id) state = p.ignored ? "ignored" : p.unit ? "assigned" : "open";
+    if (p && p.bankStatementId === st.id) state = p.ignored ? "ignored" : parts.every((x) => x.unit) ? "assigned" : "open";
     else if (p) state = p.ignored ? "ignored" : "earlier";
     else if (r.status === "duplicate") state = "earlier";
     else state = r.chosen ? "removed" : "skipped";
@@ -86,8 +106,18 @@ export default async function BankStatementPage({ params }: { params: Promise<{ 
       reason: r.reason,
       suggestedUnitId: !p && r.status !== "duplicate" ? suggest(r) : null,
       paymentId: p?.id ?? null,
+      unitId: p?.unitId ?? null,
       own: !!p && p.bankStatementId === st.id && p.buildingId === buildingId,
       unit: p?.unit ? `${unitLabel(p.unit)}${p.buildingId !== buildingId ? ` (${p.building.name})` : ""}` : null,
+      parts:
+        parts.length > 1
+          ? parts.map((x) => ({
+              unitId: x.unitId,
+              label: x.unit ? `${unitLabel(x.unit)}${x.buildingId !== buildingId ? ` (${x.building.name})` : ""}` : "—",
+              owner: x.unit?.ownerName ?? null,
+              amountMilli: x.amountMilli,
+            }))
+          : null,
       owner: p?.unit?.ownerName ?? null,
       earlierStatement: p?.bankStatementId && p.bankStatementId !== st.id ? (others.find((o) => o.id === p.bankStatementId) ?? null) : null,
     };
@@ -114,7 +144,13 @@ export default async function BankStatementPage({ params }: { params: Promise<{ 
         }}
         lines={lines}
         units={units
-          .map((u) => ({ id: u.id, label: `${unitLabel(u)}${u.ownerName ? ` — ${u.ownerName}` : ""}` }))
+          .map((u) => ({
+            id: u.id,
+            label: `${unitLabel(u)}${u.ownerName ? ` — ${u.ownerName}` : ""}`,
+            owner: u.ownerName,
+            lastInvoiceMilli: lastOf.get(u.id)?.grandTotalMilli ?? null,
+            lastPayableMilli: lastOf.get(u.id)?.payableMilli ?? null,
+          }))
           .sort((a, b) => natural(a.label, b.label))}
         canManage={user.permissions.canImportBank}
         moveTo={moveTo}
