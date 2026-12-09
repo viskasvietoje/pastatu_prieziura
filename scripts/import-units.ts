@@ -64,10 +64,10 @@ const METERED = new Set(["HOT_WATER", "COLD_WATER", "HEATING", "ELECTRICITY"]);
  */
 const CATALOGUE = [
   { service: "ADMINISTRATION", name: "Administravimo paslaugos", unitLabel: "m²", basis: "AREA", scope: "ALL", priceMicro: 220_000 },
-  { service: "METER_FEE", name: "Skaitiklio mokestis", unitLabel: "vnt", basis: "MONTHLY", scope: "ALL", priceMicro: 1_750_000 },
   { service: "PARKING", name: "Parkavimo vietos priežiūra", unitLabel: "vnt", basis: "MONTHLY", scope: "UNIT_LINE", priceMicro: 4_130_000 },
-  { service: "HOT_WATER", name: "Vandens kiekis karštam vandeniui ruošti", unitLabel: "m³", basis: "CONSUMPTION", scope: "UNIT_LINE", priceMicro: 2_050_000 },
   { service: "COLD_WATER", name: "Šaltas vanduo", unitLabel: "m³", basis: "CONSUMPTION", scope: "UNIT_LINE", priceMicro: null },
+  { service: "HOT_WATER", name: "Vandens kiekis karštam vandeniui ruošti", unitLabel: "m³", basis: "CONSUMPTION", scope: "UNIT_LINE", priceMicro: 2_050_000 },
+  { service: "METER_FEE", name: "Skaitiklio mokestis", unitLabel: "vnt", basis: "MONTHLY", scope: "ALL", priceMicro: 1_750_000 },
 ] as const;
 
 /** A legacy date as the day it was in Vilnius. */
