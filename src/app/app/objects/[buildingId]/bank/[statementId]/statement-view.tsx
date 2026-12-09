@@ -402,7 +402,13 @@ export function StatementView({
   );
 }
 
-const fold = (s: string | null | undefined) => (s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+// An owner's name, also when written with the flat („Nina Sharovara C2-44“).
+const fold = (s: string | null | undefined) =>
+  (s ?? "")
+    .replace(/\b[A-Z]\d-\d+\b/gi, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
 /** The other flats of the owner of the line's unit. */
 const sameOwner = (l: StatementLine, units: StatementUnit[]) => {
   const owner = units.find((u) => u.id === l.unitId)?.owner;
