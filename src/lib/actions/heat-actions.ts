@@ -6,6 +6,7 @@ import { requireUser, canAccessBuilding } from "@/lib/current-user";
 import { logAction } from "@/lib/audit";
 import { MONTHS_LT } from "@/lib/readings";
 import type { HeatValues } from "@/lib/heat-scan";
+import { formatUniqueNumber } from "@/lib/unique-number";
 
 async function guard(buildingId: string) {
   const user = await requireUser();
@@ -47,7 +48,7 @@ export async function applyHeatAllocationsAction(
       create: { unitId: unit.id, year, month, ...data },
       update: data,
     });
-    if (!unit.uniqueNumber && item.uniqueNumber) await prisma.unit.update({ where: { id: unit.id }, data: { uniqueNumber: item.uniqueNumber } });
+    if (!unit.uniqueNumber && item.uniqueNumber) await prisma.unit.update({ where: { id: unit.id }, data: { uniqueNumber: formatUniqueNumber(item.uniqueNumber) } });
     done.push(
       `${unit.projectNumber ?? unit.number}: šildymas ${data.heatingKwh ?? "—"}, karštam vandeniui ${data.hotWaterHeatKwh ?? "—"}, bendroms ${data.commonKwh ?? "—"} kWh`,
     );

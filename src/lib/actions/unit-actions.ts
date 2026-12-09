@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireUser, canAccessBuilding } from "@/lib/current-user";
 import { describeChanges, logAction } from "@/lib/audit";
+import { formatUniqueNumber } from "@/lib/unique-number";
 import { currentCalendarMonth, occupantFor, sortOccupants } from "@/lib/occupants";
 import type { ActionResult } from "@/lib/actions/building-actions";
 import { monthInputValue, parseMonthInput } from "@/lib/unit-invoicing";
@@ -56,7 +57,7 @@ function parseUnitFields(formData: FormData) {
     ownerVatCode: ownerType === "COMPANY" ? stringOrNull(formData, "ownerVatCode") : null,
     projectNumber: stringOrNull(formData, "projectNumber"),
     registryNumber: stringOrNull(formData, "registryNumber"),
-    uniqueNumber: stringOrNull(formData, "uniqueNumber"),
+    uniqueNumber: stringOrNull(formData, "uniqueNumber") && formatUniqueNumber(stringOrNull(formData, "uniqueNumber")!),
     meterNumber: stringOrNull(formData, "meterNumber"),
     trackElectricity: formData.get("trackElectricity") === "on",
     issueInvoice: formData.get("issueInvoice") === "on",

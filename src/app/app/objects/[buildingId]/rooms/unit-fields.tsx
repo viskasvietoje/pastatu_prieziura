@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import { monthInputValue } from "@/lib/unit-invoicing";
+import { formatUniqueNumber } from "@/lib/unique-number";
 import { StatusPicker } from "@/components/status-picker";
 import { OwnerFields } from "@/components/owner-fields";
 import type { InvoiceCompany, OptionalService, UnitRow } from "./units-table";
@@ -199,7 +200,26 @@ export function UnitFields({
           </div>
           <div className="auth-field">
             <label htmlFor={`${id}-uniqueNumber`}>Unikalus nr.</label>
-            <input id={`${id}-uniqueNumber`} name="uniqueNumber" type="text" defaultValue={defaults?.uniqueNumber ?? ""} />
+            <input
+              id={`${id}-uniqueNumber`}
+              name="uniqueNumber"
+              type="text"
+              defaultValue={defaults?.uniqueNumber ?? ""}
+              placeholder="4400-0000-0000:0000"
+              // Copied as 4400493775532330: written as 4400-4937-7553:2330.
+              onPaste={(e) => {
+                const input = e.currentTarget;
+                const v = input.value;
+                const next = v.slice(0, input.selectionStart ?? v.length) + e.clipboardData.getData("text") + v.slice(input.selectionEnd ?? v.length);
+                const formatted = formatUniqueNumber(next);
+                if (formatted === next) return;
+                e.preventDefault();
+                input.value = formatted;
+              }}
+              onBlur={(e) => {
+                e.currentTarget.value = formatUniqueNumber(e.currentTarget.value);
+              }}
+            />
           </div>
         </div>
       </section>
