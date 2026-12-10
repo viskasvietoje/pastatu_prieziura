@@ -126,13 +126,13 @@ export function FinanceView({
 
   return (
     <>
-      <CompanyTabs companies={companies} activeId={companyId} label="Išrašytos sąskaitos">
-        {canAddPayments && companyId && (
+      <CompanyTabs companies={companies} activeId={companyId} label="Išrašytos sąskaitos"
+        actions={canAddPayments && companyId && (
           <button type="button" className="btn primary" onClick={() => setPaying(true)} title="Grynais ar į kitą sąskaitą sumokėtas mokėjimas">
             <PlusIcon /> Mokėjimas
           </button>
         )}
-      </CompanyTabs>
+      >
       {rentEnabled && (
         <div className="finance-kind">
           <KindSwitch kind={kind} onChange={setKind} />
@@ -364,6 +364,7 @@ export function FinanceView({
           onClose={() => setPaying(false)}
         />
       )}
+    </CompanyTabs>
     </>
   );
 }

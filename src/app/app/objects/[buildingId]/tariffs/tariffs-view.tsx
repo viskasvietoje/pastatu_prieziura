@@ -170,7 +170,7 @@ export function TariffsView({
 
   return (
     <>
-    <CompanyTabs companies={companies} activeId={companyId} label="Išrašytos sąskaitos" />
+    <CompanyTabs companies={companies} activeId={companyId} label="Išrašytos sąskaitos">
     {companyId && (services.length > 0 || extras.length > 0 || canEdit) && (
       <div className="panel">
         <div className="panel-title">
@@ -330,6 +330,7 @@ export function TariffsView({
         onClose={() => setAdding(false)}
       />
     )}
+    </CompanyTabs>
     </>
   );
 }

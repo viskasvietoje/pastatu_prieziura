@@ -51,13 +51,13 @@ export function BankStatementsView({
 
   return (
     <>
-      <CompanyTabs companies={companies} activeId={companyId} label="Įmonės sąskaita">
-        {canManage && company && (
+      <CompanyTabs companies={companies} activeId={companyId} label="Įmonės sąskaita"
+        actions={canManage && company && (
           <button type="button" className="btn primary" onClick={() => setImporting(true)}>
             <UploadIcon /> Įkelti išrašą
           </button>
         )}
-      </CompanyTabs>
+      >
       <div className="panel">
         <div className="panel-title">
           <h3>Įkelti banko išrašai</h3>
@@ -156,6 +156,7 @@ export function BankStatementsView({
       {importing && company && (
         <BankImportDialog buildingId={buildingId} companyId={company.id} companyName={company.name} onClose={() => setImporting(false)} />
       )}
+    </CompanyTabs>
     </>
   );
 }

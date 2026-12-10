@@ -40,7 +40,7 @@ export default async function TariffsPage({
   // Each company bills its own services: its monthly tariff columns and its fixed prices.
   const companies = await prisma.company.findMany({
     where: buildingCompanies(user.organizationId, buildingId),
-    select: { id: true, name: true, services: { where: { active: true }, orderBy: { sortOrder: "asc" } } },
+    select: { id: true, name: true, legalCode: true, services: { where: { active: true }, orderBy: { sortOrder: "asc" } } },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
   });
   const company = companies.find((c) => c.id === companyParam) ?? companies[0];
@@ -115,7 +115,7 @@ export default async function TariffsPage({
       <TariffsView
         key={company?.id}
         buildingId={buildingId}
-        companies={companies.map((c) => ({ id: c.id, name: c.name }))}
+        companies={companies.map((c) => ({ id: c.id, name: c.name, code: c.legalCode }))}
         companyId={company?.id ?? null}
         columns={columns}
         services={services}

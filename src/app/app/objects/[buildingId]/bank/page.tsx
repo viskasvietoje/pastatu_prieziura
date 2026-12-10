@@ -22,7 +22,7 @@ export default async function BankStatementsPage({
 
   const companies = await prisma.company.findMany({
     where: buildingCompanies(user.organizationId, buildingId),
-    select: { id: true, name: true },
+    select: { id: true, name: true, legalCode: true },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
   });
   const company = companies.find((c) => c.id === companyParam) ?? companies[0];

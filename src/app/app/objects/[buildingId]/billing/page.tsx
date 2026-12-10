@@ -111,7 +111,7 @@ export default async function BillingPage({
         kind={kind}
         rentEnabled={!!company?.rentEnabled}
         buildingId={buildingId}
-        companies={companies.map((c) => ({ id: c.id, name: c.name, count: countOf(c.id) }))}
+        companies={companies.map((c) => ({ id: c.id, name: c.name, code: c.legalCode, count: countOf(c.id) }))}
         companyId={company?.id ?? null}
         companyConfigured={configured}
         senderEmail={company?.senderEmail ?? null}

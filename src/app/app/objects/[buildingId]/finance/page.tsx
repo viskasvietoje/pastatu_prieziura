@@ -24,7 +24,7 @@ export default async function FinancePage({
   // Each company that issues invoices keeps its own ledger; UAB Ka29 (the first) by default.
   const companies = await prisma.company.findMany({
     where: buildingCompanies(user.organizationId, buildingId),
-    select: { id: true, name: true, rentEnabled: true },
+    select: { id: true, name: true, legalCode: true, rentEnabled: true },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
   });
   const company = companies.find((c) => c.id === companyParam) ?? companies[0];
@@ -58,7 +58,7 @@ export default async function FinancePage({
         kind={kind}
         rentEnabled={!!company?.rentEnabled}
         buildingId={buildingId}
-        companies={companies.map((c) => ({ id: c.id, name: c.name }))}
+        companies={companies.map((c) => ({ id: c.id, name: c.name, code: c.legalCode }))}
         companyId={company?.id ?? null}
         units={units}
         months={data.months}

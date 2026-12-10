@@ -226,7 +226,7 @@ export function BillingView({
 
   return (
     <>
-      <CompanyTabs companies={companies} activeId={companyId} label="Išrašytos sąskaitos" />
+      <CompanyTabs companies={companies} activeId={companyId} label="Išrašytos sąskaitos">
       <div className="finance-toolbar billing-toolbar">
         {rentEnabled && <KindSwitch kind={kind} onChange={(k) => go({ kind: k })} />}
         <MonthPicker
@@ -489,6 +489,7 @@ export function BillingView({
           }}
         />
       )}
+    </CompanyTabs>
     </>
   );
 }
