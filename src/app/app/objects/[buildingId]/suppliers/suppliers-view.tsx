@@ -287,7 +287,7 @@ export function SuppliersView({
         />
       )}
       {scanIds.length === 0 && heatScans.length > 0 && (
-        <HeatScanDialog key={`${heatScans.length}-${heatScans[0].year}-${heatScans[0].month}`} buildingId={buildingId} scan={heatScans[0]} onClose={() => setHeatScans((xs) => xs.slice(1))} />
+        <HeatScanDialog key={`${heatScans.length}-${heatScans[0].year}-${heatScans[0].month}`} scan={heatScans[0]} onClose={() => setHeatScans((xs) => xs.slice(1))} />
       )}
       {scanIds.length > 0 && <EsoScanDialog key={scanIds[0]} id={scanIds[0]} onClose={() => setScanIds((ids) => ids.slice(1))} />}
     </>

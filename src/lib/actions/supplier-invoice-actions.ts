@@ -10,6 +10,7 @@ import { NO_PDFTOTEXT, pdfToText } from "@/lib/pdf-text";
 import { parseSupplierPdfText, type ParsedSupplierPdf } from "@/lib/supplier-pdf";
 import { parseHeatAllocations } from "@/lib/heat-allocation";
 import { heatScanOf, type HeatScan } from "@/lib/heat-scan";
+import { learnSupplierAccount, routeSupplierInvoice, supplierIdentity } from "@/lib/supplier-route";
 import { parseEsoText } from "@/lib/eso-parser";
 import { storeEsoStatement } from "@/lib/eso-statements";
 import { ESO_TOLERANCE_MILLI, QUANTITY_UNIT, SUPPLIERS, supplierName, supplierPdfKey } from "@/lib/suppliers";
@@ -83,10 +84,10 @@ function esoDifferences(inv: SupplierInvoice, s: ParsedSupplierPdf): string[] {
  * One uploaded PDF: an ESO or Enefit invoice is stored (replacing that month's),
  * an ESO statement is checked against the stored ESO invoice.
  */
-export async function uploadSupplierPdfAction(buildingId: string, fd: FormData): Promise<SupplierActionResult> {
-  const ctx = await guard(buildingId);
+export async function uploadSupplierPdfAction(uploadedIn: string, fd: FormData): Promise<SupplierActionResult> {
+  const ctx = await guard(uploadedIn);
   if ("error" in ctx) return { error: ctx.error };
-  const { user, building } = ctx;
+  const { user } = ctx;
   const file = fd.get("pdf");
   if (!(file instanceof File) || file.size === 0) return { error: "Pasirinkite PDF failą." };
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -105,6 +106,20 @@ export async function uploadSupplierPdfAction(buildingId: string, fd: FormData):
     };
   }
   const { supplier, year, month } = parsed;
+  // Whichever building it was uploaded in, it goes to the one it is for.
+  const identity = supplierIdentity(supplier, text);
+  const candidates = (
+    await prisma.building.findMany({
+      where: { organizationId: user.organizationId },
+      select: { id: true, name: true, address: true },
+    })
+  ).filter((b) => canAccessBuilding(user, b.id));
+  const route = await routeSupplierInvoice(user.organizationId, supplier, identity, uploadedIn, candidates);
+  const buildingId = route.buildingId;
+  const building = candidates.find((b) => b.id === buildingId) ?? ctx.building;
+  await learnSupplierAccount(user.organizationId, supplier, identity.code, buildingId);
+  const moved = buildingId !== uploadedIn ? `Įkelta į objektą „${building.name}“ (atpažinta pagal ${route.why}). ` : "";
+  if (moved) revalidate(uploadedIn);
   // An ESO statement (išklotinė) lists every unit's meter: keep it for its scan.
   let esoScanId: string | undefined;
   if (parsed.kind === "statement") {
@@ -131,8 +146,8 @@ export async function uploadSupplierPdfAction(buildingId: string, fd: FormData):
   if (parsed.kind === "statement" && existing && !existing.note?.includes("lapo")) {
     const diffs = esoDifferences(existing, parsed);
     return diffs.length
-      ? { esoScanId, warning: `${file.name}: ESO išklotinė ${ym(year, month)} NESUTAMPA su sąskaita — ${diffs.join("; ")}.` }
-      : { esoScanId, success: `${file.name}: ESO išklotinė ${ym(year, month)} sutampa su sąskaita ${existing.number ?? ""} (${eur(existing.totalMilli)}).` };
+      ? { esoScanId, warning: `${moved}${file.name}: ESO išklotinė ${ym(year, month)} NESUTAMPA su sąskaita — ${diffs.join("; ")}.` }
+      : { esoScanId, success: `${moved}${file.name}: ESO išklotinė ${ym(year, month)} sutampa su sąskaita ${existing.number ?? ""} (${eur(existing.totalMilli)}).` };
   }
 
   // An invoice arriving after its statement: say whether they agree.
@@ -171,7 +186,7 @@ export async function uploadSupplierPdfAction(buildingId: string, fd: FormData):
   return {
     esoScanId,
     heatScan,
-    success: `${existing ? "Pakeista" : "Įrašyta"} ${what}.${note}`,
+    success: `${moved}${existing ? "Pakeista" : "Įrašyta"} ${what}.${note}`,
     warning:
       [check.length ? `Išklotinė nesutampa su sąskaita — ${check.join("; ")}.` : "", "warning" in stored ? stored.warning : ""]
         .filter(Boolean)

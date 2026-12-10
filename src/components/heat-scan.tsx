@@ -16,7 +16,7 @@ const same = (r: HeatScanRow) =>
   r.current.commonKwh === r.commonKwh;
 
 /** The heat of a Miesto gijos invoice's premises: matched to units by the unique number; approved by hand. */
-export function HeatScanDialog({ buildingId, scan, onClose }: { buildingId: string; scan: HeatScan; onClose: () => void }) {
+export function HeatScanDialog({ scan, onClose }: { scan: HeatScan; onClose: () => void }) {
   const [unitOf, setUnitOf] = useState<string[]>(() => scan.rows.map((r) => r.unitId ?? ""));
   const [selected, setSelected] = useState<Set<number>>(
     () => new Set(scan.rows.flatMap((r, i) => (r.unitId && !same(r) ? [i] : []))),
@@ -50,7 +50,7 @@ export function HeatScanDialog({ buildingId, scan, onClose }: { buildingId: stri
     setSaving(true);
     setMessage(null);
     const r = await applyHeatAllocationsAction(
-      buildingId,
+      scan.buildingId,
       scan.year,
       scan.month,
       ready.map((i) => {

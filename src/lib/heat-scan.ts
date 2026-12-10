@@ -11,6 +11,8 @@ export type HeatScanRow = HeatBlock & {
 };
 
 export type HeatScan = {
+  /** The building the invoice went to (maybe not the one it was uploaded in). */
+  buildingId: string;
   year: number;
   month: number;
   rows: HeatScanRow[];
@@ -30,6 +32,7 @@ export async function heatScanOf(buildingId: string, year: number, month: number
   );
   const natural = (a: string, b: string) => a.localeCompare(b, "lt", { numeric: true });
   return {
+    buildingId,
     year,
     month,
     rows: blocks.map((b) => {

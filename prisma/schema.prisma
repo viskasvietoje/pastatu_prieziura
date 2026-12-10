@@ -19,6 +19,7 @@ model Organization {
   buildings Building[]
   auditLogs AuditLog[]
   companies Company[]
+  supplierAccounts SupplierAccount[]
 }
 
 /// A company that issues invoices to the units (e.g. UAB Ka29 for utilities,
@@ -182,6 +183,7 @@ model Building {
   electricityMonths ElectricityMonth[]
   companies         Company[]
   supplierInvoices  SupplierInvoice[]
+  supplierAccounts  SupplierAccount[]
   commonMeters      CommonMeter[]
   invoices          Invoice[]
   payments          Payment[]
@@ -500,6 +502,21 @@ enum Supplier {
   ENEFIT // elektros tiekimas
   MIESTO_GIJOS // šildymas ir karštas vanduo
   VILNIAUS_VANDENYS // šaltas vanduo
+}
+
+/// Tiekėjo kliento kodas → objektas: įkelta sąskaita priskiriama objektui, nesvarbu, kuriame įkelta.
+model SupplierAccount {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  supplier       Supplier
+  code           String
+  buildingId     String
+  building       Building     @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, supplier, code])
 }
 
 /// Tiekėjų sąskaitos objektui – po vieną kiekvieno tiekėjo per mėnesį (laikotarpį, už kurį išrašyta).
