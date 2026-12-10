@@ -378,7 +378,7 @@ export async function sendInvoice(p: {
   await logAction(
     p.actor,
     "invoice.send",
-    `${company.name}: ${code} ${ym(inv.year, inv.month)} ${inv.series && inv.number !== null ? numberLabel(inv.series, inv.number) : ""} → ${sentTo}${bcc.length ? ` (BCC ${bcc.length})` : ""}`,
+    `${company.name}: ${code} ${ym(inv.year, inv.month)} ${inv.series && inv.number !== null ? numberLabel(inv.series, inv.number) : ""} → ${sentTo}${bcc.length ? ` (BCC ${bcc.join(", ")})` : ""}`,
     { entityType: "invoice", entityId: inv.id },
   );
   return { to: sentTo };

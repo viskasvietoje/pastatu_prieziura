@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { EditIcon, SortIcon, SortUpIcon, SortDownIcon } from "@/components/icons";
 import { EditUnitForm } from "./edit-unit-form";
 import { invoicingLabel } from "@/lib/unit-invoicing";
@@ -132,13 +132,29 @@ export function UnitsTable({
   const editingUnit = units.find((u) => u.id === editingId) ?? null;
 
   const [query, setQuery] = useState("");
+  const [status, setStatus] = useState<"all" | UnitRow["occupancyStatus"]>("all");
+  // „Nerodyti laisvų“ is remembered in this browser.
+  const [hideVacant, setHideVacant] = useState(false);
+  useEffect(() => {
+    try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- read once after mount (not on the server)
+      setHideVacant(localStorage.getItem("units.hideVacant") === "1");
+    } catch {}
+  }, []);
+  function toggleHideVacant(v: boolean) {
+    setHideVacant(v);
+    try {
+      localStorage.setItem("units.hideVacant", v ? "1" : "0");
+    } catch {}
+  }
   const sorted = useMemo(() => {
     const q = query.trim().toLowerCase().replace(/[\s-]+/g, "");
     const norm = (v: string | null | undefined) => v?.toLowerCase().replace(/[\s-]+/g, "") ?? "";
     return units
       .filter((u) => !q || [u.number, u.projectNumber, u.ownerName, u.meterNumber].some((v) => norm(v).includes(q)))
+      .filter((u) => (status === "all" || u.occupancyStatus === status) && !(hideVacant && status !== "VACANT" && u.occupancyStatus === "VACANT"))
       .sort((a, b) => compare(sortValue(a, sortKey), sortValue(b, sortKey), sortDir));
-  }, [units, sortKey, sortDir, query]);
+  }, [units, sortKey, sortDir, query, status, hideVacant]);
 
   function toggleSort(key: SortKey) {
     if (key === sortKey) {
@@ -162,6 +178,22 @@ export function UnitsTable({
             onChange={(e) => setQuery(e.target.value)}
           />
         </div>
+        <div className="field">
+          <label htmlFor="units-status">Būsena</label>
+          <select id="units-status" value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
+            <option value="all">Visos</option>
+            <option value="RENTED">{STATUS_LABEL.RENTED}</option>
+            <option value="SOLD">{STATUS_LABEL.SOLD}</option>
+            <option value="VACANT">{STATUS_LABEL.VACANT}</option>
+          </select>
+        </div>
+        <label className="check-inline">
+          <input type="checkbox" checked={hideVacant} onChange={(e) => toggleHideVacant(e.target.checked)} />
+          Nerodyti laisvų
+        </label>
+        <span className="muted small-note" style={{ alignSelf: "flex-end", paddingBottom: 10 }}>
+          Rodoma {sorted.length} iš {units.length}
+        </span>
       </div>
       <div className="scroll">
         <table className="units-cards">

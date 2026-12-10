@@ -10,6 +10,10 @@ declare global {
 }
 
 const IDLE_MS = 60_000;
+/** The printable height of an A4 page with the template's 8 mm margins, in CSS px. */
+const PAGE_PX = ((297 - 16) * 96) / 25.4;
+/** Below this a long invoice goes on two pages rather than shrinking further. */
+const MIN_SCALE = 0.8;
 
 function browser(): Promise<Browser> {
   const g = globalThis.__invoiceBrowser;
@@ -47,7 +51,13 @@ export async function renderPdf(html: string): Promise<Buffer> {
   const page = await b.newPage();
   try {
     await page.setContent(html, { waitUntil: "load", timeout: 30_000 });
-    const pdf = await page.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true });
+    // One A4 page (297 mm less the 8 mm margins): a slightly taller invoice is
+    // scaled down rather than pushing the banner onto a second page.
+    await page.emulateMediaType("print");
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    const fit = PAGE_PX / height;
+    const scale = fit < 1 && fit >= MIN_SCALE ? Math.floor(fit * 100) / 100 : 1;
+    const pdf = await page.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true, scale });
     return Buffer.from(pdf);
   } finally {
     await page.close().catch(() => {});
