@@ -13,6 +13,7 @@
     "import:water": "tsx scripts/import-water-history.ts",
     "import:commercial-electricity": "tsx scripts/import-commercial-electricity.ts",
     "setup:commercial": "tsx scripts/setup-commercial.ts",
+    "delivery:check": "tsx scripts/delivery-check.ts",
     "import:numbering": "tsx scripts/import-numbering.ts",
     "import:units": "tsx scripts/import-units.ts",
     "import:company": "tsx scripts/import-company.ts",

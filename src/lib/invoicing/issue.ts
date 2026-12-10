@@ -19,6 +19,7 @@ import {
   type InvoiceDocument,
 } from "@/lib/invoicing/template";
 import { renderPdf } from "@/lib/invoicing/pdf";
+import { followDelivery } from "@/lib/invoicing/delivery";
 import {
   emailConfigured,
   emailSetupHint,
@@ -372,6 +373,7 @@ export async function sendInvoice(p: {
     throw new InvoiceError(message);
   }
   const sentTo = to.join(", ");
+  followDelivery();
   await prisma.invoice.update({
     where: { id: inv.id },
     data: {

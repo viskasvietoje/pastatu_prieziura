@@ -15,6 +15,7 @@ import {
 import { emailConfigured, emailSetupHint } from "@/lib/invoicing/email";
 import { expectedNumbers, todayVilnius } from "@/lib/invoicing/issue";
 import { settleCommonTariffsIfDone } from "@/lib/tariffs/common-month";
+import { syncDelivery } from "@/lib/invoicing/delivery";
 import { BillingView, type BillingRow } from "./billing-view";
 
 export default async function BillingPage({
@@ -57,6 +58,13 @@ export default async function BillingPage({
   await syncCurrentOccupants({ buildingId });
   // Once the utilities company's invoices are all written, the common tariffs take effect.
   if (kind === "UTILITIES") await settleCommonTariffsIfDone(user, buildingId, year, month);
+  // The month's mails: whether they were delivered (SMTP2GO), without holding the page long.
+  if (company) {
+    await Promise.race([
+      syncDelivery({ buildingId, companyId: company.id, year, month, kind }).catch((err) => console.error("Delivery check failed", err)),
+      new Promise((r) => setTimeout(r, 6000)),
+    ]);
+  }
   const configured = company ? companyInvoices(company, kind) : false;
   const drafts =
     company && configured

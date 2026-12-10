@@ -38,6 +38,10 @@ export type ExistingInvoice = {
   sentAt: string | null;
   sentTo: string | null;
   sentError: string | null;
+  /** SMTP2GO: pending | delivered | soft_bounce | hard_bounce | spam (null: sent before it was followed). */
+  deliveryStatus: string | null;
+  deliveryDetail: string | null;
+  deliveryRecipients: Array<{ email: string; bcc: boolean; status: string; detail?: string | null }>;
   /** Changes when the invoice is rewritten (a cache-buster for its PDF). */
   version: string;
 };
@@ -601,6 +605,9 @@ const existingOf = (existing: InvoiceRow): ExistingInvoice => ({
   sentAt: existing.sentAt ? existing.sentAt.toISOString() : null,
   sentTo: existing.sentTo,
   sentError: existing.sentError,
+  deliveryStatus: existing.deliveryStatus,
+  deliveryDetail: existing.deliveryDetail,
+  deliveryRecipients: Array.isArray(existing.deliveryRecipients) ? (existing.deliveryRecipients as ExistingInvoice["deliveryRecipients"]) : [],
   version: String(existing.updatedAt.getTime()),
 });
 

@@ -54,11 +54,27 @@ const STATE: Record<State, { label: string; cls: string }> = {
 };
 const stateOf = (r: BillingRow): State => (r.existing?.sentAt ? "sent" : r.existing || !r.blocked ? "ready" : "missing");
 const failed = (r: BillingRow) => !r.existing?.sentAt && !!r.existing?.sentError;
+/** Sent, but SMTP2GO reports it did not reach the recipient (bounced, spam, delayed). */
+const undelivered = (r: BillingRow) => !!r.existing?.sentAt && ["hard_bounce", "spam", "soft_bounce"].includes(r.existing.deliveryStatus ?? "");
+const DELIVERY: Record<string, { label: string; cls: string }> = {
+  delivered: { label: "Pristatyta", cls: "paid" },
+  pending: { label: "Išsiųsta", cls: "paid" },
+  soft_bounce: { label: "Vėluoja", cls: "waiting" },
+  hard_bounce: { label: "Nepristatyta", cls: "debt" },
+  spam: { label: "Šlamštas", cls: "debt" },
+};
+const RECIPIENT: Record<string, string> = {
+  delivered: "✓",
+  pending: "…",
+  soft_bounce: "⏳",
+  hard_bounce: "✗",
+  spam: "✗",
+};
 /** Can go out with "Siųsti sąskaitas": not sent yet, can be written (or is), has an address. */
 const sendable = (r: BillingRow) =>
   stateOf(r) === "ready" && r.emails.length > 0 && (!r.existing || r.existing.source === "APP" || !!r.existing.pdfKey);
 
-type Filter = "all" | State | "failed" | "noEmail";
+type Filter = "all" | State | "failed" | "noEmail" | "undelivered";
 
 export function BillingView({
   kind,
@@ -177,7 +193,7 @@ export function BillingView({
   const toSend = rows.filter(sendable).length;
 
   const shown = rows.filter((r) => {
-    if (filter === "failed" ? !failed(r) : filter === "noEmail" ? r.emails.length > 0 : filter !== "all" && stateOf(r) !== filter) return false;
+    if (filter === "undelivered" ? !undelivered(r) : filter === "failed" ? !failed(r) : filter === "noEmail" ? r.emails.length > 0 : filter !== "all" && stateOf(r) !== filter) return false;
     const q = query.trim().toLowerCase();
     return !q || r.code.toLowerCase().includes(q) || r.payerName.toLowerCase().includes(q) || r.emails.some((e) => e.includes(q));
   });
@@ -205,6 +221,7 @@ export function BillingView({
     ["missing", "Trūksta duomenų", counts.missing],
     ["noEmail", "Be el. pašto", counts.noEmail],
     ["failed", "Nepavyko", counts.failed],
+    ["undelivered", "Nepristatyta", rows.filter(undelivered).length],
   ];
 
   return (
@@ -480,16 +497,33 @@ function StatusCell({ row: r, state: s }: { row: BillingRow; state: State }) {
   const ex = r.existing;
   return (
     <>
-      <span className={`pill fin-pill ${STATE[s].cls}`}>
-        {s === "sent" ? "✓ " : ""}
-        {STATE[s].label}
-      </span>
+      {s === "sent" && ex?.deliveryStatus && DELIVERY[ex.deliveryStatus] ? (
+        <span className={`pill fin-pill ${DELIVERY[ex.deliveryStatus].cls}`} title={ex.deliveryDetail ?? undefined}>
+          {ex.deliveryStatus === "delivered" ? "✓ " : ""}
+          {DELIVERY[ex.deliveryStatus].label}
+        </span>
+      ) : (
+        <span className={`pill fin-pill ${STATE[s].cls}`}>
+          {s === "sent" ? "✓ " : ""}
+          {STATE[s].label}
+        </span>
+      )}
       {ex?.sentAt && (
         <div className="muted small-note">
-          {ex.sentTo && <div>{ex.sentTo}</div>}
+          {ex.deliveryRecipients.length > 0 ? (
+            ex.deliveryRecipients.map((d) => (
+              <div key={d.email} title={d.detail ?? undefined}>
+                {RECIPIENT[d.status] ?? ""} {d.bcc ? "BCC " : ""}
+                {d.email}
+              </div>
+            ))
+          ) : (
+            ex.sentTo && <div>{ex.sentTo}</div>
+          )}
           {dateTime(ex.sentAt)}
         </div>
       )}
+      {ex?.sentAt && ex.deliveryDetail && ex.deliveryStatus !== "delivered" && <div className="small-note billing-err">{ex.deliveryDetail}</div>}
       {failed(r) && <div className="small-note billing-err">Nepavyko: {ex!.sentError}</div>}
       {s === "missing" &&
         r.issues

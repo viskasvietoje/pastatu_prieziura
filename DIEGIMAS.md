@@ -536,7 +536,13 @@ serijos) laikomi lentelėje `Company`; abi įmonės užpildytos migracijomis:
   SMTP_PORT="2525"
   SMTP_ROMVISTA_USER="…"
   SMTP_ROMVISTA_PASSWORD="…"
+  SMTP_ROMVISTA_API_KEY="…"   # tik pristatymo būsenoms skaityti
   ```
+  **Pristatymo būsenos.** Programa pati klausia SMTP2GO, ar laiškas pristatytas
+  (POST /v3/activity/search): atidarius „Sąskaitos“ ir 2, 10, 60 min. po siuntimo.
+  API raktų teisėse (SMTP2GO → Sending → API Keys → Permissions) turi būti
+  įjungta „Activity“ / „Search Activity“. Patikrinti:
+  `docker compose exec app npm run delivery:check -- --building "Monopolio Namai" --month 2026-11 --raw`.
   (tos pačios reikšmės, kaip senos sistemos `.env`). Elektros ir šildymo
   bendroms reikmėms kainos imamos iš „Tarifai“ (apskaičiuotos — Tab įrašo
   siūlomą). Numeriai tęsia didžiausią perkeltą ROM numerį.
