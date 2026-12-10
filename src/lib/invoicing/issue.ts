@@ -8,6 +8,7 @@ import {
   computeDrafts,
   type InvoiceKind,
   splitEmails,
+  bccFor,
   type CompanyForInvoices,
   type InvoiceDraft,
 } from "@/lib/invoicing/compute";
@@ -286,6 +287,7 @@ export async function sendInvoice(p: {
           number: true,
           invoiceEmail: true,
           bccEmails: true,
+          bccCompanies: true,
         },
       },
       occupant: { select: { invoiceEmail: true, bccEmails: true } },
@@ -305,8 +307,7 @@ export async function sendInvoice(p: {
   const to = splitEmails(inv.occupant?.invoiceEmail ?? inv.unit.invoiceEmail);
   if (to.length === 0)
     throw new InvoiceError("Nenurodytas gavėjo el. paštas (buto nustatymai).");
-  const bcc = (inv.occupant?.bccEmails ?? inv.unit.bccEmails)
-    .flatMap((e) => splitEmails(e))
+  const bcc = bccFor(inv.occupant?.bccEmails ?? inv.unit.bccEmails, inv.unit.bccCompanies, inv.companyId)
     .filter((e) => !to.includes(e));
 
   const pdf = await loadInvoicePdf(inv.pdfKey);

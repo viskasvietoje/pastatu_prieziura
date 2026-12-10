@@ -248,6 +248,8 @@ model Unit {
   addressNumber     String? // Tikras buto numeris pagal adresą, rodomas sąskaitoje
   invoiceEmail      String?
   bccEmails         String[]
+  /// BCC adresai, siunčiami tik vienos įmonės sąskaitose: { "el@pastas.lt": companyId }. Kiti — visoms.
+  bccCompanies      Json              @default("{}")
   /// Apartment.id komunalinių sąskaitų sistemoje (importui ir palyginimui).
   legacyApartmentId Int?
 

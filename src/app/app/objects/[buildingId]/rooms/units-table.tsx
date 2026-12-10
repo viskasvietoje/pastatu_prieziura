@@ -33,6 +33,8 @@ export type UnitRow = {
   invoiceEmail: string | null;
   /** Copies (BCC) of the unit's invoices. */
   bccEmails?: string[];
+  /** Copies sent with one company's invoices only: { e-mail: companyId }. */
+  bccCompanies?: unknown;
   occupants: OccupantRow[];
   /** Monthly rent without VAT (rent terms of the rent-invoicing company), if set. */
   rentAmountMilli?: number | null;

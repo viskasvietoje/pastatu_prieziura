@@ -94,7 +94,12 @@ export function UnitFields({
             ownerVatCode: defaults?.ownerVatCode,
           }}
         />
-        <EmailFields invoiceEmail={defaults?.invoiceEmail ?? null} bccEmails={defaults?.bccEmails ?? []} />
+        <EmailFields
+          invoiceEmail={defaults?.invoiceEmail ?? null}
+          bccEmails={defaults?.bccEmails ?? []}
+          bccCompanies={defaults?.bccCompanies}
+          companies={invoiceCompanies}
+        />
       </section>
 
       <section>
@@ -228,11 +233,28 @@ export function UnitFields({
 }
 
 /** Where the unit's invoices are e-mailed: the recipient and any copies (BCC). */
-function EmailFields({ invoiceEmail, bccEmails }: { invoiceEmail: string | null; bccEmails: string[] }) {
+function EmailFields({
+  invoiceEmail,
+  bccEmails,
+  bccCompanies,
+  companies,
+}: {
+  invoiceEmail: string | null;
+  bccEmails: string[];
+  /** { e-mail: companyId }: copies sent with that company's invoices only. */
+  bccCompanies: unknown;
+  /** The building's invoicing companies: with two or more, a copy can be limited to one. */
+  companies: InvoiceCompany[];
+}) {
   const id = useId();
   const [main, setMain] = useState(invoiceEmail ?? "");
+  const only = bccCompanies && typeof bccCompanies === "object" ? (bccCompanies as Record<string, unknown>) : {};
+  const onlyOf = (e: string) => {
+    const c = only[e.trim().toLowerCase()];
+    return typeof c === "string" && companies.some((x) => x.id === c) ? c : "";
+  };
   // Each copy with a key of its own, so removing one keeps the others' inputs.
-  const [copies, setCopies] = useState(() => bccEmails.map((e, i) => ({ key: i, value: e })));
+  const [copies, setCopies] = useState(() => bccEmails.map((e, i) => ({ key: i, value: e, company: onlyOf(e) })));
   const [next, setNext] = useState(bccEmails.length);
 
   return (
@@ -273,6 +295,23 @@ function EmailFields({ invoiceEmail, bccEmails }: { invoiceEmail: string | null;
               autoFocus={c.key >= bccEmails.length && i === copies.length - 1}
               onChange={(e) => setCopies((xs) => xs.map((x) => (x.key === c.key ? { ...x, value: e.target.value } : x)))}
             />
+            {companies.length > 1 && (
+              <select
+                name="bccCompany"
+                className="uf-bcc-company"
+                aria-label="Kurių įmonių sąskaitoms"
+                title="Kurių įmonių sąskaitoms siųsti šią kopiją"
+                value={c.company}
+                onChange={(e) => setCopies((xs) => xs.map((x) => (x.key === c.key ? { ...x, company: e.target.value } : x)))}
+              >
+                <option value="">Visoms įmonėms</option>
+                {companies.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    Tik {x.name}
+                  </option>
+                ))}
+              </select>
+            )}
             <button
               type="button"
               className="link-btn uf-email-del"
@@ -289,7 +328,7 @@ function EmailFields({ invoiceEmail, bccEmails }: { invoiceEmail: string | null;
         type="button"
         className="btn small uf-email-add"
         onClick={() => {
-          setCopies((xs) => [...xs, { key: next, value: "" }]);
+          setCopies((xs) => [...xs, { key: next, value: "", company: "" }]);
           setNext((n) => n + 1);
         }}
       >

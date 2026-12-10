@@ -150,6 +150,18 @@ export function splitEmails(value: string | null | undefined): string[] {
     .filter((e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e));
 }
 
+/**
+ * The unit's copies (BCC) for one company's invoice: a copy marked for one company
+ * only (Unit.bccCompanies: { e-mail: companyId }) goes with that company's invoices.
+ */
+export function bccFor(bccEmails: string[], bccCompanies: unknown, companyId: string): string[] {
+  const only = bccCompanies && typeof bccCompanies === "object" ? (bccCompanies as Record<string, unknown>) : {};
+  return bccEmails.flatMap((e) => splitEmails(e)).filter((e) => {
+    const c = only[e.toLowerCase()];
+    return typeof c !== "string" || c === companyId;
+  });
+}
+
 const natural = (a: string, b: string) => a.localeCompare(b, "lt", { numeric: true, sensitivity: "base" });
 
 /** Which meter a COMMON line is billed from, and its tariff column. */
@@ -390,7 +402,7 @@ export async function computeInvoiceDrafts(
         }
       : null;
     const emails = splitEmails(occ ? occ.invoiceEmail : u.invoiceEmail);
-    const bcc = (occ ? occ.bccEmails : u.bccEmails).flatMap((e) => splitEmails(e));
+    const bcc = bccFor(occ ? occ.bccEmails : u.bccEmails, u.bccCompanies, company.id);
     if (!payerName) issues.push({ tone: "warn", text: "Nenurodytas savininkas / nuomininkas" });
 
     // Consumption = this month's reading − the last one before it.

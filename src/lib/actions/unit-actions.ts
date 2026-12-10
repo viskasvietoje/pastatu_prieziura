@@ -69,12 +69,19 @@ function parseUnitFields(formData: FormData) {
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** The invoice e-mail and its copies (BCC), when the form has them. */
-function emailFields(formData: FormData): { invoiceEmail?: string | null; bccEmails?: string[] } {
+function emailFields(formData: FormData): { invoiceEmail?: string | null; bccEmails?: string[]; bccCompanies?: Record<string, string> } {
   if (!formData.get("emailsShown")) return {};
   const split = (v: FormDataEntryValue | null) => String(v ?? "").split(/[,;\s]+/).filter(Boolean);
   const invoiceEmail = split(formData.get("invoiceEmail")).join(", ") || null;
-  const bccEmails = [...new Set(formData.getAll("bccEmail").flatMap(split))];
-  return { invoiceEmail, bccEmails };
+  const rows = formData.getAll("bccEmail");
+  const bccEmails = [...new Set(rows.flatMap(split))];
+  // A copy limited to one company (the select next to it, same order as the inputs).
+  const companies = formData.getAll("bccCompany").map(String);
+  const bccCompanies: Record<string, string> = {};
+  rows.forEach((row, i) => {
+    if (companies[i]) for (const e of split(row)) bccCompanies[e.toLowerCase()] = companies[i];
+  });
+  return { invoiceEmail, bccEmails, bccCompanies };
 }
 
 /** An e-mail that does not look like one (for the form's error), or null. */
@@ -239,6 +246,11 @@ function unitDiff(before: Partial<Record<keyof UnitFields, unknown>>, after: Uni
       label: "Kopija (BCC)",
       from: before.bccEmails === undefined ? undefined : (before.bccEmails as string[]).join(", ") || null,
       to: after.bccEmails === undefined ? undefined : after.bccEmails.join(", ") || null,
+    },
+    {
+      label: "Kopija tik vienai įmonei",
+      from: before.bccCompanies === undefined ? undefined : Object.keys((before.bccCompanies ?? {}) as object).join(", ") || null,
+      to: after.bccCompanies === undefined ? undefined : Object.keys(after.bccCompanies).join(", ") || null,
     },
     { label: "Registro nr.", from: before.registryNumber, to: after.registryNumber },
     { label: "Unikalus nr.", from: before.uniqueNumber, to: after.uniqueNumber },
