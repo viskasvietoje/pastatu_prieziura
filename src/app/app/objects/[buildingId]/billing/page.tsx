@@ -13,7 +13,7 @@ import {
   type InvoiceKind,
 } from "@/lib/invoicing/compute";
 import { emailConfigured, emailSetupHint } from "@/lib/invoicing/email";
-import { todayVilnius } from "@/lib/invoicing/issue";
+import { expectedNumbers, todayVilnius } from "@/lib/invoicing/issue";
 import { BillingView, type BillingRow } from "./billing-view";
 
 export default async function BillingPage({
@@ -59,6 +59,7 @@ export default async function BillingPage({
     company && configured
       ? await computeDrafts(kind, buildingId, company, year, month)
       : [];
+  const expected = company ? await expectedNumbers(company.id, drafts) : new Map<string, string>();
   const rows: BillingRow[] = drafts.map((d) => ({
     unitId: d.unitId,
     code: d.code,
@@ -74,6 +75,7 @@ export default async function BillingPage({
     issues: d.issues,
     blocked: blockingReason(d),
     existing: d.existing,
+    expectedLabel: expected.get(d.unitId) ?? null,
     rent: d.rent ?? null,
   }));
 

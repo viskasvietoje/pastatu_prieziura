@@ -39,6 +39,8 @@ export type BillingRow = {
   issues: InvoiceIssue[];
   blocked: string | null;
   existing: ExistingInvoice | null;
+  /** Not written yet: the number it would get if written now (nothing reserved). */
+  expectedLabel: string | null;
   /** Rent invoices: the unit's terms. */
   rent: RentTerms | null;
 };
@@ -378,7 +380,7 @@ export function BillingView({
                           )}
                         </td>
                       )}
-                      <td className="nowrap">{ex?.label ?? <span className="muted">—</span>}</td>
+                      <td className="nowrap">{ex?.label ?? (r.expectedLabel ? <span className="muted" title="Numeris, kurį sąskaita gaus ją išrašius">{r.expectedLabel}</span> : <span className="muted">—</span>)}</td>
                       <td className="num">{money(ex?.grandTotalMilli ?? r.grandTotalMilli)}</td>
                       <td className="num">
                         <strong>{money(ex?.payableMilli ?? r.payableMilli)}</strong>
@@ -558,7 +560,7 @@ function InvoiceDialog({
         <div className="modal-head">
           <div style={{ minWidth: 0 }}>
             <h3>
-              {r.code} · {ex?.label ?? (s === "missing" ? "sąskaita" : "projektas")}
+              {r.code} · {ex?.label ?? (r.expectedLabel ? `${r.expectedLabel} (projektas)` : s === "missing" ? "sąskaita" : "projektas")}
             </h3>
             <div className="muted">
               {r.payerName || "—"} · {periodLabel(period).toLowerCase()}

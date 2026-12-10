@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { canAccessBuilding, getCurrentUser } from "@/lib/current-user";
 import { prisma } from "@/lib/prisma";
 import { computeDrafts } from "@/lib/invoicing/compute";
-import { documentFor, loadCompany, numberLabel, todayVilnius } from "@/lib/invoicing/issue";
+import { documentFor, expectedNumbers, loadCompany, numberLabel, todayVilnius } from "@/lib/invoicing/issue";
 import { invoiceHtml, type InvoiceDocument } from "@/lib/invoicing/template";
 
 const html = async (doc: InvoiceDocument) =>
@@ -78,7 +78,8 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ buildin
   if (!d) return new Response("Nerasta", { status: 404 });
   return html(
     documentFor(company, d, year, month, {
-      numberLabel: d.existing?.label ?? null,
+      // Not written yet: the number it would get now.
+      numberLabel: d.existing?.label ?? (await expectedNumbers(company.id, drafts)).get(d.unitId) ?? null,
       issueDate: todayVilnius(),
       watermark: "PERŽIŪRA",
     })

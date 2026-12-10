@@ -112,6 +112,22 @@ export async function nextNumber(companyId: string, series: string) {
 }
 
 /**
+ * The numbers the not yet written drafts would get, written in this order
+ * (as „Išrašyti visas“ does): for the preview, nothing is reserved.
+ */
+export async function expectedNumbers(companyId: string, drafts: InvoiceDraft[]): Promise<Map<string, string>> {
+  const next = new Map<string, number>();
+  const out = new Map<string, string>();
+  for (const d of drafts) {
+    if (d.existing || !d.series) continue;
+    const n = next.get(d.series) ?? (await nextNumber(companyId, d.series));
+    next.set(d.series, n + 1);
+    out.set(d.unitId, numberLabel(d.series, n));
+  }
+  return out;
+}
+
+/**
  * Writes one unit's invoice for the service month: gives the next number of
  * its series, prints the PDF, stores it and records the invoice with its
  * lines. An invoice already written is left as it is unless `rewrite`
