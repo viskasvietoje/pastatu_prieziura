@@ -85,21 +85,27 @@ export function FinanceView({
   const debt = allAccounts.filter((a) => a.balanceMilli > 0).reduce((s, a) => s + a.balanceMilli, 0);
   const overdue = allAccounts.filter((a) => a.state === "debt");
   const overdueMilli = overdue.reduce((s, a) => s + a.balanceMilli - a.notDueMilli, 0);
-  // The latest month's invoices: how much of them is paid. An account's debt sits on
-  // its newest invoices first (payments clear the oldest), so the unpaid part of
-  // the month is what the account still owes, up to that month's invoices.
+  // The month before the latest invoiced one: how much of its invoices is paid (the
+  // latest month's payments only come in the month after). An account's debt sits on
+  // its newest invoices first (payments clear the oldest), so the month's unpaid part
+  // is what the account still owes beyond its later invoices, up to that month's.
   const periodKey = (p: string) => Number(p.slice(0, 4)) * 12 + Number(p.slice(5, 7)) - 1;
-  const lastKey = Math.max(
-    -1,
-    ...allAccounts.flatMap((a) => a.entries.filter((e) => e.kind === "invoice" && e.edit.period).map((e) => periodKey(e.edit.period!)))
-  );
+  const invoiceKeys = [
+    ...new Set(allAccounts.flatMap((a) => a.entries.filter((e) => e.kind === "invoice" && e.edit.period).map((e) => periodKey(e.edit.period!)))),
+  ].sort((x, y) => y - x);
+  const lastKey = invoiceKeys[1] ?? invoiceKeys[0] ?? -1;
   const lastMonth = allAccounts.reduce(
     (t, a) => {
-      const inv = a.entries
-        .filter((e) => e.kind === "invoice" && e.edit.period && periodKey(e.edit.period) === lastKey)
-        .reduce((s, e) => s + e.amountMilli, 0);
+      let inv = 0;
+      let later = 0;
+      for (const e of a.entries) {
+        if (e.kind !== "invoice" || !e.edit.period) continue;
+        const k = periodKey(e.edit.period);
+        if (k === lastKey) inv += e.amountMilli;
+        else if (k > lastKey) later += e.amountMilli;
+      }
       if (inv <= 0) return t;
-      const unpaid = Math.min(inv, Math.max(0, a.balanceMilli));
+      const unpaid = Math.min(inv, Math.max(0, a.balanceMilli - Math.max(0, later)));
       return { inv: t.inv + inv, unpaid: t.unpaid + unpaid, payers: t.payers + 1, unpaidPayers: t.unpaidPayers + (unpaid > 0 ? 1 : 0) };
     },
     { inv: 0, unpaid: 0, payers: 0, unpaidPayers: 0 }
