@@ -85,15 +85,18 @@ export function FinanceView({
   const debt = allAccounts.filter((a) => a.balanceMilli > 0).reduce((s, a) => s + a.balanceMilli, 0);
   const overdue = allAccounts.filter((a) => a.state === "debt");
   const overdueMilli = overdue.reduce((s, a) => s + a.balanceMilli - a.notDueMilli, 0);
-  // The month before the latest invoiced one: how much of its invoices is paid (the
-  // latest month's payments only come in the month after). An account's debt sits on
-  // its newest invoices first (payments clear the oldest), so the month's unpaid part
-  // is what the account still owes beyond its later invoices, up to that month's.
+  // The month before last: how much of its invoices is paid (last month's payments
+  // only come in this month). An account's debt sits on its newest invoices first
+  // (payments clear the oldest), so the month's unpaid part is what the account
+  // still owes beyond its later invoices, up to that month's.
   const periodKey = (p: string) => Number(p.slice(0, 4)) * 12 + Number(p.slice(5, 7)) - 1;
   const invoiceKeys = [
     ...new Set(allAccounts.flatMap((a) => a.entries.filter((e) => e.kind === "invoice" && e.edit.period).map((e) => periodKey(e.edit.period!)))),
   ].sort((x, y) => y - x);
-  const lastKey = invoiceKeys[1] ?? invoiceKeys[0] ?? -1;
+  // By the calendar, the same for every company: two months back (in December, October),
+  // or the latest invoiced month before that.
+  const today = new Date();
+  const lastKey = invoiceKeys.find((k) => k <= today.getFullYear() * 12 + today.getMonth() - 2) ?? -1;
   const lastMonth = allAccounts.reduce(
     (t, a) => {
       let inv = 0;
