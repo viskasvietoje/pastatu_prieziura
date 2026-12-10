@@ -11,6 +11,7 @@ import {
   type Actor,
 } from "@/lib/invoicing/issue";
 import { logAction } from "@/lib/audit";
+import { settleCommonTariffsIfDone } from "@/lib/tariffs/common-month";
 
 /**
  * "Išrašyti ir siųsti visas": runs in the background of the server process,
@@ -146,6 +147,8 @@ export async function startBulk(p: {
       `${p.company.name}${kind === "RENT" ? " (nuoma)" : ""}: ${p.year}-${String(p.month).padStart(2, "0")} — išrašyta ${job.issued}, išsiųsta ${job.sent}, praleista ${job.skipped}, klaidų ${job.failed.length}${job.stopped ? " (sustabdyta)" : ""}`,
       { entityType: "building", entityId: p.buildingId },
     ).catch(() => {});
+    // The utilities company done: the month's common tariffs take effect.
+    if (kind === "UTILITIES") await settleCommonTariffsIfDone(p.actor, p.buildingId, p.year, p.month).catch((err) => console.error("Common tariffs not stored", err));
   })().catch((err) => {
     job.failed.push({
       code: job.current ?? "—",

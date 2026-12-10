@@ -5,16 +5,11 @@ import { requireBuilding } from "@/lib/building-guard";
 import { prisma } from "@/lib/prisma";
 import { BuildingHeader } from "@/components/building-header";
 import { lastFinalMonth } from "@/lib/tariffs/sync";
-import { electricityPriceMicro, type ElectricityInputs } from "@/lib/tariffs/electricity";
-import { invoicedFor } from "@/lib/unit-invoicing";
-import type { CommonHeatingInputs } from "@/lib/tariffs/common-heating";
-import { commonElectricityMethod, type CommonElectricityInputs } from "@/lib/tariffs/common-electricity";
+import { commonTariffInputs, settleCommonTariffsIfDone } from "@/lib/tariffs/common-month";
 import { TARIFF_COLUMN } from "@/lib/invoicing/compute";
 import { sectionOf } from "@/lib/sections";
 import { todayVilnius } from "@/lib/invoicing/issue";
 import { TariffsView, type TariffRow, type ServicePrice, type ExtraLine } from "./tariffs-view";
-
-const INVOICING = { issueInvoice: true, invoiceFromYear: true, invoiceFromMonth: true, invoiceToYear: true, invoiceToMonth: true } as const;
 
 /** Tariffs are kept from this month on (the Buh sheet history starts here). */
 const FIRST = { year: 2025, month: 1 };
@@ -32,92 +27,15 @@ export default async function TariffsPage({
   if (!user.permissions.canViewTariffs) notFound();
   const building = await requireBuilding(user, buildingId);
 
-  const stored = await prisma.tariffMonth.findMany({ where: { buildingId } });
-  // The electricity price's inputs, from the month's ESO and Enefit invoices.
-  const bills = new Map<number, ElectricityInputs>();
-  const bill = (k: number) => {
-    if (!bills.has(k)) bills.set(k, { esoNetMilli: null, powerFeeNetMilli: null, supplierNetMilli: null, kwh: null });
-    return bills.get(k)!;
-  };
-  for (const i of await prisma.supplierInvoice.findMany({ where: { buildingId, supplier: { in: ["ESO", "ENEFIT"] } } })) {
-    const b = bill(i.year * 12 + i.month - 1);
-    if (i.supplier === "ESO") Object.assign(b, { esoNetMilli: i.netMilli, powerFeeNetMilli: i.powerFeeNetMilli, kwh: i.kwh ?? b.kwh });
-    else b.supplierNetMilli = i.netMilli;
-  }
-  // Common kWh (all − apartments), as the sheet's row 26 takes it; the stairwell and
-  // parking meters' consumption when the split is not in.
-  const commonKwh = new Map<number, number>();
-  const meters = await prisma.commonMeter.findMany({ where: { buildingId }, include: { readings: true } });
-  const fromMeters = new Map<number, { kwh: number; meters: number }>();
-  for (const m of meters) {
-    const byKey = new Map(m.readings.map((r) => [r.year * 12 + r.month - 1, r.electricity]));
-    for (const [k, v] of byKey) {
-      const prev = byKey.get(k - 1);
-      if (prev === undefined) continue;
-      const s = fromMeters.get(k) ?? { kwh: 0, meters: 0 };
-      fromMeters.set(k, { kwh: s.kwh + (v - prev), meters: s.meters + 1 });
-    }
-  }
-  // Only months where every meter has both readings.
-  for (const [k, s] of fromMeters) if (s.meters === meters.length) commonKwh.set(k, Math.round(s.kwh));
-  const commonFee = new Map<number, number>();
-  for (const e of await prisma.electricityMonth.findMany({ where: { buildingId } })) {
-    if (e.commonKwh !== null) commonKwh.set(e.year * 12 + e.month - 1, e.commonKwh);
-    if (e.commonPowerFeeNetMilli !== null) commonFee.set(e.year * 12 + e.month - 1, e.commonPowerFeeNetMilli);
-    const b = bills.get(e.year * 12 + e.month - 1);
-    if (b && b.kwh === null && (e.apartmentsKwh !== null || e.commonKwh !== null)) b.kwh = (e.apartmentsKwh ?? 0) + (e.commonKwh ?? 0);
-  }
-  const byKey = new Map(stored.map((t) => [t.year * 12 + t.month - 1, t]));
+  // The month just gone: its common tariffs take effect once the utilities invoices are all written.
+  const gone = todayVilnius();
+  const goneKey = Number(gone.slice(0, 4)) * 12 + Number(gone.slice(5, 7)) - 2;
+  await settleCommonTariffsIfDone(user, buildingId, Math.floor(goneKey / 12), (goneKey % 12) + 1);
+  const { stored, bills, byKey, commonOf, heatingOf } = await commonTariffInputs(user.organizationId, buildingId, building.totalArea);
+  const ymOf = (k: number) => `${Math.floor(k / 12)}-${String((k % 12) + 1).padStart(2, "0")}`;
   const last = lastFinalMonth();
   const current = last.year * 12 + last.month; // the month after the last final one
   const first = Math.min(FIRST.year * 12 + FIRST.month - 1, ...stored.map((t) => t.year * 12 + t.month - 1));
-
-  const ymOf = (k: number) => `${Math.floor(k / 12)}-${String((k % 12) + 1).padStart(2, "0")}`;
-  /** The price apartments were billed that month, else the one worked out from its invoices. */
-  const priceOf = (k: number) => byKey.get(k)?.electricityMicro ?? (bills.has(k) ? electricityPriceMicro(bills.get(k)!) : null);
-  const commonOf = (k: number): CommonElectricityInputs => {
-    const { priceKey, withPowerFee } = commonElectricityMethod(k);
-    return {
-      commonKwh: commonKwh.get(k) ?? null,
-      priceMicro: priceOf(priceKey),
-      priceMonth: ymOf(priceKey),
-      withPowerFee,
-      powerFeeNetMilli: commonFee.get(k) ?? null,
-      area: building.totalArea,
-    };
-  };
-
-  // Common heating: the Miesto gijos invoice less the apartments' own heating.
-  const heatInvoices = new Map(
-    (await prisma.supplierInvoice.findMany({ where: { buildingId, supplier: "MIESTO_GIJOS" } })).map((i) => [i.year * 12 + i.month - 1, i.netMilli])
-  );
-  const heatBilled = new Map<number, { milli: number; invoices: number; lines: number }>();
-  const isHeating = (l: { service: string | null; name: string }) =>
-    l.service === "HEATING" || (/šild|sild/i.test(l.name) && !/bendr/i.test(l.name));
-  // The apartments' own heating is billed by the utilities company (the first one, UAB Ka29).
-  const utilities = await prisma.company.findFirst({
-    where: buildingCompanies(user.organizationId, buildingId),
-    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-    select: { id: true },
-  });
-  for (const inv of await prisma.invoice.findMany({
-    where: { buildingId, companyId: utilities?.id, status: { not: "DRAFT" }, unit: { issueInvoice: true } },
-    select: { year: true, month: true, unit: { select: INVOICING }, lines: { select: { service: true, name: true, sumMilli: true } } },
-  })) {
-    // Only units invoiced for that month („Rašoma sąskaita“ nuo … iki …): the apartments actually billed.
-    if (!invoicedFor(inv.unit, inv.year, inv.month)) continue;
-    const k = inv.year * 12 + inv.month - 1;
-    const h = inv.lines.filter(isHeating);
-    const b = heatBilled.get(k) ?? { milli: 0, invoices: 0, lines: 0 };
-    heatBilled.set(k, { milli: b.milli + h.reduce((sum, l) => sum + l.sumMilli, 0), invoices: b.invoices + 1, lines: b.lines + (h.length ? 1 : 0) });
-  }
-  const heatingOf = (k: number): CommonHeatingInputs => ({
-    supplierNetMilli: heatInvoices.get(k) ?? null,
-    apartmentsMilli: heatBilled.get(k)?.milli ?? 0,
-    invoices: heatBilled.get(k)?.invoices ?? 0,
-    heatingLines: heatBilled.get(k)?.lines ?? 0,
-    area: building.totalArea,
-  });
 
   // Each company bills its own services: its monthly tariff columns and its fixed prices.
   const companies = await prisma.company.findMany({

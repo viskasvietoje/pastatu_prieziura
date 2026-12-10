@@ -143,6 +143,25 @@ export function BillingView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [poll, bulk?.startedAt]);
   const running = !!bulk && !bulk.finishedAt;
+  // A finished run's banner, once hidden, stays hidden (also after a reload); a new run shows again.
+  const hideKey = `billing.bulkHidden.${buildingId}|${companyId ?? ""}|${year}-${month}|${kind}`;
+  const [hiddenRun, setHiddenRun] = useState<string | null>(null);
+  useEffect(() => {
+    try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- read after mount (not on the server)
+      setHiddenRun(localStorage.getItem(hideKey));
+    } catch {
+      setHiddenRun(null);
+    }
+  }, [hideKey]);
+  const hideBulk = () => {
+    if (!bulk) return;
+    setHiddenRun(bulk.startedAt);
+    try {
+      localStorage.setItem(hideKey, bulk.startedAt);
+    } catch {}
+  };
+  const showBulk = !!bulk && (running || hiddenRun !== bulk.startedAt);
 
   const counts = useMemo(
     () => ({
@@ -244,7 +263,7 @@ export function BillingView({
         </div>
       )}
 
-      {bulk && (
+      {bulk && showBulk && (
         <div className={`billing-banner ${running ? "" : bulk.failed.length ? "warn" : "ok"}`}>
           <div className="billing-progress-head">
             <strong>
@@ -262,7 +281,7 @@ export function BillingView({
               </button>
             )}
             {!running && (
-              <button type="button" className="link-btn" onClick={() => setBulk(null)}>
+              <button type="button" className="link-btn" onClick={hideBulk}>
                 Slėpti
               </button>
             )}

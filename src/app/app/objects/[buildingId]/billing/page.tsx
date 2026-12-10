@@ -14,6 +14,7 @@ import {
 } from "@/lib/invoicing/compute";
 import { emailConfigured, emailSetupHint } from "@/lib/invoicing/email";
 import { expectedNumbers, todayVilnius } from "@/lib/invoicing/issue";
+import { settleCommonTariffsIfDone } from "@/lib/tariffs/common-month";
 import { BillingView, type BillingRow } from "./billing-view";
 
 export default async function BillingPage({
@@ -54,6 +55,8 @@ export default async function BillingPage({
   const latest = `${prev.getUTCFullYear()}-${String(prev.getUTCMonth() + 1).padStart(2, "0")}`;
 
   await syncCurrentOccupants({ buildingId });
+  // Once the utilities company's invoices are all written, the common tariffs take effect.
+  if (kind === "UTILITIES") await settleCommonTariffsIfDone(user, buildingId, year, month);
   const configured = company ? companyInvoices(company, kind) : false;
   const drafts =
     company && configured
