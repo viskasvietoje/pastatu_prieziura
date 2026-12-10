@@ -467,7 +467,7 @@ model TariffMonth {
   heatingMicro           Int?
   electricityMicro       Int?
   meterFeeMicro          Int?
-  /// Bendra elektra €/m² (micro-EUR): bendrų skaitliukų kWh × elektros kaina ÷ objekto plotas.
+  /// Bendra elektra €/m² (micro-EUR): (laiptinių A+B+C ir parkingo skaitliukų kWh × elektros kaina + jų galios dedamoji) ÷ objekto plotas.
   commonElectricityMicro Int?
   /// Bendras šildymas €/m² (micro-EUR): (Miesto gijų sąskaita be PVM − butų sąskaitų „Šildymas“) ÷ objekto plotas.
   commonHeatingMicro     Int?

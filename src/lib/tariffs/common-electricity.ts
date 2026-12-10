@@ -2,10 +2,11 @@
  * Common electricity (stairwells, parking, construction inlet) per m².
  *
  * From 2026-11 on:
- *   ((all kWh on the ESO invoice − apartments' kWh) × the SAME month's price without VAT
+ *   ((A + B + C stairwells + parking meters' kWh) × the SAME month's price without VAT
  *     + the stairwells' and parking's power charge) ÷ building area
- * The power charge is taken out of the electricity price, so the common meters'
- * share of it is carried here; the construction inlet's is the developer's.
+ * Only the common meters: the developer's apartments and the construction inlet
+ * are not the residents' to pay. The power charge is taken out of the electricity
+ * price, so the common meters' share of it is carried here.
  *
  * Until 2026-10 (billed from the „Elektra“ sheet's row 26, never recalculated):
  *   (all kWh − apartments' kWh) × the PREVIOUS month's price ÷ area, no power charge.
@@ -23,7 +24,7 @@ export function commonElectricityMethod(key: number): { priceKey: number; withPo
 }
 
 export type CommonElectricityInputs = {
-  /** All kWh minus the apartments' kWh (stairwells A, B, C, parking, construction). */
+  /** From 2026-11 the common meters' kWh (stairwells A, B, C, parking); before, all kWh minus the apartments'. */
   commonKwh: number | null;
   /** Electricity price without VAT of the month the method takes (see commonElectricityMethod), micro-euros per kWh. */
   priceMicro: number | null;
@@ -49,7 +50,7 @@ const n = (v: number, digits = 0) => v.toLocaleString("lt-LT", { minimumFraction
 /** "(2 299 kWh × 0,158 €/kWh (2026-09) + dedamoji 170,80 €) ÷ 4 320 m² = 0,1236 €/m²" */
 export function commonElectricityExplain(e: CommonElectricityInputs): string {
   const v = commonElectricityMicro(e);
-  const kwh = `${e.commonKwh === null ? "—" : n(e.commonKwh)} kWh × ${e.priceMicro === null ? "—" : n(e.priceMicro / 1e6, 3)} €/kWh (${e.priceMonth})`;
+  const kwh = `${e.commonKwh === null ? (e.withPowerFee ? "laiptinių ir parkingo skaitliukų kWh nėra" : "—") : n(e.commonKwh)}${e.commonKwh === null && e.withPowerFee ? "" : " kWh"} × ${e.priceMicro === null ? "—" : n(e.priceMicro / 1e6, 3)} €/kWh (${e.priceMonth})`;
   const fee = e.powerFeeNetMilli === null ? "galios dedamoji dar nežinoma" : `dedamoji ${n(e.powerFeeNetMilli / 1000, 2)} €`;
   return (
     (e.withPowerFee ? `(${kwh} + ${fee}) ÷ ` : `${kwh} ÷ `) +

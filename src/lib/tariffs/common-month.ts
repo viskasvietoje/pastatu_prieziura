@@ -27,9 +27,12 @@ export async function commonTariffInputs(organizationId: string, buildingId: str
     if (i.supplier === "ESO") Object.assign(b, { esoNetMilli: i.netMilli, powerFeeNetMilli: i.powerFeeNetMilli, kwh: i.kwh ?? b.kwh });
     else b.supplierNetMilli = i.netMilli;
   }
-  // Common kWh (all − apartments), as the sheet's row 26 takes it; the stairwell and
-  // parking meters' consumption when the split is not in.
+  // Common kWh. Until 2026-10: all − apartments, as the sheet's row 26 took it (the
+  // stairwell and parking meters' consumption when the split is not in). From 2026-11:
+  // only the stairwell and parking meters (A + B + C + parking) — the developer's
+  // apartments and construction supply are not the residents' to pay.
   const commonKwh = new Map<number, number>();
+  const metersKwh = new Map<number, number>();
   const meters = await prisma.commonMeter.findMany({ where: { buildingId }, include: { readings: true } });
   const fromMeters = new Map<number, { kwh: number; meters: number }>();
   for (const m of meters) {
@@ -42,7 +45,8 @@ export async function commonTariffInputs(organizationId: string, buildingId: str
     }
   }
   // Only months where every meter has both readings.
-  for (const [k, s] of fromMeters) if (s.meters === meters.length) commonKwh.set(k, Math.round(s.kwh));
+  for (const [k, s] of fromMeters) if (s.meters === meters.length) metersKwh.set(k, Math.round(s.kwh));
+  for (const [k, v] of metersKwh) commonKwh.set(k, v);
   const commonFee = new Map<number, number>();
   for (const e of await prisma.electricityMonth.findMany({ where: { buildingId } })) {
     if (e.commonKwh !== null) commonKwh.set(e.year * 12 + e.month - 1, e.commonKwh);
@@ -58,7 +62,7 @@ export async function commonTariffInputs(organizationId: string, buildingId: str
   const commonOf = (k: number): CommonElectricityInputs => {
     const { priceKey, withPowerFee } = commonElectricityMethod(k);
     return {
-      commonKwh: commonKwh.get(k) ?? null,
+      commonKwh: (withPowerFee ? metersKwh.get(k) : commonKwh.get(k)) ?? null,
       priceMicro: priceOf(priceKey),
       priceMonth: ymOf(priceKey),
       withPowerFee,
