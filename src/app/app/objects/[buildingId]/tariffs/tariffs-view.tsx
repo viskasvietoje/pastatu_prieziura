@@ -88,7 +88,9 @@ const COLUMNS: Array<{ key: Field; label: string; unit: string; digits: number; 
     label: "Bendras šildymas",
     unit: "€/m²",
     digits: 4,
-    source: "(Miesto gijų sąskaita be PVM − butų sąskaitų „Šildymas“ suma) ÷ objekto plotas",
+    source:
+      "Nuo 2026-11: (Miesto gijų sąskaita be PVM − visų butų šildymas pagal rodmenis × šildymo kaina) ÷ objekto plotas. " +
+      "Iki 2026-10: (Miesto gijų sąskaita be PVM − butų sąskaitų „Šildymas“ suma) ÷ objekto plotas.",
   },
 ];
 

@@ -2,7 +2,7 @@ import { buildingCompanies } from "@/lib/companies";
 import { prisma } from "@/lib/prisma";
 import { electricityPriceMicro, type ElectricityInputs } from "@/lib/tariffs/electricity";
 import { invoicedFor } from "@/lib/unit-invoicing";
-import { commonHeatingMicro, type CommonHeatingInputs } from "@/lib/tariffs/common-heating";
+import { COMMON_HEATING_NEW_FROM, commonHeatingMicro, type CommonHeatingInputs } from "@/lib/tariffs/common-heating";
 import { commonElectricityMethod, commonElectricityMicro, type CommonElectricityInputs } from "@/lib/tariffs/common-electricity";
 import { logAction } from "@/lib/audit";
 import { COMPANY_INVOICE_FIELDS, computeDrafts } from "@/lib/invoicing/compute";
@@ -71,7 +71,8 @@ export async function commonTariffInputs(organizationId: string, buildingId: str
     };
   };
 
-  // Common heating: the Miesto gijos invoice less the apartments' own heating.
+  // Common heating: the Miesto gijos invoice less the apartments' own heating. Until 2026-10
+  // by the utilities company's written invoices:
   const heatInvoices = new Map(
     (await prisma.supplierInvoice.findMany({ where: { buildingId, supplier: "MIESTO_GIJOS" } })).map((i) => [i.year * 12 + i.month - 1, i.netMilli])
   );
@@ -95,13 +96,43 @@ export async function commonTariffInputs(organizationId: string, buildingId: str
     const b = heatBilled.get(k) ?? { milli: 0, invoices: 0, lines: 0 };
     heatBilled.set(k, { milli: b.milli + h.reduce((sum, l) => sum + l.sumMilli, 0), invoices: b.invoices + 1, lines: b.lines + (h.length ? 1 : 0) });
   }
-  const heatingOf = (k: number): CommonHeatingInputs => ({
-    supplierNetMilli: heatInvoices.get(k) ?? null,
-    apartmentsMilli: heatBilled.get(k)?.milli ?? 0,
-    invoices: heatBilled.get(k)?.invoices ?? 0,
-    heatingLines: heatBilled.get(k)?.lines ?? 0,
-    area: totalArea,
-  });
+  // From 2026-11: every apartment's heating by its meter (the developer's too).
+  const heatReadings = new Map<string, Map<number, number>>();
+  for (const r of await prisma.meterReading.findMany({
+    where: { unit: { buildingId }, heating: { not: null } },
+    select: { unitId: true, year: true, month: true, heating: true },
+  })) {
+    if (!heatReadings.has(r.unitId)) heatReadings.set(r.unitId, new Map());
+    heatReadings.get(r.unitId)!.set(r.year * 12 + r.month - 1, r.heating!);
+  }
+  const readingsOf = (k: number) => {
+    let qty = 0, units = 0, missing = 0;
+    for (const byKey of heatReadings.values()) {
+      const prev = byKey.get(k - 1), cur = byKey.get(k);
+      if (prev === undefined) continue;
+      if (cur === undefined) missing++;
+      else {
+        qty += cur - prev;
+        units++;
+      }
+    }
+    return { qty: Math.round(qty * 1000) / 1000, units, missing };
+  };
+  const heatingOf = (k: number): CommonHeatingInputs => {
+    const r = readingsOf(k);
+    return {
+      byReadings: k >= COMMON_HEATING_NEW_FROM,
+      readingsQty: r.qty,
+      readingUnits: r.units,
+      missingUnits: r.missing,
+      heatingPriceMicro: byKey.get(k)?.heatingMicro ?? null,
+      supplierNetMilli: heatInvoices.get(k) ?? null,
+      apartmentsMilli: heatBilled.get(k)?.milli ?? 0,
+      invoices: heatBilled.get(k)?.invoices ?? 0,
+      heatingLines: heatBilled.get(k)?.lines ?? 0,
+      area: totalArea,
+    };
+  };
 
   return { stored, bills, byKey, commonOf, heatingOf };
 }
