@@ -12,6 +12,9 @@
  * Each kind only writes its own columns, so the two imports don't overwrite
  * each other. Months after the current one are never imported.
  *
+ * --month 2026-11: only that month (several: 2026-10,2026-11). Then a cell left
+ * empty in the sheet keeps the app's value, and each change is listed.
+ *
  * Auth: a Google service account the sheet is shared with. Key file path from
  * GOOGLE_APPLICATION_CREDENTIALS (default /app/secrets/google-service-account.json).
  */
@@ -38,6 +41,8 @@ type Row = {
   };
 };
 
+const FIELD_LT: Record<string, string> = { coldWater: "ŠV", hotWater: "KV", heating: "šildymas", electricity: "elektra" };
+
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
   return i !== -1 ? process.argv[i + 1] : undefined;
@@ -50,6 +55,19 @@ async function main() {
   const defaultTabs = kind === "electricity" ? "AA-E,BB-E,CC-E" : "AA,BB,CC";
   const tabs = (arg("tabs") ?? defaultTabs).split(",").map((t) => t.trim()).filter(Boolean);
   const dryRun = process.argv.includes("--dry-run");
+  const onlyMonths = arg("month")
+    ? new Set(
+        arg("month")!
+          .split(",")
+          .map((m) => /^(\d{4})-(\d{1,2})$/.exec(m.trim()))
+          .filter((m): m is RegExpExecArray => !!m)
+          .map((m) => Number(m[1]) * 12 + Number(m[2]))
+      )
+    : null;
+  if (arg("month") && !onlyMonths?.size) {
+    console.error("--month: nurodykite mėnesį kaip 2026-11");
+    process.exit(1);
+  }
 
   if (!buildingName || !sheetId || (kind !== "water" && kind !== "electricity")) {
     console.error(
@@ -88,6 +106,7 @@ async function main() {
     }
 
     let written = 0;
+    let unchanged = 0;
     let skippedFuture = 0;
     let keptMeterReadings = 0;
     let minKey = Infinity;
@@ -133,6 +152,7 @@ async function main() {
           skippedFuture++;
           continue;
         }
+        if (onlyMonths && !onlyMonths.has(key)) continue;
         const unit = unitByKey.get(r.matchKey);
         if (!unit) {
           unknown.add(kind === "electricity" ? `${r.matchKey} (${r.sheetProjectNumber})` : r.matchKey);
@@ -147,6 +167,36 @@ async function main() {
         }
         minKey = Math.min(minKey, key);
         maxKey = Math.max(maxKey, key);
+        if (onlyMonths) {
+          // One month: an empty cell keeps the app's value; the changes are listed.
+          const data = Object.fromEntries(Object.entries(r.data).filter(([, v]) => v !== null && v !== undefined)) as Row["data"];
+          const existing = await prisma.meterReading.findUnique({
+            where: { unitId_year_month: { unitId: unit.id, year: r.year, month: r.month } },
+          });
+          if (kind === "electricity" && existing && existing.electricity !== null && !existing.electricityLegacy) {
+            keptMeterReadings++;
+            continue;
+          }
+          const changed = Object.entries(data).filter(([k, v]) => (existing as Record<string, unknown> | null)?.[k] !== v);
+          if (!changed.length) {
+            unchanged++;
+            continue;
+          }
+          console.log(
+            `  ${unit.projectNumber ?? r.matchKey} ${r.year}-${String(r.month).padStart(2, "0")}: ${changed
+              .filter(([k]) => k !== "electricityLegacy")
+              .map(([k, v]) => `${FIELD_LT[k] ?? k} ${(existing as Record<string, unknown> | null)?.[k] ?? "—"} → ${v}`)
+              .join(", ")}`
+          );
+          written++;
+          if (dryRun) continue;
+          await prisma.meterReading.upsert({
+            where: { unitId_year_month: { unitId: unit.id, year: r.year, month: r.month } },
+            create: { unitId: unit.id, year: r.year, month: r.month, ...data, status: "SUBMITTED", submittedAt: new Date() },
+            update: data,
+          });
+          continue;
+        }
         if (dryRun) {
           written++;
           continue;
@@ -175,6 +225,7 @@ async function main() {
     const fmt = (k: number) => `${Math.floor((k - 1) / 12)}-${String(((k - 1) % 12) + 1).padStart(2, "0")}`;
     console.log(`${dryRun ? "[bandomasis] Būtų įrašyta" : "Įrašyta"}: ${written}`);
     if (Number.isFinite(minKey)) console.log(`Laikotarpis: ${fmt(minKey)} – ${fmt(maxKey)}`);
+    if (unchanged) console.log(`Jau sutampa su sistema: ${unchanged}`);
     if (skippedFuture) console.log(`Praleista ateities mėnesių įrašų: ${skippedFuture}`);
     if (keptMeterReadings) console.log(`Nepakeista (jau yra skaitliuko parodymas): ${keptMeterReadings}`);
     if (unknown.size) {
