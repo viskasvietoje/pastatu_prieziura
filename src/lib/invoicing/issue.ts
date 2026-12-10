@@ -349,8 +349,9 @@ export async function sendInvoice(p: {
     contact ? `\n\nŠis laiškas yra automatiškai sugeneruotas. Prašome į jį neatsakynėti. Esant klausimams kreiptis ${contact}` : ""
   }`;
 
+  let sent: { emailId: string | null } = { emailId: null };
   try {
-    await sendMail({
+    sent = await sendMail({
       sender: company.senderEmail,
       to,
       bcc,
@@ -373,7 +374,17 @@ export async function sendInvoice(p: {
   const sentTo = to.join(", ");
   await prisma.invoice.update({
     where: { id: inv.id },
-    data: { status: "SENT", sentAt: new Date(), sentTo, sentError: null },
+    data: {
+      status: "SENT",
+      sentAt: new Date(),
+      sentTo,
+      sentError: null,
+      emailId: sent.emailId,
+      deliveryStatus: "pending",
+      deliveryDetail: null,
+      deliveryRecipients: [...to.map((email) => ({ email, bcc: false, status: "pending" })), ...bcc.map((email) => ({ email, bcc: true, status: "pending" }))],
+      deliveryCheckedAt: null,
+    },
   });
   await logAction(
     p.actor,

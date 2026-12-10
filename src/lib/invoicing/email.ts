@@ -13,7 +13,13 @@ type SmtpLogin = { host: string; port: number; user: string; password: string };
 
 /** Senders that go out by their own SMTP login (never through the API). */
 const smtpAccounts = () => [
-  { from: process.env.SMTP_ROMVISTA_FROM || "saskaitos@romvista.lt", user: process.env.SMTP_ROMVISTA_USER, password: process.env.SMTP_ROMVISTA_PASSWORD },
+  {
+    from: process.env.SMTP_ROMVISTA_FROM || "saskaitos@romvista.lt",
+    user: process.env.SMTP_ROMVISTA_USER,
+    password: process.env.SMTP_ROMVISTA_PASSWORD,
+    // That SMTP2GO account's API key: only to read the delivery of its mail.
+    apiKey: process.env.SMTP_ROMVISTA_API_KEY,
+  },
 ];
 const accountOf = (sender: string | null | undefined) =>
   sender ? smtpAccounts().find((a) => a.from.toLowerCase() === sender.toLowerCase()) : undefined;
@@ -24,6 +30,12 @@ function smtpLoginFor(sender: string | null | undefined): SmtpLogin | null {
   const port = Number(process.env.SMTP_PORT);
   const a = accountOf(sender);
   return a?.user && a.password && host && port ? { host, port, user: a.user, password: a.password } : null;
+}
+
+/** The SMTP2GO API key of the account the sender's mail goes out through (to read its delivery). */
+export function apiKeyFor(sender: string | null | undefined): string | null {
+  const a = accountOf(sender);
+  return (a ? a.apiKey : process.env.SMTP2GO_API_KEY) || null;
 }
 
 /** Whether mail from this sender (or, without one, through the API) can go out. */
@@ -44,7 +56,7 @@ export async function sendMail(p: {
   html: string;
   text: string;
   attachments: MailAttachment[];
-}): Promise<void> {
+}): Promise<{ emailId: string | null }> {
   if (p.to.length === 0) throw new Error("Nenurodytas gavėjo el. paštas.");
   const smtp = smtpLoginFor(p.sender);
   if (smtp) {
@@ -55,7 +67,7 @@ export async function sendMail(p: {
       auth: { user: smtp.user, pass: smtp.password },
     });
     try {
-      await transport.sendMail({
+      const info = await transport.sendMail({
         from: p.sender,
         to: p.to,
         bcc: p.bcc.length ? p.bcc : undefined,
@@ -64,12 +76,13 @@ export async function sendMail(p: {
         text: p.text,
         attachments: p.attachments.map((a) => ({ filename: a.filename, content: a.content, contentType: a.mimetype, cid: a.cid })),
       });
+      // SMTP2GO answers „250 OK id=1abcDe-…“.
+      return { emailId: /\bid=([\w.-]+)/.exec(String(info.response ?? ""))?.[1] ?? null };
     } catch (err) {
       throw new Error(`SMTP: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       transport.close();
     }
-    return;
   }
   if (accountOf(p.sender)) throw new Error(`${p.sender}: ${emailSetupHint(p.sender)}.`);
   const apiKey = process.env.SMTP2GO_API_KEY;
@@ -97,9 +110,10 @@ export async function sendMail(p: {
     }),
     signal: AbortSignal.timeout(60_000),
   });
-  const json = (await res.json().catch(() => null)) as { data?: { succeeded?: number; failed?: number; failures?: string[]; error?: string } } | null;
+  const json = (await res.json().catch(() => null)) as { data?: { succeeded?: number; failed?: number; failures?: string[]; error?: string; email_id?: string } } | null;
   if (!res.ok || !json || (json.data?.failed ?? 0) > 0 || (json.data?.succeeded ?? 0) === 0) {
     const why = json?.data?.error ?? json?.data?.failures?.join("; ") ?? JSON.stringify(json ?? {}).slice(0, 200);
     throw new Error(`SMTP2GO: HTTP ${res.status} — ${why}`);
   }
+  return { emailId: json.data?.email_id ?? null };
 }

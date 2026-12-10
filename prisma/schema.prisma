@@ -646,6 +646,14 @@ model Invoice {
   sentAt    DateTime?
   sentTo    String?
   sentError String?
+  /// SMTP2GO laiško ID (kai siuntimas jį grąžino).
+  emailId   String?
+  /// Pristatymas pagal SMTP2GO: pending | delivered | soft_bounce | hard_bounce | spam (pagrindiniams gavėjams).
+  deliveryStatus     String?
+  deliveryDetail     String?
+  /// Kiekvieno gavėjo (ir BCC) būsena: [{ email, bcc, status, detail, at }].
+  deliveryRecipients Json?
+  deliveryCheckedAt  DateTime?
 
   legacyId  Int?
   createdAt DateTime @default(now())
