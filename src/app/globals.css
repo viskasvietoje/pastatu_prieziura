@@ -573,6 +573,16 @@ tr:hover .row-tools,.row-tools:focus-within{opacity:1}
 .unassigned-actions select{min-height:32px;padding:4px 8px;border:1px solid #dbe1ea;border-radius:6px;font:inherit;font-size:13px;max-width:240px;background:#fff}
 .unassigned-toggle{margin:10px 0 0;font-size:13px}
 .metric a{color:inherit;text-decoration:underline dotted}
+.metrics.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:1250px){.metrics.four{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:420px){.metrics.four{grid-template-columns:1fr}}
+.metric-bar{height:6px;border-radius:3px;background:#edf1f6;overflow:hidden;margin:2px 0 8px}
+.metric-bar span{display:block;height:100%;border-radius:3px;background:#2f9e62}
+.metric-debtors{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+.metric-debtors li{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:14px}
+.metric-debtors li span{font-weight:650;color:#c0392b;white-space:nowrap}
+.metric-debtors small{color:#8a97a8;font-weight:500}
+.metric-empty{margin-top:10px}
 @media (max-width:640px){.modal.bank-modal{padding:18px 14px}.bank-table select{max-width:160px}}
 
 /* Objekto antraštė lieka viršuje slenkant — visada matosi, kuriame objekte esi */

@@ -85,7 +85,31 @@ export function FinanceView({
   const debt = allAccounts.filter((a) => a.balanceMilli > 0).reduce((s, a) => s + a.balanceMilli, 0);
   const overdue = allAccounts.filter((a) => a.state === "debt");
   const overdueMilli = overdue.reduce((s, a) => s + a.balanceMilli - a.notDueMilli, 0);
-  const credit = allAccounts.filter((a) => a.balanceMilli < 0).reduce((s, a) => s - a.balanceMilli, 0);
+  // The latest month's invoices: how much of them is paid. An account's debt sits on
+  // its newest invoices first (payments clear the oldest), so the unpaid part of
+  // the month is what the account still owes, up to that month's invoices.
+  const periodKey = (p: string) => Number(p.slice(0, 4)) * 12 + Number(p.slice(5, 7)) - 1;
+  const lastKey = Math.max(
+    -1,
+    ...allAccounts.flatMap((a) => a.entries.filter((e) => e.kind === "invoice" && e.edit.period).map((e) => periodKey(e.edit.period!)))
+  );
+  const lastMonth = allAccounts.reduce(
+    (t, a) => {
+      const inv = a.entries
+        .filter((e) => e.kind === "invoice" && e.edit.period && periodKey(e.edit.period) === lastKey)
+        .reduce((s, e) => s + e.amountMilli, 0);
+      if (inv <= 0) return t;
+      const unpaid = Math.min(inv, Math.max(0, a.balanceMilli));
+      return { inv: t.inv + inv, unpaid: t.unpaid + unpaid, payers: t.payers + 1, unpaidPayers: t.unpaidPayers + (unpaid > 0 ? 1 : 0) };
+    },
+    { inv: 0, unpaid: 0, payers: 0, unpaidPayers: 0 }
+  );
+  const lastPaidPct = lastMonth.inv > 0 ? Math.round(((lastMonth.inv - lastMonth.unpaid) / lastMonth.inv) * 100) : null;
+  // The biggest debts, previous owners' and tenants' included.
+  const topDebtors = withHistory
+    .flatMap((u) => u.accounts.filter((a) => a.balanceMilli > 0).map((a) => ({ unit: u, account: a })))
+    .sort((x, y) => y.account.balanceMilli - x.account.balanceMilli)
+    .slice(0, 3);
   const recent = months.slice(-12).reverse();
   const maxMonth = Math.max(1, ...recent.map((m) => Math.max(m.invoicedMilli, m.paidMilli)));
   const last12 = recent.reduce((a, m) => ({ inv: a.inv + m.invoicedMilli, paid: a.paid + m.paidMilli }), { inv: 0, paid: 0 });
@@ -141,13 +165,20 @@ export function FinanceView({
           </span>
         </div>
       )}
-      <div className="metrics">
+      <div className="metrics four">
         <div className="metric">
           <div className="label">{rentMode ? "Nuomos skolos" : "Skolos iš viso"}</div>
           <strong style={{ color: debt > 0 ? "#c0392b" : undefined }}>{money(debt)}</strong>
           <div className="muted">
             Pradelsta: {money(overdueMilli)} · {overdue.length} mokėtojai
           </div>
+          {unassigned.count > 0 && (
+            <div className="muted">
+              <a href="#unassigned">
+                Nepriskirtų mokėjimų: {unassigned.count} ({money(unassigned.milli)})
+              </a>
+            </div>
+          )}
         </div>
         <div className="metric">
           <div className="label">Per 12 mėn.</div>
@@ -155,17 +186,39 @@ export function FinanceView({
           <div className="muted">gauta iš {money(last12.inv)} išrašytų</div>
         </div>
         <div className="metric">
-          <div className="label">Permokos</div>
-          <strong style={{ color: "#248256" }}>{money(credit)}</strong>
-          <div className="muted">
-            {unassigned.count > 0 ? (
-              <a href="#unassigned">
-                Nepriskirtų mokėjimų: {unassigned.count} ({money(unassigned.milli)})
-              </a>
-            ) : (
-              "Visi mokėjimai priskirti butams"
-            )}
+          <div className="label">
+            {lastKey >= 0 ? `${MONTHS_LT[lastKey % 12]} ${Math.floor(lastKey / 12)} sąskaitos` : "Paskutinio mėnesio sąskaitos"}
           </div>
+          <strong>{lastPaidPct === null ? "—" : `${lastPaidPct} %`}</strong>
+          {lastPaidPct !== null && (
+            <div className="metric-bar" aria-hidden>
+              <span style={{ width: `${lastPaidPct}%` }} />
+            </div>
+          )}
+          <div className="muted">
+            {lastPaidPct === null
+              ? "Sąskaitų dar nėra"
+              : `apmokėta ${money(lastMonth.inv - lastMonth.unpaid)} iš ${money(lastMonth.inv)}` +
+                (lastMonth.unpaidPayers ? ` · ${lastMonth.unpaidPayers} iš ${lastMonth.payers} nesumokėjo` : "")}
+          </div>
+        </div>
+        <div className="metric">
+          <div className="label">Didžiausi skolininkai</div>
+          {topDebtors.length === 0 ? (
+            <div className="muted metric-empty">Skolų nėra</div>
+          ) : (
+            <ul className="metric-debtors">
+              {topDebtors.map(({ unit: u, account: a }) => (
+                <li key={`${u.id}|${a.id}`}>
+                  <button type="button" className="unit-link" onClick={() => setOpenId(u.id)} title={a.name ?? undefined}>
+                    {u.projectNumber ?? u.number}
+                    {!a.current && <small> buv.</small>}
+                  </button>
+                  <span>{money(a.balanceMilli)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </div>
 
