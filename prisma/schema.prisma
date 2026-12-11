@@ -548,10 +548,12 @@ model SupplierInvoice {
   buyer            String    @default("")
   /// Enefit: sąskaitos eilutės pagal objektą (objectNr, address, kwh, netMilli, totalMilli).
   lines            Json?
+  /// Kelios to paties tiekėjo sąskaitos už mėnesį (UAB E47 gauna dvi ESO): "" — pirmoji, kitų — jų numeris.
+  docKey           String    @default("")
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
-  @@unique([buildingId, supplier, year, month, buyer])
+  @@unique([buildingId, supplier, year, month, buyer, docKey])
   @@index([buildingId, year, month])
 }
 

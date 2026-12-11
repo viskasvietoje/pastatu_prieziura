@@ -12,6 +12,7 @@ import { parseHeatAllocations } from "@/lib/heat-allocation";
 import { heatScanOf, type HeatScan } from "@/lib/heat-scan";
 import { learnSupplierAccount, routeSupplierInvoice, supplierIdentity, type SupplierIdentity } from "@/lib/supplier-route";
 import { supplierBuyers } from "@/lib/companies";
+import { supplierSlot } from "@/lib/supplier-slot";
 import { fillUnitIds, unitMatcher } from "@/lib/unit-objects";
 import { parseEsoText } from "@/lib/eso-parser";
 import { storeEsoStatement } from "@/lib/eso-statements";
@@ -164,8 +165,9 @@ export async function uploadSupplierPdfAction(uploadedIn: string, fd: FormData, 
       console.error("ESO statement not kept", err);
     }
   }
-  const where = { buildingId_supplier_year_month_buyer: { buildingId, supplier, year, month, buyer } };
-  const existing = await prisma.supplierInvoice.findUnique({ where });
+  // The month's invoice with this number (or a placeholder), else one more of the month.
+  const slot = await supplierSlot({ buildingId, supplier, year, month, buyer, number: parsed.number });
+  const existing = slot.existing;
   // The stairwells' and parking's power charge, for the common electricity.
   if (parsed.powerFees?.length && buyer === "") await storeCommonPowerFee(buildingId, year, month, parsed.powerFees);
 
@@ -194,7 +196,9 @@ export async function uploadSupplierPdfAction(uploadedIn: string, fd: FormData, 
     lines: parsed.lines?.length ? parsed.lines : Prisma.DbNull,
     ...("pdfKey" in stored ? { pdfKey: stored.pdfKey } : {}),
   };
-  const saved = await prisma.supplierInvoice.upsert({ where, create: { buildingId, supplier, year, month, buyer, ...data }, update: data });
+  const saved = existing
+    ? await prisma.supplierInvoice.update({ where: { id: existing.id }, data })
+    : await prisma.supplierInvoice.create({ data: { buildingId, supplier, year, month, buyer, docKey: slot.docKey, ...data } });
   const what =
     `${supplierName(supplier)}${buyerNote} ${ym(year, month)}${parsed.number ? ` (${parsed.number})` : ""}: ` +
     `be PVM ${eur(parsed.netMilli)}, PVM ${eur(parsed.vatMilli)}, su PVM ${eur(parsed.totalMilli)}` +
@@ -214,7 +218,12 @@ export async function uploadSupplierPdfAction(uploadedIn: string, fd: FormData, 
     esoScanId,
     heatScan,
     linesInvoiceId: parsed.lines?.length ? saved.id : undefined,
-    success: `${moved}${existing ? "Pakeista" : "Įrašyta"} ${what}.${note}`,
+    success:
+      `${moved}${existing ? "Pakeista" : "Įrašyta"} ${what}.` +
+      (slot.others.length
+        ? ` Šio mėnesio ${supplierName(supplier)} sąskaitų: ${slot.others.length + 1}, kartu be PVM ${eur(slot.others.reduce((a, i) => a + i.netMilli, parsed.netMilli))}.`
+        : "") +
+      note,
     warning:
       [check.length ? `Išklotinė nesutampa su sąskaita — ${check.join("; ")}.` : "", "warning" in stored ? stored.warning : ""]
         .filter(Boolean)
@@ -278,12 +287,19 @@ export async function saveSupplierInvoiceAction(
     : wanted && (await prisma.company.count({ where: { id: wanted, buildingId, organizationId: user.organizationId, supplierBuyer: true } }))
       ? wanted
       : "";
-  const clash = await prisma.supplierInvoice.findUnique({
-    where: { buildingId_supplier_year_month_buyer: { buildingId, supplier, year, month, buyer } },
-  });
-  if (clash && clash.id !== invoiceId) return { error: `${supplierName(supplier)} sąskaita už ${ym(year, month)} jau yra — redaguokite ją.` };
-
   const number = String(fd.get("number") ?? "").trim() || null;
+  // Several invoices a month are told apart by their number.
+  const others = (await prisma.supplierInvoice.findMany({ where: { buildingId, supplier, year, month, buyer } })).filter((i) => i.id !== invoiceId);
+  const norm = (n: string | null) => (n ?? "").replace(/\s+/g, " ").trim().toUpperCase();
+  if (others.some((i) => !number || !i.number || norm(i.number) === norm(number))) {
+    return {
+      error: number
+        ? `${supplierName(supplier)} sąskaita ${number} už ${ym(year, month)} jau yra — redaguokite ją.`
+        : `${supplierName(supplier)} sąskaita už ${ym(year, month)} jau yra — jei tai dar viena, įveskite jos numerį.`,
+    };
+  }
+  const samePlace = before && before.supplier === supplier && before.year === year && before.month === month;
+  const docKey = samePlace ? before.docKey : others.some((i) => i.docKey === "") ? (number ?? `n${Date.now()}`) : "";
   let warning: string | undefined;
   let pdfKey: string | undefined;
   const file = fd.get("pdf");
@@ -305,6 +321,7 @@ export async function saveSupplierInvoiceAction(
     kwh: supplier === "ESO" || supplier === "ENEFIT" ? kwh : null,
     quantity,
     note: String(fd.get("note") ?? "").trim() || null,
+    docKey,
     ...(pdfKey ? { pdfKey } : {}),
   };
   if (before) await prisma.supplierInvoice.update({ where: { id: before.id }, data });

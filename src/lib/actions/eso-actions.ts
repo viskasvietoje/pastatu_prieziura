@@ -7,6 +7,7 @@ import { logAction } from "@/lib/audit";
 import { MONTHS_LT, readingState } from "@/lib/readings";
 import { meterKey, normalizeMeter, parseEsoText, type EsoPowerFee } from "@/lib/eso-parser";
 import { fillUnitIds, meterOfObject, unitMatcher } from "@/lib/unit-objects";
+import { supplierSlot } from "@/lib/supplier-slot";
 import { priceSentence, recomputeElectricityPrice, storeCommonPowerFee } from "@/lib/tariffs/electricity-price";
 import { ESO_TOLERANCE_MILLI } from "@/lib/suppliers";
 
@@ -277,9 +278,8 @@ async function previewFromText(buildingId: string, text: string, fileName: strin
     const { year, month } = periods[0];
     const apartmentsKwh = Math.round(matched.filter((m) => m.unit).reduce((sum, m) => sum + m.e.difference, 0));
     const allKwh = t.kwh ?? Math.round(statement.entries.reduce((sum, e) => sum + e.difference, 0));
-    const inv = await prisma.supplierInvoice.findUnique({
-      where: { buildingId_supplier_year_month_buyer: { buildingId, supplier: "ESO", year, month, buyer: "" } },
-    });
+    // The ESO invoice this statement details (a month may have several): by its number.
+    const inv = (await supplierSlot({ buildingId, supplier: "ESO", year, month, buyer: "", number: statement.series?.replace(/\s+Nr\.\s+/, " ") ?? null })).existing;
     const netMilli = t.netMilli ?? Math.round(t.totalMilli / 1.21 / 10) * 10;
     const commonObjects = new Set(
       (await prisma.commonMeter.findMany({ where: { buildingId, esoObjectNumber: { not: null } } })).map((m) => m.esoObjectNumber!.trim())
@@ -504,8 +504,8 @@ export async function saveEsoBillAction(
   const fees = (bill.powerFees ?? []).filter((f) => typeof f.objectNr === "string" && Number.isFinite(f.netMilli) && f.netMilli >= 0);
   const commonFee = await storeCommonPowerFee(buildingId, year, month, fees);
 
-  const where = { buildingId_supplier_year_month_buyer: { buildingId, supplier: "ESO" as const, year, month, buyer: "" } };
-  const inv = await prisma.supplierInvoice.findUnique({ where });
+  const slot = await supplierSlot({ buildingId, supplier: "ESO", year, month, buyer: "", number: bill.number });
+  const inv = slot.existing;
   let invoiceNote = "ESO sąskaita jau įkelta — išklotinė jos nekeičia.";
   if (!inv || provisional(inv.note)) {
     const data = {
@@ -518,7 +518,8 @@ export async function saveEsoBillAction(
       kwh: split.apartmentsKwh + split.commonKwh,
       note: "Iš ESO išklotinės",
     };
-    await prisma.supplierInvoice.upsert({ where, create: { buildingId, supplier: "ESO", year, month, ...data }, update: data });
+    if (inv) await prisma.supplierInvoice.update({ where: { id: inv.id }, data });
+    else await prisma.supplierInvoice.create({ data: { buildingId, supplier: "ESO", year, month, docKey: slot.docKey, ...data } });
     invoiceNote = "ESO sąskaitos sumos įrašytos iš išklotinės (įkėlus sąskaitos PDF, bus patikrinta).";
   }
   const price = priceSentence(ym, await recomputeElectricityPrice(buildingId, year, month));

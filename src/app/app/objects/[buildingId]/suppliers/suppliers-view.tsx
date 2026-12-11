@@ -111,7 +111,15 @@ export function SuppliersView({
     } catch {}
   }
 
-  const byMonth = useMemo(() => new Map(invoices.map((i) => [`${i.supplier}|${keyOf(i.year, i.month)}`, i])), [invoices]);
+  // A month may have several invoices of a supplier (UAB E47 gets two from ESO): summed in the cell.
+  const byMonth = useMemo(() => {
+    const m = new Map<string, SupplierInvoiceRow[]>();
+    for (const i of invoices) {
+      const k = `${i.supplier}|${keyOf(i.year, i.month)}`;
+      m.set(k, [...(m.get(k) ?? []), i]);
+    }
+    return m;
+  }, [invoices]);
   const amount = (i: SupplierInvoiceRow) => (withVat ? i.totalMilli : i.netMilli);
 
   // Months of the period, newest first; not past the current month unless invoices are there.
@@ -241,24 +249,48 @@ export function SuppliersView({
             </thead>
             <tbody>
               {months.map((k) => {
-                const row = SUPPLIERS.map((s) => byMonth.get(`${s.id}|${k}`));
-                const total = row.reduce((a, i) => a + (i ? amount(i) : 0), 0);
+                const row = SUPPLIERS.map((s) => byMonth.get(`${s.id}|${k}`) ?? []);
+                const total = row.reduce((a, xs) => a + sumOf(xs), 0);
                 return (
                   <tr key={k}>
                     <td>
                       <strong>{longMonth(k)}</strong>
                     </td>
                     {SUPPLIERS.map((s, j) => {
-                      const inv = row[j];
-                      const open =
-                        inv || canEdit ? () => setEditing({ invoice: inv ?? null, supplier: s.id, period: ym(yearOf(k), monthOf(k)) }) : undefined;
+                      const parts = row[j];
+                      const edit = (inv: SupplierInvoiceRow | null) => setEditing({ invoice: inv, supplier: s.id, period: ym(yearOf(k), monthOf(k)) });
+                      const open = parts.length || canEdit ? () => edit(parts[0] ?? null) : undefined;
                       return (
-                        <td key={s.id} className={`num${open ? " clickable-cell" : ""}`} onClick={open} title={inv ? details(inv) : undefined}>
-                          {inv ? eur(amount(inv)) : <span className="muted">—</span>}
+                        <td key={s.id} className={`num${open ? " clickable-cell" : ""}`} onClick={open} title={parts.length ? parts.map(details).join("\n\n") : undefined}>
+                          {parts.length === 0 ? (
+                            <span className="muted">—</span>
+                          ) : parts.length === 1 ? (
+                            eur(amount(parts[0]))
+                          ) : (
+                            <>
+                              <strong>{eur(sumOf(parts))}</strong>
+                              <div className="supplier-parts">
+                                {parts.map((p) => (
+                                  <button
+                                    key={p.id}
+                                    type="button"
+                                    className="link-btn"
+                                    title={details(p)}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      edit(p);
+                                    }}
+                                  >
+                                    {eur(amount(p))}
+                                  </button>
+                                ))}
+                              </div>
+                            </>
+                          )}
                         </td>
                       );
                     })}
-                    <td className="num">{row.some(Boolean) ? <strong>{eur(total)}</strong> : <span className="muted">—</span>}</td>
+                    <td className="num">{row.some((xs) => xs.length) ? <strong>{eur(total)}</strong> : <span className="muted">—</span>}</td>
                   </tr>
                 );
               })}
@@ -300,6 +332,7 @@ export function SuppliersView({
           scanId={editing.invoice?.supplier === "ESO" ? esoScans[`${editing.invoice.year}-${editing.invoice.month}`] : undefined}
           onOpenScan={(id) => setScanIds((ids) => [...ids, id])}
           onOpenLines={(id) => setLinesIds((ids) => [...ids, id])}
+          onNew={() => setEditing({ invoice: null, supplier: editing.supplier, period: editing.period })}
           buyer={buyer}
           onClose={() => setEditing(null)}
           onDone={(r) => {
@@ -330,6 +363,7 @@ function InvoiceDialog({
   scanId,
   onOpenScan,
   onOpenLines,
+  onNew,
   buyer,
   onClose,
   onDone,
@@ -342,6 +376,8 @@ function InvoiceDialog({
   scanId?: string;
   onOpenScan: (id: string) => void;
   onOpenLines: (id: string) => void;
+  /** Another invoice of the same supplier and month. */
+  onNew: () => void;
   buyer: string;
   onClose: () => void;
   onDone: (r: SupplierActionResult) => void;
@@ -374,6 +410,11 @@ function InvoiceDialog({
       <div className="modal tariff-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h3>{invoice ? "Tiekėjo sąskaita" : "Nauja tiekėjo sąskaita"}</h3>
+          {invoice && canEdit && (
+            <button type="button" className="link-btn small-note" style={{ marginLeft: "auto", marginRight: 12 }} onClick={onNew} title="Kai tiekėjas už mėnesį atsiuntė kelias sąskaitas – jos sumuojamos">
+              + Kita šio mėnesio sąskaita
+            </button>
+          )}
           <button type="button" className="link-btn" onClick={onClose} aria-label="Uždaryti">
             <CloseIcon />
           </button>

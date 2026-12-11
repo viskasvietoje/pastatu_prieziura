@@ -6,8 +6,13 @@ export async function electricityInputs(buildingId: string, year: number, month:
   const invoices = await prisma.supplierInvoice.findMany({
     where: { buildingId, year, month, buyer: "", supplier: { in: ["ESO", "ENEFIT"] } },
   });
-  const eso = invoices.find((i) => i.supplier === "ESO");
-  const enefit = invoices.find((i) => i.supplier === "ENEFIT");
+  // A month may have several invoices of a supplier (UAB E47 gets two from ESO): summed.
+  const sum = (xs: typeof invoices, f: (i: (typeof invoices)[number]) => number | null) =>
+    xs.some((i) => f(i) !== null) ? xs.reduce((a, i) => a + (f(i) ?? 0), 0) : null;
+  const esoAll = invoices.filter((i) => i.supplier === "ESO");
+  const enefitAll = invoices.filter((i) => i.supplier === "ENEFIT");
+  const eso = esoAll.length ? { netMilli: sum(esoAll, (i) => i.netMilli)!, powerFeeNetMilli: sum(esoAll, (i) => i.powerFeeNetMilli), kwh: sum(esoAll, (i) => i.kwh) } : undefined;
+  const enefit = enefitAll.length ? { netMilli: sum(enefitAll, (i) => i.netMilli)! } : undefined;
   let kwh = eso?.kwh ?? null;
   if (kwh === null) {
     const split = await prisma.electricityMonth.findUnique({ where: { buildingId_year_month: { buildingId, year, month } } });

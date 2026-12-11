@@ -24,8 +24,11 @@ export async function commonTariffInputs(organizationId: string, buildingId: str
   };
   for (const i of await prisma.supplierInvoice.findMany({ where: { buildingId, buyer: "", supplier: { in: ["ESO", "ENEFIT"] } } })) {
     const b = bill(i.year * 12 + i.month - 1);
-    if (i.supplier === "ESO") Object.assign(b, { esoNetMilli: i.netMilli, powerFeeNetMilli: i.powerFeeNetMilli, kwh: i.kwh ?? b.kwh });
-    else b.supplierNetMilli = i.netMilli;
+    // Several invoices of a month (UAB E47 gets two from ESO) are summed.
+    const add = (a: number | null, v: number | null) => (v === null ? a : (a ?? 0) + v);
+    if (i.supplier === "ESO")
+      Object.assign(b, { esoNetMilli: add(b.esoNetMilli, i.netMilli), powerFeeNetMilli: add(b.powerFeeNetMilli, i.powerFeeNetMilli), kwh: add(b.kwh, i.kwh) });
+    else b.supplierNetMilli = add(b.supplierNetMilli, i.netMilli);
   }
   // Common kWh. Until 2026-10: all − apartments, as the sheet's row 26 took it (the
   // stairwell and parking meters' consumption when the split is not in). From 2026-11:
@@ -73,9 +76,11 @@ export async function commonTariffInputs(organizationId: string, buildingId: str
 
   // Common heating: the Miesto gijos invoice less the apartments' own heating. Until 2026-10
   // by the utilities company's written invoices:
-  const heatInvoices = new Map(
-    (await prisma.supplierInvoice.findMany({ where: { buildingId, buyer: "", supplier: "MIESTO_GIJOS" } })).map((i) => [i.year * 12 + i.month - 1, i.netMilli])
-  );
+  const heatInvoices = new Map<number, number>();
+  for (const i of await prisma.supplierInvoice.findMany({ where: { buildingId, buyer: "", supplier: "MIESTO_GIJOS" } })) {
+    const k = i.year * 12 + i.month - 1;
+    heatInvoices.set(k, (heatInvoices.get(k) ?? 0) + i.netMilli);
+  }
   const heatBilled = new Map<number, { milli: number; invoices: number; lines: number }>();
   const isHeating = (l: { service: string | null; name: string }) =>
     l.service === "HEATING" || (/šild|sild/i.test(l.name) && !/bendr/i.test(l.name));
