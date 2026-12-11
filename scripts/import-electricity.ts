@@ -170,7 +170,7 @@ async function main() {
       let fromPdf = false;
       for (const [supplier, gross] of invoices) {
         if (gross === null) continue;
-        const key = { buildingId_supplier_year_month_buyer: { buildingId: building.id, supplier, year: m.year, month: m.month, buyer: "" } };
+        const key = { buildingId_supplier_year_month_buyer_docKey: { buildingId: building.id, supplier, year: m.year, month: m.month, buyer: "", docKey: "" } };
         const existing = await prisma.supplierInvoice.findUnique({ where: key });
         if (existing && !existing.note?.includes("lapo")) {
           kept++;

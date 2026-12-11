@@ -245,7 +245,7 @@ async function main() {
         ...(pdfKey ? { pdfKey } : {}),
       };
       await prisma.supplierInvoice.upsert({
-        where: { buildingId_supplier_year_month_buyer: { buildingId: building.id, supplier: p.supplier, year: p.year, month: p.month, buyer: "" } },
+        where: { buildingId_supplier_year_month_buyer_docKey: { buildingId: building.id, supplier: p.supplier, year: p.year, month: p.month, buyer: "", docKey: "" } },
         create: { buildingId: building.id, supplier: p.supplier, year: p.year, month: p.month, ...data },
         update: data,
       });
