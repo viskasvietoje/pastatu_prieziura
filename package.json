@@ -11,6 +11,7 @@
     "import:readings": "tsx scripts/import-sheet-readings.ts",
     "import:billing": "tsx scripts/import-billing.ts",
     "import:water": "tsx scripts/import-water-history.ts",
+    "import:electricity-history": "tsx scripts/import-electricity-history.ts",
     "import:commercial-electricity": "tsx scripts/import-commercial-electricity.ts",
     "setup:commercial": "tsx scripts/setup-commercial.ts",
     "delivery:check": "tsx scripts/delivery-check.ts",

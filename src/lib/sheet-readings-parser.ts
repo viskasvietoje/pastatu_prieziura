@@ -304,3 +304,77 @@ export function parseWaterHistorySheet(
     trace,
   };
 }
+
+/** One unit of the Fontanų electricity sheet („C 2021“, „D 2021“, „Komer 21“). */
+export type ElectricityHistoryUnit = { code: string; label: string; meter: string | null; twoZone: boolean; row: number };
+export type ElectricityHistoryRow = { code: string; year: number; month: number; day: number | null; night: number | null };
+
+/**
+ * The Fontanų electricity sheet: row „Projekt | Adres | … | Prietaiso Nr. | Skalė“,
+ * each month three columns „IKI | Skirt | Suma“ with the month („26-08“) above
+ * IKI. A unit takes two rows: T2 (day) and T4 (night) — without „Skalė“ the
+ * first row is the day one. The code „C1 12“ is C1-12; other names are kept
+ * (folded) for --name.
+ */
+export function parseElectricityHistorySheet(rows: string[][]): { units: ElectricityHistoryUnit[]; readings: ElectricityHistoryRow[]; periods: string[] } {
+  const clean = (v: unknown) => String(v ?? "").trim();
+  const headerAt = rows.findIndex((r) => r.some((c) => clean(c).toUpperCase() === "IKI"));
+  if (headerAt < 1) return { units: [], readings: [], periods: [] };
+  const header = rows[headerAt].map((c) => clean(c).toLowerCase());
+  const projectCol = header.findIndex((c) => c.startsWith("projekt"));
+  const meterCol = header.findIndex((c) => c.startsWith("prietaiso") || c.includes("skaitl"));
+  const scaleCol = header.findIndex((c) => c.startsWith("skal"));
+  if (projectCol === -1) return { units: [], readings: [], periods: [] };
+  // Month columns: „IKI“ under a „26-08“ / „2026-08“ label (on its row, at most two columns to the left).
+  const months: Array<{ col: number; year: number; month: number }> = [];
+  const label = rows[headerAt - 1] ?? [];
+  header.forEach((c, col) => {
+    if (c !== "iki") return;
+    for (let i = col; i >= Math.max(0, col - 2); i--) {
+      const m = /^(\d{2}|\d{4})[-./](\d{1,2})$/.exec(clean(label[i]));
+      if (m) {
+        const y = Number(m[1]);
+        months.push({ col, year: y < 100 ? 2000 + y : y, month: Number(m[2]) });
+        return;
+      }
+    }
+  });
+  const num = (v: unknown): number | null => {
+    let s = clean(v).replace(/\s/g, "");
+    if (!s) return null;
+    if (s.includes(",") && s.includes(".")) s = s.replace(/,/g, "");
+    else s = s.replace(",", ".");
+    const n = Number(s);
+    return Number.isFinite(n) ? n : null;
+  };
+  const codeOf = (raw: string) => {
+    const m = /^([A-ZĄČĘĖĮŠŲŪŽ]\d)[\s-]*(\d{1,3})$/i.exec(raw);
+    return m ? `${m[1].toUpperCase()}-${m[2]}` : foldName(raw);
+  };
+
+  const units: ElectricityHistoryUnit[] = [];
+  const readings: ElectricityHistoryRow[] = [];
+  for (let r = headerAt + 1; r < rows.length; r++) {
+    const raw = clean(rows[r]?.[projectCol]);
+    if (!raw) continue;
+    // The unit's rows: this one and the following ones without a code (at most two zones).
+    const block = [r];
+    if (r + 1 < rows.length && !clean(rows[r + 1]?.[projectCol])) block.push(r + 1);
+    const scale = (i: number) => clean(rows[i]?.[scaleCol]).toUpperCase();
+    const dayRow = block.find((i) => scale(i) === "T2" || scale(i) === "T1") ?? block[0];
+    const nightRow = block.find((i) => scale(i) === "T4" || scale(i) === "T3") ?? (block.length > 1 ? block.find((i) => i !== dayRow) : undefined);
+    const hasNight = nightRow !== undefined && months.some((m) => num(rows[nightRow]?.[m.col]) !== null);
+    const code = codeOf(raw);
+    const meter = meterCol === -1 ? null : normalizeMeterNumber(clean(rows[r]?.[meterCol])) || null;
+    units.push({ code, label: raw, meter, twoZone: hasNight, row: r + 1 });
+    for (const m of months) {
+      const day = num(rows[dayRow]?.[m.col]);
+      const night = hasNight ? num(rows[nightRow!]?.[m.col]) : null;
+      if (day === null && night === null) continue;
+      readings.push({ code, year: m.year, month: m.month, day, night });
+    }
+    r = block[block.length - 1];
+  }
+  const periods = [...new Set(months.map((m) => `${m.year}-${String(m.month).padStart(2, "0")}`))].sort().reverse();
+  return { units, readings, periods };
+}
