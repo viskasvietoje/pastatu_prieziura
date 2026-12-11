@@ -1,0 +1,1 @@
+ALTER TABLE "Company" ADD COLUMN "supplierInPrice" BOOLEAN NOT NULL DEFAULT false;

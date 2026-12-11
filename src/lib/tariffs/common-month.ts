@@ -1,6 +1,7 @@
 import { buildingCompanies } from "@/lib/companies";
 import { prisma } from "@/lib/prisma";
-import { electricityPriceMicro, type ElectricityInputs } from "@/lib/tariffs/electricity";
+import { electricityPriceMicro } from "@/lib/tariffs/electricity";
+import { electricityBills } from "@/lib/tariffs/electricity-price";
 import { invoicedFor } from "@/lib/unit-invoicing";
 import { COMMON_HEATING_NEW_FROM, commonHeatingMicro, type CommonHeatingInputs } from "@/lib/tariffs/common-heating";
 import { commonElectricityMethod, commonElectricityMicro, type CommonElectricityInputs } from "@/lib/tariffs/common-electricity";
@@ -17,19 +18,7 @@ const INVOICING = { issueInvoice: true, invoiceFromYear: true, invoiceFromMonth:
 export async function commonTariffInputs(organizationId: string, buildingId: string, totalArea: number | null) {
   const stored = await prisma.tariffMonth.findMany({ where: { buildingId } });
   // The electricity price's inputs, from the month's ESO and Enefit invoices.
-  const bills = new Map<number, ElectricityInputs>();
-  const bill = (k: number) => {
-    if (!bills.has(k)) bills.set(k, { esoNetMilli: null, powerFeeNetMilli: null, supplierNetMilli: null, kwh: null });
-    return bills.get(k)!;
-  };
-  for (const i of await prisma.supplierInvoice.findMany({ where: { buildingId, buyer: "", supplier: { in: ["ESO", "ENEFIT"] } } })) {
-    const b = bill(i.year * 12 + i.month - 1);
-    // Several invoices of a month (UAB E47 gets two from ESO) are summed.
-    const add = (a: number | null, v: number | null) => (v === null ? a : (a ?? 0) + v);
-    if (i.supplier === "ESO")
-      Object.assign(b, { esoNetMilli: add(b.esoNetMilli, i.netMilli), powerFeeNetMilli: add(b.powerFeeNetMilli, i.powerFeeNetMilli), kwh: add(b.kwh, i.kwh) });
-    else b.supplierNetMilli = add(b.supplierNetMilli, i.netMilli);
-  }
+  const bills = await electricityBills(buildingId);
   // Common kWh. Until 2026-10: all − apartments, as the sheet's row 26 took it (the
   // stairwell and parking meters' consumption when the split is not in). From 2026-11:
   // only the stairwell and parking meters (A + B + C + parking) — the developer's
@@ -55,7 +44,7 @@ export async function commonTariffInputs(organizationId: string, buildingId: str
     if (e.commonKwh !== null) commonKwh.set(e.year * 12 + e.month - 1, e.commonKwh);
     if (e.commonPowerFeeNetMilli !== null) commonFee.set(e.year * 12 + e.month - 1, e.commonPowerFeeNetMilli);
     const b = bills.get(e.year * 12 + e.month - 1);
-    if (b && b.kwh === null && (e.apartmentsKwh !== null || e.commonKwh !== null)) b.kwh = (e.apartmentsKwh ?? 0) + (e.commonKwh ?? 0);
+    if (b && !b.sumAll && b.kwh === null && (e.apartmentsKwh !== null || e.commonKwh !== null)) b.kwh = (e.apartmentsKwh ?? 0) + (e.commonKwh ?? 0);
   }
   const byKey = new Map(stored.map((t) => [t.year * 12 + t.month - 1, t]));
 

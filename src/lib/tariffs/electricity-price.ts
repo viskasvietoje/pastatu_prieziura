@@ -1,29 +1,51 @@
 import { prisma } from "@/lib/prisma";
 import { electricityPriceMicro, type ElectricityInputs } from "@/lib/tariffs/electricity";
 
+/**
+ * The electricity price's inputs per month (key year*12+month-1), from the ESO
+ * and Enefit invoices: the main buyer's, summed when a month has several, and
+ * those of the companies counted in (Company.supplierInPrice — UAB Osas), which
+ * also switch the price to „all amounts ÷ all kWh“.
+ */
+export async function electricityBills(buildingId: string, period?: { year: number; month: number }) {
+  const counted = await prisma.company.findMany({ where: { buildingId, supplierInPrice: true }, select: { id: true } });
+  const sumAll = counted.length > 0;
+  const invoices = await prisma.supplierInvoice.findMany({
+    where: { buildingId, ...period, buyer: { in: ["", ...counted.map((c) => c.id)] }, supplier: { in: ["ESO", "ENEFIT"] } },
+  });
+  const add = (a: number | null | undefined, v: number | null) => (v === null ? (a ?? null) : (a ?? 0) + v);
+  const bills = new Map<number, ElectricityInputs>();
+  for (const i of invoices) {
+    const k = i.year * 12 + i.month - 1;
+    const b = bills.get(k) ?? { esoNetMilli: null, powerFeeNetMilli: null, supplierNetMilli: null, kwh: null, ...(sumAll ? { sumAll, esoKwh: null, supplierKwh: null } : {}) };
+    bills.set(k, b);
+    if (i.supplier === "ESO") {
+      b.esoNetMilli = add(b.esoNetMilli, i.netMilli);
+      b.powerFeeNetMilli = add(b.powerFeeNetMilli, i.powerFeeNetMilli);
+      if (sumAll) b.esoKwh = add(b.esoKwh, i.kwh);
+      else b.kwh = add(b.kwh, i.kwh);
+    } else {
+      b.supplierNetMilli = add(b.supplierNetMilli, i.netMilli);
+      if (sumAll) b.supplierKwh = add(b.supplierKwh, i.kwh);
+    }
+  }
+  if (sumAll) for (const b of bills.values()) b.kwh = b.esoKwh !== null || b.supplierKwh !== null ? (b.esoKwh ?? 0) + (b.supplierKwh ?? 0) : null;
+  return bills;
+}
+
 /** The month's ESO and Enefit invoices → the inputs of the electricity price. */
 export async function electricityInputs(buildingId: string, year: number, month: number): Promise<ElectricityInputs> {
-  const invoices = await prisma.supplierInvoice.findMany({
-    where: { buildingId, year, month, buyer: "", supplier: { in: ["ESO", "ENEFIT"] } },
-  });
-  // A month may have several invoices of a supplier (UAB E47 gets two from ESO): summed.
-  const sum = (xs: typeof invoices, f: (i: (typeof invoices)[number]) => number | null) =>
-    xs.some((i) => f(i) !== null) ? xs.reduce((a, i) => a + (f(i) ?? 0), 0) : null;
-  const esoAll = invoices.filter((i) => i.supplier === "ESO");
-  const enefitAll = invoices.filter((i) => i.supplier === "ENEFIT");
-  const eso = esoAll.length ? { netMilli: sum(esoAll, (i) => i.netMilli)!, powerFeeNetMilli: sum(esoAll, (i) => i.powerFeeNetMilli), kwh: sum(esoAll, (i) => i.kwh) } : undefined;
-  const enefit = enefitAll.length ? { netMilli: sum(enefitAll, (i) => i.netMilli)! } : undefined;
-  let kwh = eso?.kwh ?? null;
-  if (kwh === null) {
-    const split = await prisma.electricityMonth.findUnique({ where: { buildingId_year_month: { buildingId, year, month } } });
-    if (split && (split.apartmentsKwh !== null || split.commonKwh !== null)) kwh = (split.apartmentsKwh ?? 0) + (split.commonKwh ?? 0);
-  }
-  return {
-    esoNetMilli: eso?.netMilli ?? null,
-    powerFeeNetMilli: eso?.powerFeeNetMilli ?? null,
-    supplierNetMilli: enefit?.netMilli ?? null,
-    kwh,
+  const bill = (await electricityBills(buildingId, { year, month })).get(year * 12 + month - 1) ?? {
+    esoNetMilli: null,
+    powerFeeNetMilli: null,
+    supplierNetMilli: null,
+    kwh: null,
   };
+  if (bill.kwh === null && !bill.sumAll) {
+    const split = await prisma.electricityMonth.findUnique({ where: { buildingId_year_month: { buildingId, year, month } } });
+    if (split && (split.apartmentsKwh !== null || split.commonKwh !== null)) bill.kwh = (split.apartmentsKwh ?? 0) + (split.commonKwh ?? 0);
+  }
+  return bill;
 }
 
 /**

@@ -80,6 +80,11 @@ async function storePdf(buildingId: string, supplier: Supplier, year: number, mo
   }
 }
 
+/** Whether the buyer's invoices make the building's electricity price: the main buyer's and UAB Osas' (supplierInPrice). */
+async function countsInPrice(buyer: string) {
+  return buyer === "" || (await prisma.company.count({ where: { id: buyer, supplierInPrice: true } })) > 0;
+}
+
 /** After an ESO or Enefit invoice changes: the electricity price, as a message. */
 async function priceNote(buildingId: string, supplier: Supplier, year: number, month: number) {
   if (supplier !== "ESO" && supplier !== "ENEFIT") return "";
@@ -209,7 +214,7 @@ export async function uploadSupplierPdfAction(uploadedIn: string, fd: FormData, 
     entityType: "building",
     entityId: buildingId,
   });
-  const note = buyer === "" ? await priceNote(buildingId, supplier, year, month) : "";
+  const note = (await countsInPrice(buyer)) ? await priceNote(buildingId, supplier, year, month) : "";
   // Miesto gijos: the flats' (premises') heat from the invoice's detail.
   const blocks = supplier === "MIESTO_GIJOS" && buyer === "" ? parseHeatAllocations(text) : [];
   const heatScan = blocks.length ? await heatScanOf(buildingId, year, month, blocks) : undefined;
@@ -335,8 +340,8 @@ export async function saveSupplierInvoiceAction(
       (before ? ` (buvo ${supplierName(before.supplier)} ${ym(before.year, before.month)}, su PVM ${eur(before.totalMilli)})` : ""),
     { entityType: "building", entityId: buildingId }
   );
-  let note = buyer === "" ? await priceNote(buildingId, supplier, year, month) : "";
-  if (buyer === "" && before && (before.supplier !== supplier || before.year !== year || before.month !== month)) {
+  let note = (await countsInPrice(buyer)) ? await priceNote(buildingId, supplier, year, month) : "";
+  if ((await countsInPrice(buyer)) && before && (before.supplier !== supplier || before.year !== year || before.month !== month)) {
     await priceNote(buildingId, before.supplier, before.year, before.month);
   }
   note = note.trim();
