@@ -333,6 +333,8 @@ export function SuppliersView({
           onOpenScan={(id) => setScanIds((ids) => [...ids, id])}
           onOpenLines={(id) => setLinesIds((ids) => [...ids, id])}
           onNew={() => setEditing({ invoice: null, supplier: editing.supplier, period: editing.period })}
+          siblings={editing.invoice ? (byMonth.get(`${editing.invoice.supplier}|${keyOf(editing.invoice.year, editing.invoice.month)}`) ?? []) : []}
+          onSwitch={(inv) => setEditing({ invoice: inv, supplier: inv.supplier, period: editing.period })}
           buyer={buyer}
           onClose={() => setEditing(null)}
           onDone={(r) => {
@@ -364,6 +366,8 @@ function InvoiceDialog({
   onOpenScan,
   onOpenLines,
   onNew,
+  siblings,
+  onSwitch,
   buyer,
   onClose,
   onDone,
@@ -378,6 +382,9 @@ function InvoiceDialog({
   onOpenLines: (id: string) => void;
   /** Another invoice of the same supplier and month. */
   onNew: () => void;
+  /** All this supplier's invoices of the month (several are summed). */
+  siblings: SupplierInvoiceRow[];
+  onSwitch: (inv: SupplierInvoiceRow) => void;
   buyer: string;
   onClose: () => void;
   onDone: (r: SupplierActionResult) => void;
@@ -419,6 +426,23 @@ function InvoiceDialog({
             <CloseIcon />
           </button>
         </div>
+        {siblings.length > 1 && (
+          <div className="supplier-siblings">
+            <span className="muted">Šio mėnesio sąskaitos ({siblings.length}), sumuojamos:</span>
+            {siblings.map((x) => (
+              <span key={x.id} className={`supplier-sibling${x.id === invoice?.id ? " on" : ""}`}>
+                <button type="button" className="link-btn" onClick={() => x.id !== invoice?.id && onSwitch(x)}>
+                  {x.number ?? "be numerio"} · {money(x.totalMilli)} €
+                </button>
+                {x.hasPdf && (
+                  <a href={`/app/supplier-invoices/${x.id}/pdf`} target="_blank" rel="noreferrer" title={`${x.number ?? ""} PDF`}>
+                    PDF
+                  </a>
+                )}
+              </span>
+            ))}
+          </div>
+        )}
         <form action={action}>
           <input type="hidden" name="buyer" value={buyer} />
           <div className="field-grid-2">
@@ -494,7 +518,7 @@ function InvoiceDialog({
           <div className="tariff-modal-actions">
             {invoice?.hasPdf && (
               <a className="btn" href={`/app/supplier-invoices/${invoice.id}/pdf`} target="_blank" rel="noreferrer">
-                Atidaryti PDF
+                Atidaryti PDF{siblings.length > 1 && invoice.number ? ` (${invoice.number})` : ""}
               </a>
             )}
             {scanId && (

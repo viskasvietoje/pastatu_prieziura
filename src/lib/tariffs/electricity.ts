@@ -8,14 +8,15 @@
  * rounded to 3 decimals (0.1655 → 0.166).
  *
  * Fontanų Namai (another buyer's invoices count too — UAB Osas' Enefit with
- * UAB E47's ESO): price = every invoice's amount ÷ every invoice's kWh.
+ * UAB E47's ESO): price = every invoice's amount ÷ the kWh (ESO and Enefit
+ * bill the same energy: the ESO invoices' kWh, else Enefit's).
  */
 export type ElectricityInputs = {
   esoNetMilli: number | null;
   powerFeeNetMilli: number | null;
   supplierNetMilli: number | null;
   kwh: number | null;
-  /** Fontanų Namai: the invoices summed as they are (no power fee taken off), kWh = ESO kWh + Enefit kWh. */
+  /** Fontanų Namai: the invoices summed as they are (no power fee taken off); kWh once (ESO's, else Enefit's). */
   sumAll?: boolean;
   esoKwh?: number | null;
   supplierKwh?: number | null;
@@ -44,7 +45,8 @@ export function electricityExplain(e: ElectricityInputs): string {
   if (e.sumAll)
     return (
       `(ESO ${eurStr(e.esoNetMilli)} + Enefit ${eurStr(e.supplierNetMilli)}) € be PVM = ${eurStr(electricityForKwhMilli(e))} € ÷ ` +
-      `(ESO ${(e.esoKwh ?? 0).toLocaleString("lt-LT")} + Enefit ${(e.supplierKwh ?? 0).toLocaleString("lt-LT")}) kWh = ${priceStr} €/kWh`
+      `${(e.kwh ?? 0).toLocaleString("lt-LT")} kWh (${e.esoKwh !== null && e.esoKwh !== undefined ? "ESO" : "Enefit"}` +
+      `${e.esoKwh != null && e.supplierKwh != null && e.esoKwh !== e.supplierKwh ? `; Enefit ${e.supplierKwh.toLocaleString("lt-LT")} kWh` : ""}) = ${priceStr} €/kWh`
     );
   return (
     `(ESO ${eurStr(e.esoNetMilli)} − dedamoji ${eurStr(e.powerFeeNetMilli)} + Enefit ${eurStr(e.supplierNetMilli)}) € be PVM = ` +

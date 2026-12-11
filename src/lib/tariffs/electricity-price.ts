@@ -5,7 +5,7 @@ import { electricityPriceMicro, type ElectricityInputs } from "@/lib/tariffs/ele
  * The electricity price's inputs per month (key year*12+month-1), from the ESO
  * and Enefit invoices: the main buyer's, summed when a month has several, and
  * those of the companies counted in (Company.supplierInPrice — UAB Osas), which
- * also switch the price to „all amounts ÷ all kWh“.
+ * also switch the price to „all amounts ÷ the kWh“ (the ESO invoices' kWh, else Enefit's).
  */
 export async function electricityBills(buildingId: string, period?: { year: number; month: number }) {
   const counted = await prisma.company.findMany({ where: { buildingId, supplierInPrice: true }, select: { id: true } });
@@ -29,7 +29,8 @@ export async function electricityBills(buildingId: string, period?: { year: numb
       if (sumAll) b.supplierKwh = add(b.supplierKwh, i.kwh);
     }
   }
-  if (sumAll) for (const b of bills.values()) b.kwh = b.esoKwh !== null || b.supplierKwh !== null ? (b.esoKwh ?? 0) + (b.supplierKwh ?? 0) : null;
+  // ESO and Enefit bill the same energy: its kWh once — ESO's, else Enefit's.
+  if (sumAll) for (const b of bills.values()) b.kwh = b.esoKwh ?? b.supplierKwh ?? null;
   return bills;
 }
 

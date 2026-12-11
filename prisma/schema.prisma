@@ -67,7 +67,7 @@ model Company {
   /// (jos sąskaitos laikomos be pirkėjo ir naudojamos elektros kainai); kitų sąskaitos — atskirai.
   supplierBuyer  Boolean      @default(false)
   /// Jos (pvz. UAB Osas) ESO ir Enefit sąskaitos įskaičiuojamos į objekto elektros tarifą: tada
-  /// tarifas = visų tų sąskaitų sumos be PVM ÷ visų jų kWh.
+  /// tarifas = visų tų sąskaitų sumos be PVM ÷ kWh (vieną kartą: ESO, jei nėra — Enefit).
   supplierInPrice Boolean     @default(false)
   seriesStarts   InvoiceSeriesStart[]
 
