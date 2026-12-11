@@ -63,6 +63,9 @@ model Company {
   utilitiesRentedOnly Boolean @default(false)
   rentSeriesNoVat String?
   rentSeriesVat  String?
+  /// Gauna tiekėjų sąskaitas (Tiekėjai rodo jos skirtuką). Pirmoji tokia objekto įmonė — pagrindinė
+  /// (jos sąskaitos laikomos be pirkėjo ir naudojamos elektros kainai); kitų sąskaitos — atskirai.
+  supplierBuyer  Boolean      @default(false)
   seriesStarts   InvoiceSeriesStart[]
 
   createdAt      DateTime     @default(now())
@@ -223,7 +226,9 @@ model Unit {
   projectNumber  String? // Buto projektinis nr.
   registryNumber String? // Registro nr.
   uniqueNumber   String? // Unikalus nr.
-  meterNumber    String? // Skaitliuko nr.
+  /// ESO objekto nr. (pvz. 12291589) — pagal jį atpažįstamos ESO ir Enefit eilutės.
+  objectNumber   String?
+  meterNumber    String? // Skaitliuko nr. (pvz. SAG1030100097421)
 
   /// false when the tenant took the electricity contract over and we no
   /// longer track it: electricity is then not required for a complete month.
@@ -539,10 +544,14 @@ model SupplierInvoice {
   quantity         Float? // Miesto gijos: šiluma, kWh; Vilniaus vandenys: vanduo, m³
   pdfKey           String? // "b2:<key>"
   note             String?
+  /// Pirkėjas: "" — objekto pagrindinis (elektros kainai), kitaip Company.id (pvz. UAB Osas).
+  buyer            String    @default("")
+  /// Enefit: sąskaitos eilutės pagal objektą (objectNr, address, kwh, netMilli, totalMilli).
+  lines            Json?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
-  @@unique([buildingId, supplier, year, month])
+  @@unique([buildingId, supplier, year, month, buyer])
   @@index([buildingId, year, month])
 }
 

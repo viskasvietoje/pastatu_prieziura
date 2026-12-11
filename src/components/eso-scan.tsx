@@ -115,7 +115,8 @@ function StatementCard({
     const target = assignTo[objectNr];
     if (!target) return;
     setAssigning(objectNr);
-    const r = await assignEsoObjectAction(buildingId, objectNr, target);
+    const meter = statement.unmatched?.find((u) => u.objectNr === objectNr)?.meterNumber ?? null;
+    const r = await assignEsoObjectAction(buildingId, objectNr, target, meter);
     setAssigning(null);
     if (r.error) setMessage({ ok: false, text: r.error });
     else onReload?.();

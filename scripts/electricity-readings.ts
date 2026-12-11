@@ -92,9 +92,12 @@ async function main() {
     const building = buildings[0];
     const units = await prisma.unit.findMany({
       where: { buildingId: building.id },
-      select: { id: true, projectNumber: true, meterNumber: true },
+      select: { id: true, projectNumber: true, objectNumber: true, meterNumber: true },
     });
-    const unitByMeter = new Map(units.filter((u) => u.meterNumber).map((u) => [normalizeMeterNumber(u.meterNumber!), u]));
+    // The sheet's meter column: the ESO object number (Objekto nr.) or the meter number.
+    const unitByMeter = new Map(
+      units.flatMap((u) => [u.objectNumber, u.meterNumber].filter((v): v is string => !!v).map((v) => [normalizeMeterNumber(v), u] as const))
+    );
     const existing = await prisma.meterReading.findMany({
       where: { unitId: { in: units.map((u) => u.id) }, electricity: { not: null } },
       select: { unitId: true, year: true, month: true, electricity: true, electricityLegacy: true },
@@ -108,7 +111,9 @@ async function main() {
 
     // Statement lines by apartment.
     const byProject = new Map(units.filter((u) => u.projectNumber).map((u) => [u.projectNumber!.toUpperCase(), u]));
-    const byEsoMeter = new Map(units.filter((u) => u.meterNumber).map((u) => [meterKey(u.meterNumber!), u]));
+    const byEsoMeter = new Map(
+      units.flatMap((u) => [u.objectNumber, u.meterNumber].filter((v): v is string => !!v).map((v) => [meterKey(v), u] as const))
+    );
     const esoByUnit = new Map<string, NonNullable<typeof eso>["entries"][number]>();
     for (const e of eso?.entries ?? []) {
       const unit = byEsoMeter.get(meterKey(e.objectNr)) || (e.meterNumber && byEsoMeter.get(meterKey(e.meterNumber))) || (e.projectNumber && byProject.get(e.projectNumber)) || null;

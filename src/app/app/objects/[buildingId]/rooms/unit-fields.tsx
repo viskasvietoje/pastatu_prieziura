@@ -158,7 +158,11 @@ export function UnitFields({
             <span className="switch" aria-hidden />
             Elektra sekama
           </label>
-          <div className="uf-inline">
+          <div className="uf-inline" title="ESO objekto numeris — pagal jį atpažįstamos ESO ir Enefit sąskaitų eilutės">
+            <label htmlFor={`${id}-objectNumber`}>objekto nr.</label>
+            <input id={`${id}-objectNumber`} name="objectNumber" type="text" defaultValue={defaults?.objectNumber ?? ""} />
+          </div>
+          <div className="uf-inline" title="Elektros skaitiklio nr. (pvz. SAG1030100097421) — užpildomas iš ESO išklotinės">
             <label htmlFor={`${id}-meterNumber`}>skaitiklio nr.</label>
             <input id={`${id}-meterNumber`} name="meterNumber" type="text" defaultValue={defaults?.meterNumber ?? ""} />
           </div>

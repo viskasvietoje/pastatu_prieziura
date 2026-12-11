@@ -85,7 +85,10 @@ export async function importUnitsFromCsvAction(
     const projectNumber = cell(row, "Buto projektinis nr", "Buto projektinis nr.") || null;
     const registryNumber = cell(row, "Registro nr", "Registro nr.") || null;
     const uniqueNumber = cell(row, "Unikalus nr", "Unikalus nr.") || null;
-    const meterNumber = cell(row, "Skaitliuko nr", "Skaitliuko nr.") || null;
+    // A plain number there is the ESO object number (the developer's export calls it „Skaitliuko nr.“).
+    const meterCell = cell(row, "Skaitliuko nr", "Skaitliuko nr.") || null;
+    const objectNumber = cell(row, "Objekto nr", "Objekto nr.") || (meterCell && /^\d{5,10}$/.test(meterCell) ? meterCell : null);
+    const meterNumber = meterCell && meterCell !== objectNumber ? meterCell : null;
     const floor = projectNumber ? floorFromProjectNumber(projectNumber) : 0;
 
     const existing = await prisma.unit.findUnique({
@@ -102,6 +105,7 @@ export async function importUnitsFromCsvAction(
         projectNumber,
         registryNumber,
         uniqueNumber,
+        objectNumber,
         meterNumber,
       },
       update: {
@@ -110,6 +114,7 @@ export async function importUnitsFromCsvAction(
         projectNumber,
         registryNumber,
         uniqueNumber,
+        objectNumber,
         meterNumber,
       },
     });

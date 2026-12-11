@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { EsoScanDialog } from "@/components/eso-scan";
 import { HeatScanDialog } from "@/components/heat-scan";
+import { SupplierLinesDialog } from "@/components/supplier-lines";
+import { CompanyTabs, type CompanyTab } from "@/components/company-tabs";
 import type { HeatScan } from "@/lib/heat-scan";
 import { useActionState, useEffect, useMemo, useState } from "react";
 import type { Supplier } from "@prisma/client";
@@ -32,6 +34,8 @@ export type SupplierInvoiceRow = {
   quantity: number | null;
   note: string | null;
   hasPdf: boolean;
+  /** Enefit: how many objects' lines were read. */
+  lineCount: number;
 };
 
 const eurFmt = new Intl.NumberFormat("lt-LT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -59,6 +63,9 @@ export function SuppliersView({
   lastMonth,
   canEdit,
   esoScans,
+  companies,
+  activeCompanyId,
+  buyer,
 }: {
   buildingId: string;
   invoices: SupplierInvoiceRow[];
@@ -66,10 +73,16 @@ export function SuppliersView({
   canEdit: boolean;
   /** "YYYY-M" → the month's kept ESO statement (only for those who may upload). */
   esoScans: Record<string, string>;
+  /** The building's companies receiving suppliers' invoices (tabs when two or more). */
+  companies: CompanyTab[];
+  activeCompanyId: string | null;
+  /** The shown tab's buyer: "" for the main one. */
+  buyer: string;
 }) {
   const router = useRouter();
   const [scanIds, setScanIds] = useState<string[]>([]);
   const [heatScans, setHeatScans] = useState<HeatScan[]>([]);
+  const [linesIds, setLinesIds] = useState<string[]>([]);
   const current = keyOf(lastMonth.year, lastMonth.month) + 1;
   const first = invoices.length ? Math.min(...invoices.map((i) => keyOf(i.year, i.month))) : current - 12;
   const options = useMemo(() => presets(current, first), [current, first]);
@@ -119,12 +132,14 @@ export function SuppliersView({
       const fd = new FormData();
       fd.append("pdf", file);
       try {
-        const res = await uploadSupplierPdfAction(buildingId, fd);
+        const res = await uploadSupplierPdfAction(buildingId, fd, activeCompanyId ?? "");
         results.push(res);
         // An ESO statement: show what its meters read.
         if (res.esoScanId) setScanIds((ids) => [...ids, res.esoScanId!]);
         // Miesto gijos: the premises' heat to check and approve.
         if (res.heatScan) setHeatScans((xs) => [...xs, res.heatScan!]);
+        // Enefit: its objects and the units they are.
+        if (res.linesInvoiceId) setLinesIds((ids) => [...ids, res.linesInvoiceId!]);
       } catch {
         results.push({ error: `${file.name}: nepavyko įkelti.` });
       }
@@ -134,12 +149,7 @@ export function SuppliersView({
     router.refresh();
   }
 
-  return (
-    <>
-      <div className="panel supplier-head">
-        <div className="supplier-head-row">
-          <h3>Tiekėjų sąskaitos</h3>
-          {canEdit && (
+  const upload = canEdit && (
             <label className={`btn primary${uploading ? " disabled" : ""}`} title="ESO, Enefit, Miesto gijų ar Vilniaus vandenų sąskaitų PDF (galima kelis)">
               {uploading ? `Skaitoma: ${uploading}…` : "Įkelti"}
               <input
@@ -154,7 +164,15 @@ export function SuppliersView({
                 }}
               />
             </label>
-          )}
+          );
+
+  return (
+    <>
+      <CompanyTabs companies={companies} activeId={activeCompanyId} label="Pirkėjas" actions={companies.length >= 2 ? upload : undefined}>
+      <div className="panel supplier-head">
+        <div className="supplier-head-row">
+          <h3>Tiekėjų sąskaitos</h3>
+          {companies.length < 2 && upload}
         </div>
         {messages.length > 0 && (
           <div className="tariff-messages">
@@ -269,6 +287,8 @@ export function SuppliersView({
         </div>
       </div>
 
+      </CompanyTabs>
+
       {editing && (
         <InvoiceDialog
           key={`${editing.invoice?.id ?? "new"}|${editing.supplier}|${editing.period}`}
@@ -279,6 +299,8 @@ export function SuppliersView({
           canEdit={canEdit}
           scanId={editing.invoice?.supplier === "ESO" ? esoScans[`${editing.invoice.year}-${editing.invoice.month}`] : undefined}
           onOpenScan={(id) => setScanIds((ids) => [...ids, id])}
+          onOpenLines={(id) => setLinesIds((ids) => [...ids, id])}
+          buyer={buyer}
           onClose={() => setEditing(null)}
           onDone={(r) => {
             setMessages([r]);
@@ -290,6 +312,9 @@ export function SuppliersView({
         <HeatScanDialog key={`${heatScans.length}-${heatScans[0].year}-${heatScans[0].month}`} scan={heatScans[0]} onClose={() => setHeatScans((xs) => xs.slice(1))} />
       )}
       {scanIds.length > 0 && <EsoScanDialog key={scanIds[0]} id={scanIds[0]} onClose={() => setScanIds((ids) => ids.slice(1))} />}
+      {scanIds.length === 0 && heatScans.length === 0 && linesIds.length > 0 && (
+        <SupplierLinesDialog key={linesIds[0]} id={linesIds[0]} onClose={() => setLinesIds((ids) => ids.slice(1))} />
+      )}
     </>
   );
 }
@@ -304,6 +329,8 @@ function InvoiceDialog({
   canEdit,
   scanId,
   onOpenScan,
+  onOpenLines,
+  buyer,
   onClose,
   onDone,
 }: {
@@ -314,6 +341,8 @@ function InvoiceDialog({
   canEdit: boolean;
   scanId?: string;
   onOpenScan: (id: string) => void;
+  onOpenLines: (id: string) => void;
+  buyer: string;
   onClose: () => void;
   onDone: (r: SupplierActionResult) => void;
 }) {
@@ -350,6 +379,7 @@ function InvoiceDialog({
           </button>
         </div>
         <form action={action}>
+          <input type="hidden" name="buyer" value={buyer} />
           <div className="field-grid-2">
             <div className="field">
               <label htmlFor="si-supplier">Tiekėjas</label>
@@ -429,6 +459,11 @@ function InvoiceDialog({
             {scanId && (
               <button type="button" className="btn" onClick={() => onOpenScan(scanId)} title="Kurių butų skaitliukai nuskaityti iš ESO išklotinės">
                 Atidaryti nuskaitymą
+              </button>
+            )}
+            {invoice && invoice.lineCount > 0 && canEdit && (
+              <button type="button" className="btn" onClick={() => onOpenLines(invoice.id)} title="Sąskaitos objektai ir kuriems butams jie priskirti">
+                Eilutės ({invoice.lineCount})
               </button>
             )}
             {canEdit && invoice && (

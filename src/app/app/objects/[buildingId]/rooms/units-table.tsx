@@ -20,6 +20,8 @@ export type UnitRow = {
   ownerType: "INDIVIDUAL" | "COMPANY";
   ownerCompanyCode: string | null;
   ownerVatCode: string | null;
+  /** ESO objekto nr. */
+  objectNumber: string | null;
   meterNumber: string | null;
   trackElectricity: boolean;
   /** „Rašoma sąskaita“: the unit gets a monthly invoice. */
@@ -88,7 +90,7 @@ const COLUMNS: { key: SortKey; label: string }[] = [
   { key: "type", label: "Tipas" },
   { key: "floor", label: "Aukštas" },
   { key: "area", label: "Plotas" },
-  { key: "meterNumber", label: "Skaitliuko nr." },
+  { key: "meterNumber", label: "Objekto / skaitliuko nr." },
   { key: "occupancyStatus", label: "Būsena" },
   { key: "ownerName", label: "Savininkas" },
 ];
@@ -99,6 +101,8 @@ function sortValue(u: UnitRow, key: SortKey): string | number | null {
       return TYPE_LABEL[u.type];
     case "occupancyStatus":
       return STATUS_LABEL[u.occupancyStatus];
+    case "meterNumber":
+      return u.objectNumber ?? u.meterNumber;
     default:
       return u[key];
   }
@@ -153,7 +157,7 @@ export function UnitsTable({
     const q = query.trim().toLowerCase().replace(/[\s-]+/g, "");
     const norm = (v: string | null | undefined) => v?.toLowerCase().replace(/[\s-]+/g, "") ?? "";
     return units
-      .filter((u) => !q || [u.number, u.projectNumber, u.ownerName, u.meterNumber].some((v) => norm(v).includes(q)))
+      .filter((u) => !q || [u.number, u.projectNumber, u.ownerName, u.objectNumber, u.meterNumber].some((v) => norm(v).includes(q)))
       .filter((u) => (status === "all" || u.occupancyStatus === status) && !(hideVacant && status !== "VACANT" && u.occupancyStatus === "VACANT"))
       .sort((a, b) => compare(sortValue(a, sortKey), sortValue(b, sortKey), sortDir));
   }, [units, sortKey, sortDir, query, status, hideVacant]);
@@ -236,7 +240,8 @@ export function UnitsTable({
                 <td>{u.floor}</td>
                 <td>{u.area.toFixed(1)} m²</td>
                 <td>
-                  {u.meterNumber ?? <span className="muted">—</span>}
+                  {u.objectNumber ?? (u.meterNumber ? null : <span className="muted">—</span>)}
+                  {u.meterNumber && <div className={u.objectNumber ? "muted" : undefined}>{u.meterNumber}</div>}
                   {!u.trackElectricity && <div className="muted">nesekama</div>}
                 </td>
                 <td>

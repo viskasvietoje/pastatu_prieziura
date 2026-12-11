@@ -4,15 +4,27 @@ import { requireBuilding } from "@/lib/building-guard";
 import { prisma } from "@/lib/prisma";
 import { BuildingHeader } from "@/components/building-header";
 import { lastFinalMonth } from "@/lib/tariffs/sync";
+import { supplierBuyers } from "@/lib/companies";
 import { SuppliersView, type SupplierInvoiceRow } from "./suppliers-view";
 
-export default async function SuppliersPage({ params }: { params: Promise<{ buildingId: string }> }) {
+export default async function SuppliersPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ buildingId: string }>;
+  searchParams: Promise<{ company?: string }>;
+}) {
   const { buildingId } = await params;
+  const { company: companyParam } = await searchParams;
   const user = await requireUser();
   if (!user.permissions.canViewSuppliers) notFound();
   const building = await requireBuilding(user, buildingId);
 
-  const invoices = await prisma.supplierInvoice.findMany({ where: { buildingId }, orderBy: [{ year: "desc" }, { month: "desc" }] });
+  // The building's buyer companies (UAB E47, UAB Osas): the first one's invoices are kept with buyer "".
+  const buyers = await prisma.company.findMany(supplierBuyers(user.organizationId, buildingId));
+  const active = buyers.find((c) => c.id === companyParam) ?? buyers[0] ?? null;
+  const buyer = !active || active.id === buyers[0]?.id ? "" : active.id;
+  const invoices = await prisma.supplierInvoice.findMany({ where: { buildingId, buyer }, orderBy: [{ year: "desc" }, { month: "desc" }] });
   const rows: SupplierInvoiceRow[] = invoices.map((i) => ({
     id: i.id,
     supplier: i.supplier,
@@ -28,13 +40,14 @@ export default async function SuppliersPage({ params }: { params: Promise<{ buil
     quantity: i.quantity,
     note: i.note,
     hasPdf: Boolean(i.pdfKey?.startsWith("b2:")),
+    lineCount: Array.isArray(i.lines) ? i.lines.length : 0,
   }));
   const last = lastFinalMonth();
   // The latest kept ESO statement of each month: its scan opens from the ESO invoice.
   const esoScans: Record<string, string> = {};
   if (user.permissions.canManageSuppliers) {
     for (const st of await prisma.esoStatement.findMany({
-      where: { buildingId },
+      where: { buildingId, ...(buyer ? { id: "" } : {}) },
       select: { id: true, year: true, month: true },
       orderBy: { createdAt: "asc" },
     })) {
@@ -51,6 +64,9 @@ export default async function SuppliersPage({ params }: { params: Promise<{ buil
         lastMonth={last}
         canEdit={user.permissions.canManageSuppliers}
         esoScans={esoScans}
+        companies={buyers.map((c) => ({ id: c.id, name: c.name, code: c.legalCode }))}
+        activeCompanyId={active?.id ?? null}
+        buyer={buyer}
       />
     </>
   );

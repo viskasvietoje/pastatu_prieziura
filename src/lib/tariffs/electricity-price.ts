@@ -4,7 +4,7 @@ import { electricityPriceMicro, type ElectricityInputs } from "@/lib/tariffs/ele
 /** The month's ESO and Enefit invoices → the inputs of the electricity price. */
 export async function electricityInputs(buildingId: string, year: number, month: number): Promise<ElectricityInputs> {
   const invoices = await prisma.supplierInvoice.findMany({
-    where: { buildingId, year, month, supplier: { in: ["ESO", "ENEFIT"] } },
+    where: { buildingId, year, month, buyer: "", supplier: { in: ["ESO", "ENEFIT"] } },
   });
   const eso = invoices.find((i) => i.supplier === "ESO");
   const enefit = invoices.find((i) => i.supplier === "ENEFIT");

@@ -49,7 +49,7 @@ export function ImportUnitsForm({ buildingId }: { buildingId: string }) {
             <p className="muted" style={{ marginBottom: 16 }}>
               Failas turi turėti stulpelius: <code>Buto nr</code>, <code>Kvadratūra, m2</code>, ir
               neprivalomai <code>Buto projektinis nr</code> (pagal jį nustatomas aukštas),{" "}
-              <code>Registro nr.</code>, <code>Unikalus nr.</code>, <code>Skaitliuko nr.</code>.
+              <code>Registro nr.</code>, <code>Unikalus nr.</code>, <code>Skaitliuko nr.</code> (arba <code>Objekto nr.</code>).
               Patalpa su tuo pačiu numeriu bus atnaujinta, o ne sudubliuota.
             </p>
 

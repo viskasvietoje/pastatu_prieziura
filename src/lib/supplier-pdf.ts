@@ -24,7 +24,33 @@ export type ParsedSupplierPdf = {
   quantity: number | null;
   /** ESO statement: each object's power charge, without VAT. */
   powerFees?: Array<{ objectNr: string; netMilli: number }>;
+  /** Enefit: each object's (ESO object number) consumption and amounts. */
+  lines?: SupplierLine[];
 };
+
+/** One object of an Enefit invoice. */
+export type SupplierLine = { objectNr: string; address: string; kwh: number; netMilli: number; totalMilli: number };
+
+/** Enefit's detail: „Objekto adresas: … Objekto numeris: 12240049“ blocks, each with its kWh and sums. */
+export function enefitLines(text: string): SupplierLine[] {
+  const out: SupplierLine[] = [];
+  const parts = text.split(/Objekto adresas:/).slice(1);
+  for (const part of parts) {
+    const head = /^\s*(.*?)\s+Objekto numeris:\s*(\d+)/.exec(part);
+    if (!head) continue;
+    const kwh = /Suvartota elektros energija\s+([\d ]+(?:,\d+)?)\s+kWh/.exec(part);
+    const net = new RegExp(`Suma be PVM:\\s+${AMOUNT}`).exec(part);
+    const total = new RegExp(`Iš viso su PVM:\\s+${AMOUNT}`).exec(part);
+    out.push({
+      objectNr: head[2],
+      address: head[1].replace(/,\s*VILNIUS$/i, "").trim(),
+      kwh: kwh ? ltNumber(kwh[1]) : 0,
+      netMilli: net ? milli(net[1]) : 0,
+      totalMilli: total ? milli(total[1]) : 0,
+    });
+  }
+  return out;
+}
 
 const MONTHS_GENITIVE = [
   "sausio", "vasario", "kovo", "balandžio", "gegužės", "birželio",
@@ -135,6 +161,7 @@ function enefitInvoice(text: string): ParsedSupplierPdf | null {
     powerFeeNetMilli: null,
     kwh: kwh ? ltNumber(kwh) : null,
     quantity: null,
+    lines: enefitLines(text),
   };
 }
 

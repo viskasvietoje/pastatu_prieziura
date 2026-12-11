@@ -5,7 +5,8 @@ import { prisma } from "@/lib/prisma";
 import { canAccessBuilding, requireUser } from "@/lib/current-user";
 import { logAction } from "@/lib/audit";
 import { MONTHS_LT, readingState } from "@/lib/readings";
-import { meterKey, parseEsoText, type EsoPowerFee } from "@/lib/eso-parser";
+import { meterKey, normalizeMeter, parseEsoText, type EsoPowerFee } from "@/lib/eso-parser";
+import { fillUnitIds, meterOfObject, unitMatcher } from "@/lib/unit-objects";
 import { priceSentence, recomputeElectricityPrice, storeCommonPowerFee } from "@/lib/tariffs/electricity-price";
 import { ESO_TOLERANCE_MILLI } from "@/lib/suppliers";
 
@@ -114,6 +115,8 @@ export async function openEsoScanAction(statementId: string): Promise<EsoPreview
   if (!st) return { error: "Nuskaitymas nerastas." };
   const ctx = await requireAdminBuilding(st.buildingId);
   if ("error" in ctx) return { error: ctx.error };
+  // The unit cards' missing object / meter numbers, from the statement.
+  await fillUnitIds(st.buildingId, parseEsoText(st.text).entries);
   const preview = await previewFromText(st.buildingId, st.text, st.fileName);
   return {
     ...preview,
@@ -146,16 +149,15 @@ async function previewFromText(buildingId: string, text: string, fileName: strin
 
   const units = await prisma.unit.findMany({
     where: { buildingId },
-    select: { id: true, number: true, projectNumber: true, meterNumber: true, trackElectricity: true },
+    select: { id: true, number: true, projectNumber: true, objectNumber: true, meterNumber: true, trackElectricity: true },
   });
   const byProject = new Map(units.filter((u) => u.projectNumber).map((u) => [u.projectNumber!.toUpperCase(), u]));
-  const byMeter = new Map(units.filter((u) => u.meterNumber).map((u) => [meterKey(u.meterNumber!), u]));
+  const match = unitMatcher(units);
 
   const matched = statement.entries.map((e) => ({
     e,
-    // The unit card's „Skaitliuko nr.“ is usually the ESO object number.
-    unit:
-      byMeter.get(meterKey(e.objectNr)) || (e.meterNumber && byMeter.get(meterKey(e.meterNumber))) || (e.projectNumber && byProject.get(e.projectNumber)) || null,
+    // By the unit card's „Objekto nr.“, its „Skaitliuko nr.“, else the projected number in the address.
+    unit: match(e.objectNr, e.meterNumber) || (e.projectNumber && byProject.get(e.projectNumber)) || null,
   }));
 
   const periods = [...new Set(statement.entries.map((e) => `${e.year}-${e.month}`))].map((k) => {
@@ -218,7 +220,7 @@ async function previewFromText(buildingId: string, text: string, fileName: strin
     else if (!legacy) check = value === e.to ? "approved" : "conflict";
     else check = value === e.difference ? "match" : "mismatch";
 
-    const systemMeter = unit.meterNumber ? meterKey(unit.meterNumber) : null;
+    const systemMeter = unit.meterNumber && e.meterNumber ? meterKey(unit.meterNumber) : null;
     rows.push({
       objectNr: e.objectNr,
       unitId: unit.id,
@@ -238,7 +240,7 @@ async function previewFromText(buildingId: string, text: string, fileName: strin
     });
   }
   for (const u of statement.unreadable) {
-    const unit = byMeter.get(meterKey(u.objectNr));
+    const unit = match(u.objectNr);
     const meter = !unit ? meterByObject.get(u.objectNr) : undefined;
     // A unit whose electricity is not tracked (the owner pays ESO directly): nothing to do.
     if (unit && !unit.trackElectricity) continue;
@@ -250,15 +252,16 @@ async function previewFromText(buildingId: string, text: string, fileName: strin
 
   const used = new Set(rows.map((r) => r.unitId));
   for (const u of statement.unreadable) {
-    const unit = byMeter.get(meterKey(u.objectNr));
+    const unit = match(u.objectNr);
     if (unit) used.add(unit.id);
   }
   const natural = (a: { label: string }, b: { label: string }) => a.label.localeCompare(b.label, "lt", { numeric: true });
   const candidates: NonNullable<EsoPreview["candidates"]> = unmatched.length
     ? [
         ...units
-          .filter((u) => !used.has(u.id))
-          .map((u) => ({ id: u.id, label: `${u.projectNumber ?? u.number}${u.meterNumber ? ` (dabar ${u.meterNumber})` : ""}`, group: "unit" as const }))
+          // Free units: no object number yet.
+          .filter((u) => !used.has(u.id) && !u.objectNumber)
+          .map((u) => ({ id: u.id, label: `${u.projectNumber ?? u.number}${u.meterNumber ? ` (skaitliukas ${u.meterNumber})` : ""}`, group: "unit" as const }))
           .sort(natural),
         ...(await prisma.commonMeter.findMany({ where: { buildingId, esoObjectNumber: null }, select: { id: true, name: true } }))
           .map((m) => ({ id: `meter:${m.id}`, label: m.name, group: "meter" as const }))
@@ -275,7 +278,7 @@ async function previewFromText(buildingId: string, text: string, fileName: strin
     const apartmentsKwh = Math.round(matched.filter((m) => m.unit).reduce((sum, m) => sum + m.e.difference, 0));
     const allKwh = t.kwh ?? Math.round(statement.entries.reduce((sum, e) => sum + e.difference, 0));
     const inv = await prisma.supplierInvoice.findUnique({
-      where: { buildingId_supplier_year_month: { buildingId, supplier: "ESO", year, month } },
+      where: { buildingId_supplier_year_month_buyer: { buildingId, supplier: "ESO", year, month, buyer: "" } },
     });
     const netMilli = t.netMilli ?? Math.round(t.totalMilli / 1.21 / 10) * 10;
     const commonObjects = new Set(
@@ -501,7 +504,7 @@ export async function saveEsoBillAction(
   const fees = (bill.powerFees ?? []).filter((f) => typeof f.objectNr === "string" && Number.isFinite(f.netMilli) && f.netMilli >= 0);
   const commonFee = await storeCommonPowerFee(buildingId, year, month, fees);
 
-  const where = { buildingId_supplier_year_month: { buildingId, supplier: "ESO" as const, year, month } };
+  const where = { buildingId_supplier_year_month_buyer: { buildingId, supplier: "ESO" as const, year, month, buyer: "" } };
   const inv = await prisma.supplierInvoice.findUnique({ where });
   let invoiceNote = "ESO sąskaita jau įkelta — išklotinė jos nekeičia.";
   if (!inv || provisional(inv.note)) {
@@ -541,7 +544,12 @@ export async function saveEsoBillAction(
  * Assigns an ESO object the statement did not recognise: to a unit (its
  * „Skaitliuko nr.“ becomes the object number) or to a common meter.
  */
-export async function assignEsoObjectAction(buildingId: string, objectNr: string, targetId: string): Promise<{ error?: string; success?: boolean }> {
+export async function assignEsoObjectAction(
+  buildingId: string,
+  objectNr: string,
+  targetId: string,
+  meter: string | null = null
+): Promise<{ error?: string; success?: boolean }> {
   const ctx = await requireAdminBuilding(buildingId);
   if ("error" in ctx) return { error: ctx.error };
   const { user, building } = ctx;
@@ -557,11 +565,16 @@ export async function assignEsoObjectAction(buildingId: string, objectNr: string
   } else {
     const unit = await prisma.unit.findFirst({ where: { id: targetId, buildingId } });
     if (!unit) return { error: "Butas nerastas." };
-    await prisma.unit.update({ where: { id: unit.id }, data: { meterNumber: nr } });
+    const other = await prisma.unit.findFirst({ where: { buildingId, objectNumber: nr, id: { not: unit.id } }, select: { number: true, projectNumber: true } });
+    if (other) return { error: `Objektas ${nr} jau priskirtas ${other.projectNumber ?? other.number}.` };
+    // The meter: from the line itself (ESO), else the building's ESO statements (Enefit has none).
+    const m = (meter && normalizeMeter(meter)) || (await meterOfObject(buildingId, nr));
+    await prisma.unit.update({ where: { id: unit.id }, data: { objectNumber: nr, ...(m ? { meterNumber: m } : {}) } });
     await logAction(
       actor,
       "eso.assign",
-      `„${building.name}“: ESO objektas ${nr} → ${unit.projectNumber ?? unit.number}${unit.meterNumber ? ` (buvo skaitliukas ${unit.meterNumber})` : ""}`,
+      `„${building.name}“: objektas ${nr}${m ? `, skaitliukas ${m}` : ""} → ${unit.projectNumber ?? unit.number}` +
+        `${unit.objectNumber ? ` (buvo objektas ${unit.objectNumber})` : ""}${m && unit.meterNumber && unit.meterNumber !== m ? ` (buvo skaitliukas ${unit.meterNumber})` : ""}`,
       { entityType: "unit", entityId: unit.id }
     );
   }

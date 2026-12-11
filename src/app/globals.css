@@ -514,6 +514,8 @@ input.reading.legacy{color:#9a6d0b;background:#fffaf0;border-style:dashed}
 .uf-inline{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .uf-inline label{font-size:12px;font-weight:600;color:#5b6778}
 .uf-inline input{min-height:34px;padding:6px 9px;width:150px}
+.uf-inline input[name="objectNumber"]{width:110px}
+.uf-inline input[name="meterNumber"]{width:185px}
 .uf-actions{display:flex;justify-content:flex-end;gap:8px;padding-top:16px;border-top:1px solid #eef1f6;margin-top:4px}
 @media (max-width:700px){
   .uf-grid.uf-4{grid-template-columns:1fr 1fr}

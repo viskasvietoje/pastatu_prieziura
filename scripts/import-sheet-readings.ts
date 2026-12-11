@@ -97,12 +97,13 @@ async function main() {
 
     const units = await prisma.unit.findMany({
       where: { buildingId: building.id },
-      select: { id: true, projectNumber: true, meterNumber: true },
+      select: { id: true, projectNumber: true, objectNumber: true, meterNumber: true },
     });
     const unitByKey = new Map<string, { id: string; projectNumber: string | null }>();
     for (const u of units) {
-      const key = kind === "electricity" ? u.meterNumber && normalizeMeterNumber(u.meterNumber) : u.projectNumber?.toUpperCase();
-      if (key) unitByKey.set(key, { id: u.id, projectNumber: u.projectNumber });
+      // Electricity: the sheet's meter column is the ESO object number or the meter number.
+      const keys = kind === "electricity" ? [u.objectNumber, u.meterNumber].filter((v): v is string => !!v).map(normalizeMeterNumber) : [u.projectNumber?.toUpperCase()];
+      for (const key of keys) if (key) unitByKey.set(key, { id: u.id, projectNumber: u.projectNumber });
     }
 
     let written = 0;

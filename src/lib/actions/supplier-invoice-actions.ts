@@ -1,16 +1,18 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { Supplier, SupplierInvoice } from "@prisma/client";
+import { Prisma, type Supplier, type SupplierInvoice } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireUser, canAccessBuilding, type CurrentUser } from "@/lib/current-user";
 import { logAction } from "@/lib/audit";
 import { b2Config, putObject } from "@/lib/storage/b2";
 import { NO_PDFTOTEXT, pdfToText } from "@/lib/pdf-text";
-import { parseSupplierPdfText, type ParsedSupplierPdf } from "@/lib/supplier-pdf";
+import { parseSupplierPdfText, type ParsedSupplierPdf, type SupplierLine } from "@/lib/supplier-pdf";
 import { parseHeatAllocations } from "@/lib/heat-allocation";
 import { heatScanOf, type HeatScan } from "@/lib/heat-scan";
-import { learnSupplierAccount, routeSupplierInvoice, supplierIdentity } from "@/lib/supplier-route";
+import { learnSupplierAccount, routeSupplierInvoice, supplierIdentity, type SupplierIdentity } from "@/lib/supplier-route";
+import { supplierBuyers } from "@/lib/companies";
+import { fillUnitIds, unitMatcher } from "@/lib/unit-objects";
 import { parseEsoText } from "@/lib/eso-parser";
 import { storeEsoStatement } from "@/lib/eso-statements";
 import { ESO_TOLERANCE_MILLI, QUANTITY_UNIT, SUPPLIERS, supplierName, supplierPdfKey } from "@/lib/suppliers";
@@ -24,7 +26,25 @@ export type SupplierActionResult = {
   esoScanId?: string;
   /** A Miesto gijos invoice with the flats' heat: to check and approve. */
   heatScan?: HeatScan;
+  /** An Enefit invoice with its objects' lines: to check which units they are. */
+  linesInvoiceId?: string;
 };
+
+/**
+ * The buyer of an uploaded invoice in its building: "" (the main buyer, the
+ * first of Company.supplierBuyer) or another buyer company's id, recognised by
+ * its Įm.k. / PVM code on the invoice; else the tab it was uploaded in.
+ */
+async function invoiceBuyer(organizationId: string, buildingId: string, identity: SupplierIdentity, hint: string) {
+  const buyers = await prisma.company.findMany(supplierBuyers(organizationId, buildingId));
+  const clean = (v: string | null) => (v ?? "").replace(/\s/g, "").toUpperCase();
+  const hit = buyers.find(
+    (c) => (c.legalCode && identity.legalCodes.includes(clean(c.legalCode))) || (c.vatCode && identity.vatCodes.includes(clean(c.vatCode)))
+  );
+  const chosen = hit ?? buyers.find((c) => c.id === hint) ?? buyers[0];
+  const buyer = !chosen || chosen.id === buyers[0]?.id ? "" : chosen.id;
+  return { buyer, name: chosen?.name ?? null, others: buyers.length > 1 };
+}
 
 const ym = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
 const eur = (milli: number | null | undefined) =>
@@ -84,7 +104,7 @@ function esoDifferences(inv: SupplierInvoice, s: ParsedSupplierPdf): string[] {
  * One uploaded PDF: an ESO or Enefit invoice is stored (replacing that month's),
  * an ESO statement is checked against the stored ESO invoice.
  */
-export async function uploadSupplierPdfAction(uploadedIn: string, fd: FormData): Promise<SupplierActionResult> {
+export async function uploadSupplierPdfAction(uploadedIn: string, fd: FormData, buyerHint = ""): Promise<SupplierActionResult> {
   const ctx = await guard(uploadedIn);
   if ("error" in ctx) return { error: ctx.error };
   const { user } = ctx;
@@ -120,9 +140,13 @@ export async function uploadSupplierPdfAction(uploadedIn: string, fd: FormData):
   await learnSupplierAccount(user.organizationId, supplier, identity.code, buildingId);
   const moved = buildingId !== uploadedIn ? `Įkelta į objektą „${building.name}“ (atpažinta pagal ${route.why}). ` : "";
   if (moved) revalidate(uploadedIn);
+  // Which of the building's buyer companies it is for (UAB E47 / UAB Osas): by the codes printed on it.
+  const buyerOf = await invoiceBuyer(user.organizationId, buildingId, identity, buildingId === uploadedIn ? buyerHint : "");
+  const buyer = buyerOf.buyer;
+  const buyerNote = buyerOf.name && buyerOf.others ? ` [${buyerOf.name}]` : "";
   // An ESO statement (išklotinė) lists every unit's meter: keep it for its scan.
   let esoScanId: string | undefined;
-  if (parsed.kind === "statement") {
+  if (parsed.kind === "statement" && buyer === "") {
     try {
       esoScanId = await storeEsoStatement({
         buildingId,
@@ -134,14 +158,16 @@ export async function uploadSupplierPdfAction(uploadedIn: string, fd: FormData):
         month,
         series: parseEsoText(text).series ?? null,
       });
+      // The unit cards' missing object / meter numbers („SAG1030100097421“).
+      await fillUnitIds(buildingId, parseEsoText(text).entries);
     } catch (err) {
       console.error("ESO statement not kept", err);
     }
   }
-  const where = { buildingId_supplier_year_month: { buildingId, supplier, year, month } };
+  const where = { buildingId_supplier_year_month_buyer: { buildingId, supplier, year, month, buyer } };
   const existing = await prisma.supplierInvoice.findUnique({ where });
   // The stairwells' and parking's power charge, for the common electricity.
-  if (parsed.powerFees?.length) await storeCommonPowerFee(buildingId, year, month, parsed.powerFees);
+  if (parsed.powerFees?.length && buyer === "") await storeCommonPowerFee(buildingId, year, month, parsed.powerFees);
 
   if (parsed.kind === "statement" && existing && !existing.note?.includes("lapo")) {
     const diffs = esoDifferences(existing, parsed);
@@ -165,11 +191,12 @@ export async function uploadSupplierPdfAction(uploadedIn: string, fd: FormData):
     kwh: parsed.kwh,
     quantity: parsed.quantity,
     note: parsed.kind === "statement" ? "Iš ESO išklotinės" : null,
+    lines: parsed.lines?.length ? parsed.lines : Prisma.DbNull,
     ...("pdfKey" in stored ? { pdfKey: stored.pdfKey } : {}),
   };
-  await prisma.supplierInvoice.upsert({ where, create: { buildingId, supplier, year, month, ...data }, update: data });
+  const saved = await prisma.supplierInvoice.upsert({ where, create: { buildingId, supplier, year, month, buyer, ...data }, update: data });
   const what =
-    `${supplierName(supplier)} ${ym(year, month)}${parsed.number ? ` (${parsed.number})` : ""}: ` +
+    `${supplierName(supplier)}${buyerNote} ${ym(year, month)}${parsed.number ? ` (${parsed.number})` : ""}: ` +
     `be PVM ${eur(parsed.netMilli)}, PVM ${eur(parsed.vatMilli)}, su PVM ${eur(parsed.totalMilli)}` +
     (parsed.powerFeeNetMilli !== null ? `, galios dedamoji ${eur(parsed.powerFeeNetMilli)}` : "") +
     (supplier === "ESO" && parsed.kwh !== null ? `, ${parsed.kwh} kWh` : "") +
@@ -178,14 +205,15 @@ export async function uploadSupplierPdfAction(uploadedIn: string, fd: FormData):
     entityType: "building",
     entityId: buildingId,
   });
-  const note = await priceNote(buildingId, supplier, year, month);
+  const note = buyer === "" ? await priceNote(buildingId, supplier, year, month) : "";
   // Miesto gijos: the flats' (premises') heat from the invoice's detail.
-  const blocks = supplier === "MIESTO_GIJOS" ? parseHeatAllocations(text) : [];
+  const blocks = supplier === "MIESTO_GIJOS" && buyer === "" ? parseHeatAllocations(text) : [];
   const heatScan = blocks.length ? await heatScanOf(buildingId, year, month, blocks) : undefined;
   revalidate(buildingId);
   return {
     esoScanId,
     heatScan,
+    linesInvoiceId: parsed.lines?.length ? saved.id : undefined,
     success: `${moved}${existing ? "Pakeista" : "Įrašyta"} ${what}.${note}`,
     warning:
       [check.length ? `Išklotinė nesutampa su sąskaita — ${check.join("; ")}.` : "", "warning" in stored ? stored.warning : ""]
@@ -241,12 +269,19 @@ export async function saveSupplierInvoiceAction(
   const issue = String(fd.get("issueDate") ?? "").trim();
   if (issue && !/^\d{4}-\d{2}-\d{2}$/.test(issue)) return { error: "Neteisinga išrašymo data." };
 
-  const clash = await prisma.supplierInvoice.findUnique({
-    where: { buildingId_supplier_year_month: { buildingId, supplier, year, month } },
-  });
-  if (clash && clash.id !== invoiceId) return { error: `${supplierName(supplier)} sąskaita už ${ym(year, month)} jau yra — redaguokite ją.` };
   const before = invoiceId ? await prisma.supplierInvoice.findFirst({ where: { id: invoiceId, buildingId } }) : null;
   if (invoiceId && !before) return { error: "Sąskaita nerasta." };
+  // A new invoice goes to the tab's buyer company (only another of this building's buyers).
+  const wanted = String(fd.get("buyer") ?? "");
+  const buyer = before
+    ? before.buyer
+    : wanted && (await prisma.company.count({ where: { id: wanted, buildingId, organizationId: user.organizationId, supplierBuyer: true } }))
+      ? wanted
+      : "";
+  const clash = await prisma.supplierInvoice.findUnique({
+    where: { buildingId_supplier_year_month_buyer: { buildingId, supplier, year, month, buyer } },
+  });
+  if (clash && clash.id !== invoiceId) return { error: `${supplierName(supplier)} sąskaita už ${ym(year, month)} jau yra — redaguokite ją.` };
 
   const number = String(fd.get("number") ?? "").trim() || null;
   let warning: string | undefined;
@@ -273,7 +308,7 @@ export async function saveSupplierInvoiceAction(
     ...(pdfKey ? { pdfKey } : {}),
   };
   if (before) await prisma.supplierInvoice.update({ where: { id: before.id }, data });
-  else await prisma.supplierInvoice.create({ data: { buildingId, ...data } });
+  else await prisma.supplierInvoice.create({ data: { buildingId, buyer, ...data } });
 
   await logAction(
     actor(user),
@@ -283,8 +318,8 @@ export async function saveSupplierInvoiceAction(
       (before ? ` (buvo ${supplierName(before.supplier)} ${ym(before.year, before.month)}, su PVM ${eur(before.totalMilli)})` : ""),
     { entityType: "building", entityId: buildingId }
   );
-  let note = await priceNote(buildingId, supplier, year, month);
-  if (before && (before.supplier !== supplier || before.year !== year || before.month !== month)) {
+  let note = buyer === "" ? await priceNote(buildingId, supplier, year, month) : "";
+  if (buyer === "" && before && (before.supplier !== supplier || before.year !== year || before.month !== month)) {
     await priceNote(buildingId, before.supplier, before.year, before.month);
   }
   note = note.trim();
@@ -307,4 +342,56 @@ export async function deleteSupplierInvoiceAction(buildingId: string, invoiceId:
   );
   revalidate(buildingId);
   return { success: "Ištrinta." };
+}
+
+export type SupplierLinesView = {
+  error?: string;
+  buildingId?: string;
+  title?: string;
+  rows?: Array<SupplierLine & { unit: { id: string; label: string; meter: string | null } | null; common: string | null }>;
+  /** Free units (no object number yet) and common meters an object can be assigned to. */
+  candidates?: Array<{ id: string; label: string; group: "unit" | "meter" }>;
+};
+
+/** An Enefit invoice's objects with the units (or common meters) they are, for checking and assigning. */
+export async function openSupplierLinesAction(invoiceId: string): Promise<SupplierLinesView> {
+  const user = await requireUser();
+  const inv = await prisma.supplierInvoice.findFirst({ where: { id: invoiceId, building: { organizationId: user.organizationId } } });
+  if (!inv) return { error: "Sąskaita nerasta." };
+  const ctx = await guard(inv.buildingId);
+  if ("error" in ctx) return { error: ctx.error };
+  const lines = (Array.isArray(inv.lines) ? inv.lines : []) as SupplierLine[];
+  const units = await prisma.unit.findMany({
+    where: { buildingId: inv.buildingId },
+    select: { id: true, number: true, projectNumber: true, objectNumber: true, meterNumber: true },
+  });
+  const match = unitMatcher(units);
+  const meters = await prisma.commonMeter.findMany({ where: { buildingId: inv.buildingId }, select: { id: true, name: true, esoObjectNumber: true } });
+  const rows = lines.map((l) => {
+    const u = match(l.objectNr);
+    return {
+      ...l,
+      unit: u ? { id: u.id, label: u.projectNumber ?? u.number, meter: u.meterNumber } : null,
+      common: u ? null : (meters.find((m) => m.esoObjectNumber?.trim() === l.objectNr)?.name ?? null),
+    };
+  });
+  const used = new Set(rows.flatMap((r) => (r.unit ? [r.unit.id] : [])));
+  const natural = (a: { label: string }, b: { label: string }) => a.label.localeCompare(b.label, "lt", { numeric: true });
+  const candidates = [
+    ...units
+      .filter((u) => !used.has(u.id) && !u.objectNumber)
+      .map((u) => ({ id: u.id, label: `${u.projectNumber ?? u.number}${u.meterNumber ? ` (skaitliukas ${u.meterNumber})` : ""}`, group: "unit" as const }))
+      .sort(natural),
+    ...meters
+      .filter((m) => !m.esoObjectNumber)
+      .map((m) => ({ id: `meter:${m.id}`, label: m.name, group: "meter" as const }))
+      .sort(natural),
+  ];
+  const buyer = inv.buyer ? await prisma.company.findFirst({ where: { id: inv.buyer }, select: { name: true } }) : null;
+  return {
+    buildingId: inv.buildingId,
+    title: `${supplierName(inv.supplier)} ${ym(inv.year, inv.month)}${inv.number ? ` · ${inv.number}` : ""}${buyer ? ` · ${buyer.name}` : ""}`,
+    rows,
+    candidates,
+  };
 }

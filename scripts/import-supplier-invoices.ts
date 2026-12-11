@@ -140,7 +140,7 @@ async function main() {
     }
     const building = buildings[0];
     const existing = new Map(
-      (await prisma.supplierInvoice.findMany({ where: { buildingId: building.id } })).map((i) => [`${i.supplier}|${ym(i.year, i.month)}`, i])
+      (await prisma.supplierInvoice.findMany({ where: { buildingId: building.id, buyer: "" } })).map((i) => [`${i.supplier}|${ym(i.year, i.month)}`, i])
     );
 
     console.log("\nMėnuo   | Tiekėjas          | Nr.               | Be PVM    | PVM      | Su PVM    | Veiksmas");
@@ -245,7 +245,7 @@ async function main() {
         ...(pdfKey ? { pdfKey } : {}),
       };
       await prisma.supplierInvoice.upsert({
-        where: { buildingId_supplier_year_month: { buildingId: building.id, supplier: p.supplier, year: p.year, month: p.month } },
+        where: { buildingId_supplier_year_month_buyer: { buildingId: building.id, supplier: p.supplier, year: p.year, month: p.month, buyer: "" } },
         create: { buildingId: building.id, supplier: p.supplier, year: p.year, month: p.month, ...data },
         update: data,
       });

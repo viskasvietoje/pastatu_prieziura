@@ -22,7 +22,7 @@ export async function commonTariffInputs(organizationId: string, buildingId: str
     if (!bills.has(k)) bills.set(k, { esoNetMilli: null, powerFeeNetMilli: null, supplierNetMilli: null, kwh: null });
     return bills.get(k)!;
   };
-  for (const i of await prisma.supplierInvoice.findMany({ where: { buildingId, supplier: { in: ["ESO", "ENEFIT"] } } })) {
+  for (const i of await prisma.supplierInvoice.findMany({ where: { buildingId, buyer: "", supplier: { in: ["ESO", "ENEFIT"] } } })) {
     const b = bill(i.year * 12 + i.month - 1);
     if (i.supplier === "ESO") Object.assign(b, { esoNetMilli: i.netMilli, powerFeeNetMilli: i.powerFeeNetMilli, kwh: i.kwh ?? b.kwh });
     else b.supplierNetMilli = i.netMilli;
@@ -74,7 +74,7 @@ export async function commonTariffInputs(organizationId: string, buildingId: str
   // Common heating: the Miesto gijos invoice less the apartments' own heating. Until 2026-10
   // by the utilities company's written invoices:
   const heatInvoices = new Map(
-    (await prisma.supplierInvoice.findMany({ where: { buildingId, supplier: "MIESTO_GIJOS" } })).map((i) => [i.year * 12 + i.month - 1, i.netMilli])
+    (await prisma.supplierInvoice.findMany({ where: { buildingId, buyer: "", supplier: "MIESTO_GIJOS" } })).map((i) => [i.year * 12 + i.month - 1, i.netMilli])
   );
   const heatBilled = new Map<number, { milli: number; invoices: number; lines: number }>();
   const isHeating = (l: { service: string | null; name: string }) =>

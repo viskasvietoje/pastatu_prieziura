@@ -88,7 +88,7 @@ async function main() {
 
     // ---------- Common heating ----------
     const mg = await prisma.supplierInvoice.findUnique({
-      where: { buildingId_supplier_year_month: { buildingId: b.id, supplier: "MIESTO_GIJOS", year, month } },
+      where: { buildingId_supplier_year_month_buyer: { buildingId: b.id, supplier: "MIESTO_GIJOS", year, month, buyer: "" } },
     });
     const utilities = await prisma.company.findFirst({ where: { organizationId: b.organizationId, OR: [{ buildingId: null }, { buildingId: b.id }] }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] });
     const invoices = await prisma.invoice.findMany({
