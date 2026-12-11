@@ -183,7 +183,8 @@ export async function syncDelivery(where: Prisma.InvoiceWhereInput, opts: { forc
     where: {
       AND: [
         where,
-        { sentAt: { gte: new Date(now.getTime() - FOLLOW_DAYS * 86_400_000) } },
+        // The page follows the last two weeks; a forced check (delivery:check) any month.
+        opts.force ? { sentAt: { not: null } } : { sentAt: { gte: new Date(now.getTime() - FOLLOW_DAYS * 86_400_000) } },
         { OR: [{ deliveryStatus: null }, { deliveryStatus: { in: ["pending", "soft_bounce"] } }] },
         ...(opts.force ? [] : [{ OR: [{ deliveryCheckedAt: null }, { deliveryCheckedAt: { lt: new Date(now.getTime() - 2 * 60_000) } }] }]),
       ],
@@ -199,12 +200,20 @@ export async function syncDelivery(where: Prisma.InvoiceWhereInput, opts: { forc
     },
   });
   const groups = new Map<string, typeof invoices>();
+  const noKey = new Map<string, number>();
   for (const inv of invoices) {
     const key = apiKeyFor(inv.company.senderEmail);
-    if (!key || !inv.sentAt) continue;
+    if (!inv.sentAt) continue;
+    if (!key) {
+      const s = inv.company.senderEmail ?? "—";
+      noKey.set(s, (noKey.get(s) ?? 0) + 1);
+      continue;
+    }
     groups.set(key, [...(groups.get(key) ?? []), inv]);
   }
-  const errors: string[] = [];
+  const errors: string[] = [...noKey].map(
+    ([sender, n]) => `${sender}: nėra SMTP2GO API rakto pristatymui tikrinti (${n} sąsk.) — serverio .env: ${sender.toLowerCase() === (process.env.SMTP_ROMVISTA_FROM || "saskaitos@romvista.lt").toLowerCase() ? "SMTP_ROMVISTA_API_KEY" : "SMTP2GO_API_KEY"}`,
+  );
   let updated = 0;
   for (const [key, list] of groups) {
     const from = new Date(Math.min(...list.map((i) => i.sentAt!.getTime())) - 5 * 60_000);

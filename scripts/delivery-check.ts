@@ -4,6 +4,9 @@
  *
  *   npm run delivery:check -- --building "Monopolio Namai" --month 2026-11 [--raw]
  *
+ * --month is the invoices' period (October's invoices, sent in November: 2026-10).
+ * Any month can be checked, as far back as SMTP2GO keeps the activity.
+ *
  * --raw prints the first SMTP2GO events as they came (to check the fields).
  */
 import { prisma } from "../src/lib/prisma";
