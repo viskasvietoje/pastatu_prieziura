@@ -1,7 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { heatingPriceEur, hotWaterPriceEur } from "@/lib/tariffs/miestogijos";
 import { vilniausVandenys } from "@/lib/tariffs/vilniaus-vandenys";
-import { usesInvoiceHeating } from "@/lib/tariffs/heating-price";
 
 const micro = (eur: number) => Math.round(Number((eur * 1_000_000).toPrecision(12)));
 
@@ -25,15 +24,12 @@ export async function externalPrices(year: number, month: number): Promise<Exter
 }
 
 /**
- * Writes the external prices into the building's month. Electricity, the heating
- * price worked out from the invoices, and any price the external sources do not
- * know, stay as they were.
+ * Writes the external prices into the building's month. Electricity, and any
+ * price the external sources do not know, stay as they were.
  */
 export async function saveExternalPrices(buildingId: string, year: number, month: number, p: ExternalPrices) {
-  // A building whose heating price comes from its Miesto gijos invoices (UAB E47) keeps it.
-  const ownHeating = await usesInvoiceHeating(buildingId);
   const data = {
-    ...(ownHeating ? {} : { heatingMicro: p.heatingMicro }),
+    heatingMicro: p.heatingMicro,
     hotWaterMicro: p.hotWaterMicro,
     ...(p.coldWaterMicro !== null ? { coldWaterMicro: p.coldWaterMicro } : {}),
     ...(p.meterFeeMicro !== null ? { meterFeeMicro: p.meterFeeMicro } : {}),

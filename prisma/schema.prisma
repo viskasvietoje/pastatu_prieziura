@@ -545,8 +545,6 @@ model SupplierInvoice {
   powerFeeNetMilli Int? // ESO: galios dedamoji be PVM
   kwh              Int? // ESO: visas persiųstas kiekis (kainos skaičiavimui); Enefit: tiektas kiekis
   quantity         Float? // Miesto gijos: šiluma, kWh; Vilniaus vandenys: vanduo, m³
-  /// Miesto gijos: šilumos (kWh) eilučių suma be PVM — šildymo kainai (be karšto vandens m³ ir apskaitos mokesčio).
-  heatNetMilli     Int?
   pdfKey           String? // "b2:<key>"
   note             String?
   /// Pirkėjas: "" — objekto pagrindinis (elektros kainai), kitaip Company.id (pvz. UAB Osas).
