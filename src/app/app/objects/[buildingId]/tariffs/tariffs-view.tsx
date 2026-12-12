@@ -9,6 +9,7 @@ import { MONTHS_LT } from "@/lib/readings";
 import { electricityExplain, electricityPriceMicro, type ElectricityInputs } from "@/lib/tariffs/electricity";
 import { commonElectricityExplain, commonElectricityMicro, type CommonElectricityInputs } from "@/lib/tariffs/common-electricity";
 import { commonHeatingExplain, commonHeatingMicro, type CommonHeatingInputs } from "@/lib/tariffs/common-heating";
+import { heatingExplain, heatingPriceMicro, type HeatingInputs } from "@/lib/tariffs/heating";
 import { addExtraChargeAction, deleteExtraChargeAction, refreshExternalPricesAction, saveServicePriceAction, saveTariffMonthAction } from "@/lib/actions/tariff-actions";
 
 /** One line of the company's invoices, in order: a fixed price or the month's tariff column. */
@@ -57,6 +58,8 @@ export type TariffRow = {
   heating: CommonHeatingInputs;
   note: string | null;
   electricity: ElectricityInputs | null;
+  /** The heating price from the Miesto gijos invoices (UAB E47's buildings); null — the published price. */
+  heatingInvoices: HeatingInputs | null;
   preliminary: boolean;
 };
 
@@ -96,6 +99,7 @@ const COLUMNS: Array<{ key: Field; label: string; unit: string; digits: number; 
 
 /** What the bills, meters or invoices give for the cell (value null: not yet), and how. */
 function computedOf(r: TariffRow, key: Field): { value: number | null; explain: string; digits: number } | null {
+  if (key === "heatingMicro" && r.heatingInvoices) return { value: heatingPriceMicro(r.heatingInvoices), explain: heatingExplain(r.heatingInvoices), digits: 4 };
   if (key === "electricityMicro" && r.electricity) {
     const v = electricityPriceMicro(r.electricity);
     return v === null ? null : { value: v, explain: `Iš sąskaitų: ${electricityExplain(r.electricity)}`, digits: 3 };
@@ -287,13 +291,18 @@ export function TariffsView({
                   {shown.map((c) => {
                     // A stored tariff is what was billed: shown as it is. An empty one shows what would be worked out.
                     const v = fmt(r[c.key], c.digits);
-                    const calc = v === null ? computedOf(r, c.key) : null;
+                    // The heating price from the invoices is shown next to a different stored one.
+                    const invoiceHeat = c.key === "heatingMicro" ? computedOf(r, c.key) : null;
+                    const calc = v === null ? computedOf(r, c.key) : invoiceHeat;
                     return (
                       <td
                         key={c.key}
                         className={`num${v === null && calc?.value == null && !r.preliminary ? " tariff-missing" : ""}`}
                         title={calc?.explain}
                       >
+                        {v !== null && invoiceHeat?.value != null && invoiceHeat.value !== r.heatingMicro && (
+                          <div className="muted small-note">sąsk.: {fmtCalc(invoiceHeat.value, 4)}</div>
+                        )}
                         {v ??
                           (calc?.value != null ? (
                             <span className="muted">{fmtCalc(calc.value, calc.digits)}</span>
@@ -550,7 +559,11 @@ function EditDialog({
   const [state, action, pending] = useActionState(saveTariffMonthAction.bind(null, buildingId, row.year, row.month), {});
   const common = computedOf(row, "commonElectricityMicro");
   const heating = computedOf(row, "commonHeatingMicro");
+  const heatPrice = computedOf(row, "heatingMicro");
   const suggestedOf = (key: string) =>
+    key === "heatingMicro" && heatPrice?.value != null
+      ? fmtCalc(heatPrice.value, 4).replace(/\s/g, "")
+      :
     key === "commonElectricityMicro" && common?.value != null
       ? fmtCalc(common.value, 4).replace(/\s/g, "")
       : key === "commonHeatingMicro" && heating?.value != null

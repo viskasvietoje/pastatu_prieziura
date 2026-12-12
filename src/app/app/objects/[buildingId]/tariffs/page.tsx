@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { BuildingHeader } from "@/components/building-header";
 import { lastFinalMonth } from "@/lib/tariffs/sync";
 import { commonTariffInputs, settleCommonTariffsIfDone } from "@/lib/tariffs/common-month";
+import { heatInvoiceSources, heatingBills } from "@/lib/tariffs/heating-price";
 import { TARIFF_COLUMN } from "@/lib/invoicing/compute";
 import { sectionOf } from "@/lib/sections";
 import { todayVilnius } from "@/lib/invoicing/issue";
@@ -32,6 +33,9 @@ export default async function TariffsPage({
   const goneKey = Number(gone.slice(0, 4)) * 12 + Number(gone.slice(5, 7)) - 2;
   await settleCommonTariffsIfDone(user, buildingId, Math.floor(goneKey / 12), (goneKey % 12) + 1);
   const { stored, bills, byKey, commonOf, heatingOf } = await commonTariffInputs(user.organizationId, buildingId, building.totalArea);
+  // UAB E47's buildings: the heating price from the Miesto gijos invoices.
+  const heatSources = await heatInvoiceSources(user.organizationId, buildingId);
+  const heatBills = heatSources ? await heatingBills(heatSources) : null;
   const ymOf = (k: number) => `${Math.floor(k / 12)}-${String((k % 12) + 1).padStart(2, "0")}`;
   const last = lastFinalMonth();
   const current = last.year * 12 + last.month; // the month after the last final one
@@ -105,6 +109,7 @@ export default async function TariffsPage({
       heating: heatingOf(k),
       note: t?.note ?? null,
       electricity: bills.get(k) ?? null,
+      heatingInvoices: heatBills ? (heatBills.get(k) ?? { heatNetMilli: null, kwh: null, invoices: 0, credits: 0, sourceName: heatSources!.sourceName }) : null,
       preliminary: k === current,
     });
   }

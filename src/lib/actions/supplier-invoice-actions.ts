@@ -9,6 +9,7 @@ import { b2Config, putObject } from "@/lib/storage/b2";
 import { NO_PDFTOTEXT, pdfToText } from "@/lib/pdf-text";
 import { parseSupplierPdfText, type ParsedSupplierPdf, type SupplierLine } from "@/lib/supplier-pdf";
 import { parseHeatAllocations } from "@/lib/heat-allocation";
+import { recomputeHeatingPrices } from "@/lib/tariffs/heating-price";
 import { heatScanOf, type HeatScan } from "@/lib/heat-scan";
 import { learnSupplierAccount, routeSupplierInvoice, supplierIdentity, type SupplierIdentity } from "@/lib/supplier-route";
 import { supplierBuyers } from "@/lib/companies";
@@ -197,7 +198,8 @@ export async function uploadSupplierPdfAction(uploadedIn: string, fd: FormData, 
     powerFeeNetMilli: parsed.powerFeeNetMilli,
     kwh: parsed.kwh,
     quantity: parsed.quantity,
-    note: parsed.kind === "statement" ? "Iš ESO išklotinės" : null,
+    heatNetMilli: parsed.heatNetMilli ?? null,
+    note: parsed.kind === "statement" ? "Iš ESO išklotinės" : parsed.credit ? "Kreditinė" : null,
     lines: parsed.lines?.length ? parsed.lines : Prisma.DbNull,
     ...("pdfKey" in stored ? { pdfKey: stored.pdfKey } : {}),
   };
@@ -215,8 +217,12 @@ export async function uploadSupplierPdfAction(uploadedIn: string, fd: FormData, 
     entityId: buildingId,
   });
   const note = (await countsInPrice(buyer)) ? await priceNote(buildingId, supplier, year, month) : "";
-  // Miesto gijos: the flats' (premises') heat from the invoice's detail.
-  const blocks = supplier === "MIESTO_GIJOS" && buyer === "" ? parseHeatAllocations(text) : [];
+  // Miesto gijos (UAB E47): the heating price of the buildings that take it from its invoices.
+  const heatNote =
+    supplier === "MIESTO_GIJOS" && buyer === "" ? (await recomputeHeatingPrices(user.organizationId, buildingId, year, month)).map((x) => ` ${x}`).join("") : "";
+  // Miesto gijos: the flats' (premises') heat from the invoice's detail. Not a credit
+  // invoice's: it recalculates earlier months.
+  const blocks = supplier === "MIESTO_GIJOS" && buyer === "" && !parsed.credit ? parseHeatAllocations(text) : [];
   const heatScan = blocks.length ? await heatScanOf(buildingId, year, month, blocks) : undefined;
   revalidate(buildingId);
   return {
@@ -228,7 +234,9 @@ export async function uploadSupplierPdfAction(uploadedIn: string, fd: FormData, 
       (slot.others.length
         ? ` Šio mėnesio ${supplierName(supplier)} sąskaitų: ${slot.others.length + 1}, kartu be PVM ${eur(slot.others.reduce((a, i) => a + i.netMilli, parsed.netMilli))}.`
         : "") +
-      note,
+      note +
+      heatNote +
+      (parsed.credit ? " Kreditinė sąskaita: butų šiluma iš jos neskirstoma." : ""),
     warning:
       [check.length ? `Išklotinė nesutampa su sąskaita — ${check.join("; ")}.` : "", "warning" in stored ? stored.warning : ""]
         .filter(Boolean)

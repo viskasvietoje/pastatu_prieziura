@@ -22,6 +22,10 @@ export type ParsedSupplierPdf = {
   kwh: number | null;
   /** Miesto gijos: heat, kWh; Vilniaus vandenys: water, m³. */
   quantity: number | null;
+  /** Miesto gijos: the heat lines' (kWh) amount without VAT — not hot water m³ or the meter fee. */
+  heatNetMilli?: number | null;
+  /** Miesto gijos „KREDITINĖ“: recalculation of earlier months. */
+  credit?: boolean;
   /** ESO statement: each object's power charge, without VAT. */
   powerFees?: Array<{ objectNr: string; netMilli: number }>;
   /** Enefit: each object's (ESO object number) consumption and amounts. */
@@ -210,10 +214,17 @@ function miestoGijosInvoice(full: string): ParsedSupplierPdf | null {
   const total = pick(text, new RegExp(`Iš viso,? Eur\\s+${AMOUNT}`, "i"));
   if (!period || net === null || vat === null || !total) return null;
   let heat = 0;
+  let heatMilli = 0;
   let found = false;
-  for (const m of text.matchAll(/^\s*\S.*?\s{2,}(kWh|MWh)\s+([\d ]+(?:,\d+)?)\s{2,}/gm)) {
+  let priced = true;
+  // A credit invoice's lines are negative.
+  for (const m of text.matchAll(/^\s*\S.*?\s{2,}(kWh|MWh)\s+(-?[\d ]+(?:,\d+)?)\s{2,}(.*)$/gm)) {
     heat += ltNumber(m[2]) * (m[1] === "MWh" ? 1000 : 1);
     found = true;
+    // "0,0599   937,03": the unit price, then the line's sum.
+    const sum = new RegExp(`\\s{2,}${AMOUNT}\\s*$`).exec(` ${m[3]}`);
+    if (sum) heatMilli += milli(sum[1]);
+    else priced = false;
   }
   const nr = /SĄSKAITA FAKTŪRA\s+(?:Nr\.\s*(\S+)|(\S+)\s+Nr\.\s*(\d+))/i.exec(text);
   return {
@@ -228,6 +239,8 @@ function miestoGijosInvoice(full: string): ParsedSupplierPdf | null {
     powerFeeNetMilli: null,
     kwh: null,
     quantity: found ? Math.round(heat * 1000) / 1000 : null,
+    heatNetMilli: found && priced ? heatMilli : null,
+    credit: /KREDITIN/i.test(text),
   };
 }
 

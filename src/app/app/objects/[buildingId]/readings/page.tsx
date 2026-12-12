@@ -57,6 +57,10 @@ export default async function ReadingsPage({
     ]
       .filter(Boolean)
       .join("; ") || null;
+  // Heat from the Miesto gijos invoice (UAB E47's flats have no heat meter): the month's kWh.
+  const heatOf = new Map(
+    (await prisma.heatAllocation.findMany({ where: { unitId: { in: units.map((u) => u.id) }, year, month } })).map((a) => [a.unitId, a.heatingKwh])
+  );
   const known = await lastKnownValues(
     units.map((u) => u.id),
     year,
@@ -87,6 +91,7 @@ export default async function ReadingsPage({
       previous: {},
       previousFrom: {},
       legacy: Boolean(reading?.electricityLegacy && reading.electricity !== null),
+      heatInvoiceKwh: heatOf.get(u.id) ?? null,
     };
     // An empty cumulative meter means "unchanged": show the last known value in grey.
     for (const f of CUMULATIVE_FIELDS) {

@@ -36,6 +36,8 @@ export type UnitRow = {
   previousFrom: Partial<Record<FieldKey, { year: number; month: number }>>;
   /** Electricity holds an old Google Sheets value: that month's consumption, not a meter reading. */
   legacy: boolean;
+  /** The month's heat by the Miesto gijos invoice (no heat meter of ours): consumption, kWh. */
+  heatInvoiceKwh?: number | null;
 };
 
 const FIELDS: Array<{ key: FieldKey; label: string; unit: string; color: string }> = [
@@ -467,6 +469,17 @@ export function ReadingsGrid({
                       const prefilled = Boolean(u.prefilled[f.key]);
                       const legacy = f.key === "electricity" && u.legacy;
                       const problem = fieldProblem(u, f.key);
+                      // Heat billed by the Miesto gijos invoice: its kWh, nothing to type.
+                      if (f.key === "heating" && u.heatInvoiceKwh != null && (u.heating === "" || u.prefilled.heating)) {
+                        return (
+                          <td key={f.key} className="reading-cell">
+                            <span className="heat-invoice" title="Suvartota pagal Miesto gijų sąskaitą (rodmenų „nuo–iki“ jie nepateikia)">
+                              {u.heatInvoiceKwh.toLocaleString("lt-LT", { maximumFractionDigits: 3 })}
+                              <span className="muted"> kWh · Miesto gijos</span>
+                            </span>
+                          </td>
+                        );
+                      }
                       return (
                         <td key={f.key} className="reading-cell">
                           <span className={f.key === "electricity" && u.electricityTwoZone ? "zone-wrap" : "zone-plain"} data-zone="☀" title={f.key === "electricity" && u.electricityTwoZone ? "Dieninis tarifas" : undefined}>

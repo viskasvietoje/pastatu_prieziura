@@ -100,6 +100,22 @@ export function UnitReadingsDialog({
                 );
               }
 
+              // Heat by the Miesto gijos invoice: only the month's consumption.
+              if (m.key === "heating" && unit.heatInvoiceKwh != null && (unit.heating === "" || unit.prefilled.heating)) {
+                return (
+                  <tr key={m.key}>
+                    {label}
+                    <td className="muted">—</td>
+                    <td>
+                      <span className="muted">—</span>
+                      <div className="small-note">pagal Miesto gijų sąskaitą</div>
+                    </td>
+                    <td>
+                      <strong className="consumption">{fmt(unit.heatInvoiceKwh)} kWh</strong>
+                    </td>
+                  </tr>
+                );
+              }
               const current = parse(unit[m.key]);
               // Old Google Sheets electricity is the month's consumption itself.
               if (m.key === "electricity" && unit.legacy) {

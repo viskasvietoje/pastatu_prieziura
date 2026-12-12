@@ -199,6 +199,7 @@ form:has(input[name="ownerType"][value="COMPANY"]:checked) .company-fields{displ
 .checkrow{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:#43546b;margin-top:4px;cursor:pointer}
 input.reading.prefilled{color:#9aa3b2;font-style:italic}
 .reading-cell{vertical-align:top}
+.heat-invoice{display:inline-block;padding:6px 0;white-space:nowrap}
 input.reading.invalid{border-color:#d64545;background:#fdecec;color:#a12a2a}
 .field-error{color:#c0392b;font-size:11px;font-weight:600;margin-top:4px;max-width:180px;white-space:normal;line-height:1.3}
 .save-status{font-size:11px;margin-top:4px}
